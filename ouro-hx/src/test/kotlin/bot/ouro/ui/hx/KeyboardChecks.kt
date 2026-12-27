@@ -411,9 +411,11 @@ internal class KeyboardChecks(private val rule: ComposeContentTestRule) {
                 }
                 // A long list builds only the messages in view, a short one all of them, and a last message can be taller than the list.
                 val tall = OuroChatMessage("tall", "Ana", "", "A long message. ".repeat(200).trim())
-                for ((which, sent) in listOf("a long list" to messages, "a short list" to messages.take(15), "a tall last message" to messages.take(15) + tall)) {
+                for ((which, sent) in listOf("a long list" to messages, "a short list" to messages.take(15), "a tall last message" to messages.take(15) + tall, "a tall last message in a long list" to messages + tall)) {
                     val newest = "Ana, ${sent.last().text}"
                     page { Box(Modifier.height(400.dp)) { OuroMessageList("Team chat", sent) } }
+                    // A long list opens at the last message's top.
+                    if (sent.size > MessageListVirtualAbove && sent.last() == tall) scroll(100_000f)
                     out.expect("$which: no jump button at the newest message", !jump())
                     for (key in listOf(Key.Enter, Key.Spacebar)) {
                         scroll(-600f)

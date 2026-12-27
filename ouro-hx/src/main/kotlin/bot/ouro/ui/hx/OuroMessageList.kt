@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.ScrollableState
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -45,7 +46,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.layout.LocalPinnableContainer
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.CollectionInfo
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -114,7 +117,13 @@ fun OuroMessageList(
     val scrollable: ScrollableState = if (virtual) lazy else scroll
     val scope = rememberCoroutineScope()
     val toEnd: suspend () -> Unit = {
-        if (virtual) lazy.scrollToItem(maxOf(itemCount - 1, 0)) else scroll.scrollTo(scroll.maxValue)
+        if (virtual) {
+            lazy.scrollToItem(maxOf(itemCount - 1, 0))
+            // That shows the last message's top; one taller than the list goes on below it.
+            lazy.scrollBy(1_000_000f)
+        } else {
+            scroll.scrollTo(scroll.maxValue)
+        }
     }
     // Read while composing the new list, before it is laid out, so it says where the reader was.
     val wasAtBottom = !scrollable.canScrollForward
@@ -184,7 +193,8 @@ fun OuroMessageList(
         }
     }
     // The jump button goes at the newest message. With keyboard focus on it, it stays until focus has moved to that message,
-    // as on web. A message is no Tab stop, so it takes focus only for this, until focus moves on.
+    // as on web; with no messages left there is none to move to. A message is no Tab stop, so it takes focus only for this,
+    // until focus moves on.
     var jumpFocused by remember { mutableStateOf(false) }
     var landing by remember { mutableStateOf<String?>(null) }
     val leaving = jumpFocused && !scrollable.canScrollForward
@@ -259,6 +269,7 @@ fun OuroMessageList(
 private fun Modifier.landsFocus(ring: Color, corner: Dp, onLeft: () -> Unit): Modifier {
     val requester = remember { FocusRequester() }
     var here by remember { mutableStateOf(false) }
+    val modes = LocalInputModeManager.current
     LaunchedEffect(requester) { requester.requestFocus() }
     // Scrolled out of view, a lazy list would drop the message and its focus with it.
     val list = LocalPinnableContainer.current
@@ -271,7 +282,7 @@ private fun Modifier.landsFocus(ring: Color, corner: Dp, onLeft: () -> Unit): Mo
             drawContent()
             // Outside the message, in the gap around it, so it covers none of its words.
             val out = 4.dp.toPx()
-            if (here) drawRoundRect(ring, Offset(-out, -out), Size(size.width + 2 * out, size.height + 2 * out), CornerRadius(corner.toPx()), Stroke(2.dp.toPx()))
+            if (here && modes.inputMode == InputMode.Keyboard) drawRoundRect(ring, Offset(-out, -out), Size(size.width + 2 * out, size.height + 2 * out), CornerRadius(corner.toPx()), Stroke(2.dp.toPx()))
         }
         .focusRequester(requester)
         .onFocusChanged {
