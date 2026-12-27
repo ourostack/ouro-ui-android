@@ -122,6 +122,20 @@ OuroConfirm.install(this, OuroActions.set) { action, input ->
 
 To ask another way, set `confirm` on the action yourself: `install` leaves any action that already has one alone. `OuroConfirm.install(this, set, timeoutMs = 30_000)` sets the wait. An action with no `confirm` at all is refused, as before, so nothing consequential runs that no person agreed to.
 
+## Record who called an action, and how the person pressed it
+
+Each action tells your record of every call once it has ended: the action's id, whether a person or an agent called it, and for a person how the press arrived. Set it once for all of them, where you bind your handlers:
+
+```kotlin
+OuroActions.set.called = { call, error ->
+    audit.write(call.action, call.door.wire, call.origin?.wire, error?.message)   // "add_shopping_list_item", "person", "keyboard", null
+}
+```
+
+`origin` is core's: `pointer` (a finger, pen or mouse), `keyboard`, or `assistive-technology` (the accessibility click TalkBack, Switch Access and Voice Access use). It is null for an agent's call. An agent's refused call is told too, with the refusal. If your callback throws, the call's own result stands and the error goes to the log. Your handler never gets the origin, so every way of pressing does the same thing. Treat it as a hint, not proof: a program can inject touches and keys, and a service that taps the screen for the person looks like a pointer.
+
+`OuroButton(action, input)` passes the origin for you. When you call `action.press(input, origin)` yourself, read `OuroPress.origin` first in the callback, before you launch a coroutine. A composed card's `PersonPress` carries `origin`, and so does the A2UI action message, in `metadata.extensions.bot_ouroboros_action`.
+
 ## Draw what an agent composed
 
 Android draws Ouro's composed tree: the UI an agent composes for a person, checked against your app's catalog, where every button is one of your declared actions with its consent class. It is the same tree web's `ComposedSurface` and Apple's `ComposedSurface` draw. An MCP tool result carries it as `structuredContent.ouro` (core's `mcpAppTreeResult`).

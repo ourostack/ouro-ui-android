@@ -24,10 +24,12 @@ import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import bot.ouro.ui.actions.OuroConsent
+import bot.ouro.ui.actions.OuroPressOrigin
 import bot.ouro.ui.hx.composed.ComposedCatalog
 import bot.ouro.ui.hx.composed.ComposedJson
 import bot.ouro.ui.hx.composed.ComposedNode
@@ -157,7 +159,7 @@ class ComposedSurfaceTest {
         draw(ComposedNode.fromJson(surfaces(case("action-buttons.json"))["buttons"]), app)
         button("Add ingredients to list").performClick()
         rule.waitForIdle()
-        assertEquals(listOf(PersonPress("add_recipe_to_shopping_list", mapOf("recipe" to "rcp_123", "servings" to 4L), OuroConsent.Write, "Add ingredients to list")), presses)
+        assertEquals(listOf(PersonPress("add_recipe_to_shopping_list", mapOf("recipe" to "rcp_123", "servings" to 4L), OuroConsent.Write, "Add ingredients to list", origin = OuroPressOrigin.Pointer)), presses)
         assertEquals("person", presses.single().by)
     }
 
@@ -178,7 +180,19 @@ class ComposedSurfaceTest {
         button("Share recipe").performClick()
         rule.onNodeWithTag("composed.confirm.press").performClick()
         rule.waitForIdle()
-        assertEquals(listOf(PersonPress("share_recipe", mapOf("recipe" to "rcp_123", "with" to "sam@example.com"), OuroConsent.Consequential, "Share recipe", confirmed = true)), presses)
+        assertEquals(listOf(PersonPress("share_recipe", mapOf("recipe" to "rcp_123", "with" to "sam@example.com"), OuroConsent.Consequential, "Share recipe", confirmed = true, origin = OuroPressOrigin.Pointer)), presses)
+    }
+
+    @Test
+    fun a_confirmed_press_says_how_the_sheet_s_button_was_pressed_not_the_one_that_opened_it() {
+        draw(ComposedNode.fromJson(surfaces(case("action-buttons.json"))["buttons"]), app)
+        button("Share recipe").performSemanticsAction(SemanticsActions.OnClick)
+        rule.onNodeWithTag("composed.confirm.press").performClick()
+        rule.waitForIdle()
+        button("Share recipe").performClick()
+        rule.onNodeWithTag("composed.confirm.press").performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
+        assertEquals(listOf(OuroPressOrigin.Pointer, OuroPressOrigin.AssistiveTechnology), presses.map { it.origin })
     }
 
     @Test
@@ -363,6 +377,7 @@ class ComposedSurfaceTest {
         assertEquals("plan", action["surfaceId"])
         assertEquals("shop", action["sourceComponentId"])
         assertEquals(mapOf("recipe" to "rcp_lemon_orzo", "servings" to 6L), action["context"])
+        assertEquals("pointer", (((action["metadata"] as Map<*, *>)["extensions"] as Map<*, *>)["bot_ouroboros_action"] as Map<*, *>)["origin"])
         assertTrue("an A2UI card's press goes to onA2UIAction, not onPress", presses.isEmpty())
 
         // The same stream again keeps what the person typed; a stream that fails the checks shows the short alert.

@@ -3,7 +3,6 @@ package bot.ouro.ui.hx
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Box
@@ -27,7 +26,6 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -73,7 +71,7 @@ internal fun OuroMenu(labels: List<String>, minWidth: Dp, onClose: () -> Unit, o
                         .sizeIn(minHeight = OuroMinTarget)
                         .then(if (i == 0) Modifier.focusRequester(first) else Modifier)
                         .then(if (focused) Modifier.border(2.dp, ring, shape) else Modifier)
-                        .clickable(interactionSource = interaction, indication = null, role = Role.Button) { onClose(); onChoose(i) }
+                        .pressable(interaction) { onClose(); onChoose(i) }
                         .semantics(mergeDescendants = true) { contentDescription = label }
                         .padding(horizontal = 12.dp),
                     contentAlignment = Alignment.CenterStart,

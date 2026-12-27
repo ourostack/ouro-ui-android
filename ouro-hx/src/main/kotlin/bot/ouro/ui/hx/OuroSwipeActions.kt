@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import bot.ouro.ui.actions.OuroPressOrigin
 import bot.ouro.ui.hx.tokens.OuroTokens
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -141,7 +142,7 @@ fun OuroSwipeActions(
             .onSizeChanged { width = it.width }
             .semantics {
                 contentDescription = label
-                customActions = actions.map { a -> CustomAccessibilityAction(a.label) { a.onClick(); true } }
+                customActions = actions.map { a -> CustomAccessibilityAction(a.label) { OuroPress.by(OuroPressOrigin.AssistiveTechnology, a.onClick); true } }
                 ouroReport = report(
                     "kind" to "swipe-actions",
                     "tone" to tone.name.lowercase(),
@@ -159,15 +160,19 @@ fun OuroSwipeActions(
                 Row(Modifier.align(if ((shown > 0f) == (sign > 0f)) Alignment.CenterStart else Alignment.CenterEnd).fillMaxHeight()) {
                     side.forEachIndexed { i, a ->
                         val paint = if (i == 0) first else rest
+                        val source = rememberPressSource()
+                        val act = {
+                            a.onClick()
+                            scope.launch { settle.snapTo(shown); dragging = false; settle.animateTo(0f, spec) }
+                            Unit
+                        }
                         Box(
                             Modifier
                                 .width(ActionWidth)
                                 .fillMaxHeight()
                                 .background(paint.fill)
-                                .clickable(role = Role.Button) {
-                                    a.onClick()
-                                    scope.launch { settle.snapTo(shown); dragging = false; settle.animateTo(0f, spec) }
-                                },
+                                .tellsOrigin(source, onPress = act)
+                                .clickable(role = Role.Button) { source.press(act) },
                             contentAlignment = Alignment.Center,
                         ) {
                             BasicText(a.label, style = TextStyle(color = paint.label, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center))
@@ -197,7 +202,7 @@ fun OuroSwipeActions(
                             distance > actionPx / 2 -> side.size * actionPx * (if (dragged > 0f) 1f else -1f)
                             else -> 0f
                         }
-                        if (side.isNotEmpty() && distance >= width * CommitFraction) side.first().onClick()
+                        if (side.isNotEmpty() && distance >= width * CommitFraction) OuroPress.by(OuroPressOrigin.Pointer, side.first().onClick)
                         settle.snapTo(dragged)
                         dragging = false
                         settle.animateTo(target, spec)

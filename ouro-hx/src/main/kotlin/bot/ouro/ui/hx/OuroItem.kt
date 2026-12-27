@@ -3,7 +3,6 @@ package bot.ouro.ui.hx
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -24,7 +23,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -77,7 +75,7 @@ fun OuroItem(
         .background(surface, shape)
         .then(if (variant == OuroFrame.Outline) Modifier.border(1.dp, c.border, shape) else Modifier)
     val press = if (onPress != null) {
-        Modifier.heightIn(min = OuroMinTarget).clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onPress).semantics { ouroReport = reported }
+        Modifier.heightIn(min = OuroMinTarget).pressable(interaction, onPress = onPress).semantics { ouroReport = reported }
     } else {
         Modifier.semantics(mergeDescendants = true) { ouroReport = reported }
     }

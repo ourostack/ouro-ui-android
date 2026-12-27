@@ -72,6 +72,7 @@ fun OuroSwitch(
     val fill = OuroColor.push(c.primary, behind, line)
     val thumbOn = OuroColor.readable(c.primaryForeground, fill, line)
     val interaction = remember { MutableInteractionSource() }
+    val source = rememberPressSource()
     val pressed by interaction.collectIsPressedAsState()
     val focused by interaction.collectIsFocusedAsState()
     val pressScale = if (look.reduceMotion) 1f else OuroTokens.Press.scale
@@ -102,7 +103,8 @@ fun OuroSwitch(
         Row(
             Modifier
                 .sizeIn(minWidth = OuroMinTarget, minHeight = OuroMinTarget)
-                .toggleable(value = checked, interactionSource = interaction, indication = null, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
+                .tellsOrigin(source, enabled) { onCheckedChange(!checked) }
+                .toggleable(value = checked, interactionSource = interaction, indication = null, enabled = enabled, role = Role.Switch) { on -> source.press { onCheckedChange(on) } }
                 .semantics(mergeDescendants = true) {
                     contentDescription = name
                     if (error != null) this.error(error)

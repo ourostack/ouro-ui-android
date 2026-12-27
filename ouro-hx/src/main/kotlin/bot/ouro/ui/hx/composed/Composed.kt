@@ -9,6 +9,7 @@
 package bot.ouro.ui.hx.composed
 
 import bot.ouro.ui.actions.OuroConsent
+import bot.ouro.ui.actions.OuroPressOrigin
 import bot.ouro.ui.hx.OuroAccessibleName
 
 /** The version of Ouro's composed tree this port draws (core's `COMPOSED_VERSION`). */
@@ -123,13 +124,18 @@ data class PersonPress(
     val label: String,
     /** True for a consequential action the person confirmed. */
     val confirmed: Boolean = false,
+    /** How the press arrived, which [OuroComposedSurface][bot.ouro.ui.hx.OuroComposedSurface] always says: a hint, for the action's record. A confirmed press has the origin of the press on the sheet's button, which makes the call. */
+    val origin: OuroPressOrigin? = null,
 ) {
     /** Always "person": a composed button is the person's door, never an agent's. */
     val by: String get() = "person"
 
-    /** The press as core writes it: `{ action, input, consent, label, by, confirmed? }`. */
+    /** The press as core writes it: `{ action, input, consent, label, by, confirmed?, origin? }`. */
     fun toJson(): Map<String, Any?> = linkedMapOf<String, Any?>("action" to action, "input" to input, "consent" to consent.wire, "label" to label, "by" to by)
-        .apply { if (confirmed) put("confirmed", true) }
+        .apply {
+            if (confirmed) put("confirmed", true)
+            origin?.let { put("origin", it.wire) }
+        }
 }
 
 /** What a renderer needs from a catalog (core's `Catalog`): its id, its components and what each action's button does. */
@@ -778,9 +784,10 @@ object OuroComposed {
     /**
      * What pressing a composed button asks the app to do (core's `personPress`), after confirming for a consequential
      * one. A person-only button never asks: it hands the person to the app's own screen, and this throws
-     * [PressRefused]. With [data], an input bound to a field the person filled in is read from it.
+     * [PressRefused]. With [data], an input bound to a field the person filled in is read from it. With [origin], the press
+     * says how it arrived; every origin sends the same action and input.
      */
-    fun personPress(button: ComposedNode, confirmed: Boolean = false, data: Any? = null): PersonPress {
+    fun personPress(button: ComposedNode, confirmed: Boolean = false, data: Any? = null, origin: OuroPressOrigin? = null): PersonPress {
         val p = (if (data == null) button else resolveButton(button, data)).props
         val action = p["action"].toString()
         if (p["press"] == ComposedPress.Handoff.wire) throw PressRefused("$action is person-only; its button hands the person to the app, so it sends no action.")
@@ -793,6 +800,7 @@ object OuroComposed {
             consent = OuroConsent.entries.first { it.wire == p["consent"] },
             label = p["label"] as String,
             confirmed = p["press"] == ComposedPress.Confirm.wire,
+            origin = origin,
         )
     }
 
