@@ -19,14 +19,14 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupProperties
 
 /**
  * A panel from an edge of the screen, named by its [title] like [OuroDialog]: a pane title, a heading unless
  * [hideTitle], and a Close button. A [modal] sheet sits on a scrim, keeps focus inside and closes on back, Escape, a press
  * outside ([closeOnOutsidePress], default true) or a drag toward its [side]; a sheet that isn't modal has no scrim, leaves
- * focus where it was and doesn't close on an outside press unless asked. Put a non-modal sheet at the root of the screen.
+ * focus where it was, comes after the page for the keyboard, closes on Escape inside it, and doesn't close on an outside
+ * press unless asked. Put a non-modal sheet last in the Box that fills the screen. When a sheet closes, focus goes back to
+ * what opened it, or to what took its place, unless focus had already moved out of the sheet.
  * Under Remove animations it arrives with no slide.
  */
 @Composable
@@ -75,10 +75,10 @@ fun OuroSheet(
             )
         }
     } else {
-        Popup(
+        OuroBeside(
+            onEscape = { onClose(OuroCloseReason.Escape) },
+            onOutside = if (outside) ({ onClose(OuroCloseReason.OutsidePress) }) else null,
             alignment = alignment,
-            onDismissRequest = { onClose(OuroCloseReason.OutsidePress) },
-            properties = PopupProperties(focusable = false, dismissOnBackPress = false, dismissOnClickOutside = outside),
         ) {
             val enter = rememberEnter()
             OuroSheetPanel(

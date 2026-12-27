@@ -63,6 +63,7 @@ fun OuroItemGroup(
     empty: String? = null,
     content: OuroItemGroupScope.() -> Unit,
 ) {
+    if (label != null) OuroNamed("OuroItemGroup", label)
     val look = Ouro.look
     val c = look.colors
     val behind = Ouro.surface

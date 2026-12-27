@@ -52,6 +52,7 @@ fun OuroItem(
     actions: (@Composable () -> Unit)? = null,
     onPress: (() -> Unit)? = null,
 ) {
+    OuroNamed("OuroItem", title)
     val look = Ouro.look
     val c = look.colors
     val interaction = remember { MutableInteractionSource() }

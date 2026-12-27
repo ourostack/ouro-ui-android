@@ -20,14 +20,11 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -47,11 +44,14 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -62,13 +62,10 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupProperties
 import bot.ouro.ui.hx.tokens.OuroTokens
-import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 /** One action a swipe reveals: its [label] and what it does. */
 class OuroSwipeAction(val label: String, val onClick: () -> Unit)
@@ -82,6 +79,8 @@ private const val CommitFraction = 0.6f
  * takes [tone] and a swipe past 60% of the row's width commits it. A long press on the row opens the menu. For
  * TalkBack the row is named by [label] and has a custom action for each action, and the menu button, named
  * [actionsLabel] ("Actions for {label}"), is reachable on any device; it is drawn only for a pointer or keyboard focus.
+ * It is a tab stop: Enter or Space opens the menu, the arrow keys move, Enter chooses and Escape closes, and focus goes
+ * back to it, or to the next row's (the one before, when it was last) after an action that removes the row.
  * `OuroSwipeActions("Lunch plans", trailing = listOf(OuroSwipeAction("Delete") { }), tone = OuroTone.Destructive) { OuroItem("Lunch plans") }`.
  */
 @Composable
@@ -96,6 +95,9 @@ fun OuroSwipeActions(
     content: @Composable () -> Unit,
 ) {
     val look = Ouro.look
+    OuroNamed("OuroSwipeActions", label)
+    OuroNamed("OuroSwipeActions", actionsLabel, "actionsLabel")
+    for (a in leading + trailing) OuroNamed("OuroSwipeActions", a.label, "action")
     val c = look.colors
     val under = Ouro.surface
     val first = remember(look, tone, under) { OuroPaint.resolve(c, tone, OuroVariant.Solid, look.textContrast, under) }
@@ -216,6 +218,7 @@ fun OuroSwipeActions(
                 }
                 .hoverable(interaction)
                 .focusable(interactionSource = interaction)
+                .pressKeys { openMenu() }
                 .then(if (drawn) Modifier.pointerInput(Unit) { detectTapGestures(onPress = { pressed = true; tryAwaitRelease(); pressed = false }, onTap = { openMenu() }) } else Modifier)
                 .then(if (focused) Modifier.border(2.dp, c.ring, RoundedCornerShape(look.radius)) else Modifier)
                 .semantics {
@@ -231,38 +234,13 @@ fun OuroSwipeActions(
             }
         }
         if (menuOpen) {
-            Popup(
-                alignment = Alignment.BottomEnd,
-                onDismissRequest = { menuOpen = false },
-                properties = PopupProperties(focusable = true),
-            ) {
-                val shape = RoundedCornerShape(look.radius)
-                Column(
-                    Modifier
-                        .sizeIn(minWidth = 160.dp)
-                        .background(c.popover, shape)
-                        .border(1.dp, c.border, shape)
-                        .padding(vertical = 4.dp),
-                ) {
-                    for (a in actions) {
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .sizeIn(minHeight = OuroMinTarget)
-                                .clickable(role = Role.Button) { menuOpen = false; a.onClick() }
-                                .semantics(mergeDescendants = true) { contentDescription = a.label }
-                                .padding(horizontal = 12.dp),
-                            contentAlignment = Alignment.CenterStart,
-                        ) {
-                            BasicText(
-                                a.label,
-                                Modifier.clearAndSetSemantics {},
-                                style = TextStyle(color = OuroColor.readable(c.popoverForeground, c.popover, look.textContrast), fontSize = 16.sp, lineHeight = 22.sp),
-                            )
-                        }
-                    }
-                }
-            }
+            OuroMenu(actions.map { it.label }, minWidth = 160.dp, onClose = { menuOpen = false }, onChoose = { actions[it].onClick() }, prefer = ::isRowMenuButton)
         }
     }
+}
+
+/** A SwipeActions row's own menu button, the last thing in it: where focus goes when an action takes a row away. */
+private fun isRowMenuButton(node: SemanticsNode): Boolean {
+    val row = node.parent ?: return false
+    return row.config.getOrNull(OuroReport)?.let { parseOuroReport(it)["kind"] } == "swipe-actions" && row.children.last().id == node.id
 }

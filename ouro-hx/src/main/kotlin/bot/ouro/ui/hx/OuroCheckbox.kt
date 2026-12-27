@@ -62,6 +62,7 @@ fun OuroCheckbox(
     enabled: Boolean = true,
     hideLabel: Boolean = false,
 ) {
+    OuroNamed("OuroCheckbox", label)
     val look = Ouro.look
     val c = look.colors
     val behind = Ouro.surface

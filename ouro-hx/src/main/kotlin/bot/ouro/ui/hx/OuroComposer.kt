@@ -41,10 +41,12 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -65,8 +67,8 @@ enum class OuroComposerSendOn { Enter, ModEnter }
  * The box a person writes a message in, with a Send button at its end, in one frame. The [label] names the box for
  * TalkBack ("Message Mia"), and the [placeholder] is only an example. The host owns the [value] and clears it after
  * [onSend], which carries the text. [sendOn] picks the key that sends from a hardware keyboard; a word an input method
- * is still composing is never cut off by it. While [sending] the Send button shows a still ring in place of its words,
- * keeps its name and sends nothing more, and "Sending" is announced once when it turns on. A [sendDisabledReason] turns
+ * is still composing is never cut off by it. Tab moves focus to Send and on, and never writes a tab. While [sending] the Send button shows a still ring in place of its words,
+ * keeps its name and its focus and sends nothing more, and "Sending" is announced once when it turns on. A [sendDisabledReason] turns
  * Send off but leaves the box writable; it is drawn under the box and read with it. The box grows to [maxRows] lines,
  * then scrolls. [disabled] turns off both. Use [OuroTextField] instead for a labelled field that is not a message.
  *
@@ -90,6 +92,9 @@ fun OuroComposer(
     disabled: Boolean = false,
 ) {
     val look = Ouro.look
+    OuroNamed("OuroComposer", label)
+    OuroNamed("OuroComposer", sendLabel, "sendLabel")
+    val focus = LocalFocusManager.current
     val c = look.colors
     val behind = Ouro.surface
     val line = OuroColor.INCREASED_LINE_CONTRAST
@@ -101,6 +106,8 @@ fun OuroComposer(
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val shape = RoundedCornerShape(look.radius + 8.dp)
+    val sendInteraction = remember { MutableInteractionSource() }
+    val sendFocused by sendInteraction.collectIsFocusedAsState()
     val canSend = !disabled && !sending && sendDisabledReason == null
     var field by remember { mutableStateOf(TextFieldValue(value)) }
     // The host's text wins; the selection and the word being composed stay while it agrees.
@@ -140,6 +147,7 @@ fun OuroComposer(
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = OuroMinTarget)
+                    .tabMovesFocus(focus)
                     .onPreviewKeyEvent { e ->
                         val enter = e.key == Key.Enter || e.key == Key.NumPadEnter
                         val sends = if (sendOn == OuroComposerSendOn.Enter) !e.isShiftPressed else e.isCtrlPressed || e.isMetaPressed
@@ -172,12 +180,15 @@ fun OuroComposer(
                 Modifier
                     .sizeIn(minWidth = OuroMinTarget, minHeight = OuroMinTarget)
                     .alpha(if (canSend) 1f else 0.5f)
-                    .clickable(enabled = canSend, role = Role.Button, onClick = submit)
-                    .semantics(mergeDescendants = true) { contentDescription = sendLabel },
+                    .clickable(interactionSource = sendInteraction, indication = null, enabled = !disabled && sendDisabledReason == null, role = Role.Button) { if (canSend) submit() }
+                    .semantics(mergeDescendants = true) {
+                        contentDescription = sendLabel
+                        if (!canSend) disabled()
+                    },
                 contentAlignment = Alignment.Center,
             ) {
                 Box(
-                    Modifier.heightIn(min = 40.dp).background(c.primary, shape).padding(horizontal = 14.dp),
+                    Modifier.heightIn(min = 40.dp).then(if (sendFocused) Modifier.border(2.dp, OuroColor.push(c.ring, c.primary, line), shape).padding(2.dp) else Modifier).background(c.primary, shape).padding(horizontal = 14.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (sending) {

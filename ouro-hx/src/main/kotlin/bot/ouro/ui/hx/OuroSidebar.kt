@@ -85,6 +85,8 @@ fun OuroSidebar(
     header: (@Composable () -> Unit)? = null,
     footer: (@Composable () -> Unit)? = null,
 ) {
+    OuroNamed("OuroSidebar", label)
+    for (i in sections.flatMap { it.items }) OuroNamed("OuroSidebar", i.label, "item")
     val look = Ouro.look
     val c = look.colors
     val behind = Ouro.surface

@@ -7,7 +7,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -21,7 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -45,7 +43,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.disabled
@@ -54,11 +51,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.zIndex
 import bot.ouro.ui.hx.tokens.OuroTokens
 
@@ -83,7 +76,7 @@ private fun Step.target(from: Int, count: Int) = when (this) {
  * picks it up and the others make room; with reduce motion they jump aside. Each handle is a button named "Reorder"
  * and its row that opens a menu of Move up, Move down, Move to top and Move to bottom, and each row carries the same
  * moves as TalkBack custom actions. A handle is a tab stop: Space picks the row up, the arrow keys move it, Space
- * drops it and Escape puts it back. A move is announced with its position ("Position 2 of 5"). [disabled] locks the
+ * drops it and Escape puts it back; Enter opens the menu, and closing it gives focus back to the handle. A move is announced with its position ("Position 2 of 5"). [disabled] locks the
  * order; [disabledReason] ("Sorted by date") locks it too and is read with each handle.
  * `OuroReorderable("Playlist", rows, onReorder = { ids, _ -> order = ids })`.
  */
@@ -97,6 +90,7 @@ fun OuroReorderable(
     onReorder: (ids: List<String>, move: OuroReorderMove) -> Unit = { _, _ -> },
 ) {
     val look = Ouro.look
+    OuroNamed("OuroReorderable", label)
     val c = look.colors
     val under = Ouro.surface
     val locked = disabled || !disabledReason.isNullOrBlank()
@@ -154,6 +148,7 @@ fun OuroReorderable(
         rows.forEachIndexed { index, row ->
             key(row.id) {
                 val name = "Reorder ${row.label}" + if (!disabledReason.isNullOrBlank()) ", $disabledReason" else ""
+                OuroNamed("OuroReorderable", name, "handle")
                 val steps = if (locked) emptyList() else Step.values().filter { s -> s.target(index, rows.size).let { it in rows.indices && it != index } }
                 val isLifted = lifted == row.id
                 val shift = if (lifted == null || isLifted || landed < 0) 0f else {
@@ -222,16 +217,17 @@ fun OuroReorderable(
                             .onKeyEvent { e ->
                                 if (locked || e.type != KeyEventType.KeyDown) return@onKeyEvent false
                                 when (e.key) {
+                                    // A key held down repeats, and would drop the row it just picked up.
                                     Key.Spacebar -> {
-                                        held = if (held == null) index else null
+                                        if (e.nativeKeyEvent.repeatCount == 0) held = if (held == null) index else null
                                         true
                                     }
                                     Key.DirectionUp, Key.DirectionDown -> held?.let { move(row.id, if (e.key == Key.DirectionUp) index - 1 else index + 1); true } ?: false
                                     Key.Escape -> held?.let { move(row.id, it); held = null; true } ?: false
-                                    Key.Enter -> { menuFor = row.id; true }
                                     else -> false
                                 }
                             }
+                            .pressKeys(PressKeys - Key.Spacebar) { if (!locked) menuFor = row.id }
                             .focusable(interactionSource = interaction)
                             .pointerInput(locked) { detectTapGestures(onPress = { pressed = !locked; tryAwaitRelease(); pressed = false }, onTap = { if (!locked) menuFor = row.id }) }
                             .then(if (focused) Modifier.border(2.dp, c.ring, RoundedCornerShape(look.radius)) else Modifier)
@@ -248,38 +244,7 @@ fun OuroReorderable(
                             for (col in 0..1) for (i in 0..2) drawCircle(handleColor, r, Offset(size.width * (0.35f + 0.3f * col), size.height * (0.2f + 0.3f * i)))
                         }
                         if (menuFor == row.id && steps.isNotEmpty()) {
-                            Popup(
-                                alignment = Alignment.BottomEnd,
-                                onDismissRequest = { menuFor = null },
-                                properties = PopupProperties(focusable = true),
-                            ) {
-                                val shape = RoundedCornerShape(look.radius)
-                                Column(
-                                    Modifier
-                                        .sizeIn(minWidth = 180.dp)
-                                        .background(c.popover, shape)
-                                        .border(1.dp, c.border, shape)
-                                        .padding(vertical = 4.dp),
-                                ) {
-                                    for (s in steps) {
-                                        Box(
-                                            Modifier
-                                                .fillMaxWidth()
-                                                .sizeIn(minHeight = OuroMinTarget)
-                                                .clickable(role = Role.Button) { menuFor = null; move(row.id, s.target(index, rows.size)) }
-                                                .semantics(mergeDescendants = true) { contentDescription = s.label }
-                                                .padding(horizontal = 12.dp),
-                                            contentAlignment = Alignment.CenterStart,
-                                        ) {
-                                            BasicText(
-                                                s.label,
-                                                Modifier.clearAndSetSemantics {},
-                                                style = TextStyle(color = OuroColor.readable(c.popoverForeground, c.popover, look.textContrast), fontSize = 16.sp, lineHeight = 22.sp),
-                                            )
-                                        }
-                                    }
-                                }
-                            }
+                            OuroMenu(steps.map { it.label }, minWidth = 180.dp, onClose = { menuFor = null }, onChoose = { move(row.id, steps[it].target(index, rows.size)) })
                         }
                     }
                 }

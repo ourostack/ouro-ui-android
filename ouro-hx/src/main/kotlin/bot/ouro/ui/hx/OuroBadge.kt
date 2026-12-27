@@ -34,6 +34,7 @@ fun OuroBadge(
     variant: OuroVariant = OuroVariant.Solid,
     icon: (@Composable () -> Unit)? = null,
 ) {
+    OuroNamed("OuroBadge", text)
     require(variant != OuroVariant.Plain) { "OuroBadge: variant is Plain, which a Badge doesn't take. Fix: Solid, Soft or Outline." }
     val look = Ouro.look
     val under = Ouro.surface
