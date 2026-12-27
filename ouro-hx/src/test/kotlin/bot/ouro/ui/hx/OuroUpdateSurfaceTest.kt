@@ -58,7 +58,8 @@ class OuroUpdateSurfaceTest {
     private var update by mutableStateOf(at(OuroUpdateState.NotChecked))
 
     private fun at(state: OuroUpdateState) = OuroUpdate(
-        "Pantry", state, current = "1.3", version = "1.4", channel = "Beta", checked = "Checked 9:41 AM",
+        "Pantry", state, current = if (state == OuroUpdateState.Installed) "1.4" else "1.3", version = "1.4", channel = "Beta",
+        checked = "Checked 9:41 AM".takeIf { state != OuroUpdateState.NotChecked },
         progress = 0.4f.takeIf { state == OuroUpdateState.Installing },
         message = "Your connection dropped.".takeIf { state == OuroUpdateState.Failed },
         whatsNew = "Shopping lists sort by aisle.\nScanning is faster.",
