@@ -9,7 +9,8 @@
 //   forks (README);
 // - carries AI attribution in its message: a `*-by:` trailer (Co-authored-by, Assisted-by, ...)
 //   naming an AI tool or any [bot] but github-actions[bot], a "generated with/by" line naming an AI tool, or the robot
-//   emoji's "Generated with" footer. Every match ignores case.
+//   emoji's "Generated with" footer. Every match ignores case. One line
+//   passes: the credit Copilot's cloud requires on its commits (CLOUD_CREDIT), when the whole line is exactly that.
 //
 // It never passes a range it could not read: a missing or unknown commit, or an empty range, fails.
 //
@@ -26,6 +27,8 @@ export const GITHUB = "noreply@github.com";
 export const AUTHORS = [MAINTAINER.email, RELEASE_BOT];
 /** The trailer GitHub adds to the squash of a pull request github-actions[bot] opened: no AI, so the one bot a trailer may name. */
 export const RELEASE_BOT_TRAILER = `github-actions[bot] <${RELEASE_BOT}>`;
+/** The one AI credit that may land: the whole line Copilot's cloud requires on commits made there, character for character (ourostack/.github#749). */
+export const CLOUD_CREDIT = "Co-authored-by: copilot-swe-agent[bot] <198982749+Copilot@users.noreply.github.com>";
 export const COMMITTERS = [MAINTAINER.email, RELEASE_BOT, GITHUB];
 
 const tools = "copilot|claude|anthropic|openai|chatgpt|gpt|codex|gemini|cursor|devin|aider";
@@ -58,6 +61,7 @@ export function problems(commits) {
     if (ai(commit.authorName, commit.authorEmail)) report("author", `${commit.authorName} <${commit.authorEmail}> is an AI tool or a bot`, REAUTHOR);
     if (ai(commit.committerName, commit.committerEmail)) report("committer", `${commit.committerName} <${commit.committerEmail}> is an AI tool or a bot`, REAUTHOR);
     commit.message.split("\n").forEach((line, index) => {
+      if (line.replace(/\r$/, "") === CLOUD_CREDIT) return;
       const field = `message line ${index + 1}`;
       const trailer = line.match(TRAILER);
       if (trailer && trailer[2].trim().toLowerCase() !== RELEASE_BOT_TRAILER && AI_OR_BOT.test(trailer[2])) return report(field, `"${line.trim()}" credits an AI tool or a bot`, UNCREDIT);
