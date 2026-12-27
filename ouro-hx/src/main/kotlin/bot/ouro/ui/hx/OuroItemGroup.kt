@@ -12,12 +12,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.CollectionInfo
 import androidx.compose.ui.semantics.CollectionItemInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -28,7 +32,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.sp
 
 /** How an [OuroItemGroup] sets its rows apart: Divided draws a line between rows, Plain none, Outline puts the whole list in one bordered box. */
@@ -49,8 +56,25 @@ class OuroItemGroupScope internal constructor() {
     }
 }
 
-/** True inside a list that already insets its rows. */
-internal val LocalOuroRowInset = compositionLocalOf { false }
+/**
+ * What a list and the [OuroItem]s in it tell each other, so everything in the list lines up. Items count themselves in
+ * an effect and the insets are read during layout, so the first frame is already right.
+ */
+internal class OuroRowPlace(val outlined: Boolean, val pressable: MutableIntState) {
+    val items = mutableIntStateOf(0)
+}
+
+internal val LocalOuroRowPlace = compositionLocalOf<OuroRowPlace?> { null }
+
+/** Room between a pressable row's words and the edge of the fill a press draws. */
+internal val OuroPressInset = 12.dp
+
+/** Horizontal padding that reads [inset] during layout. */
+internal fun Modifier.insetInLayout(inset: () -> Dp) = layout { measurable, constraints ->
+    val x = inset().roundToPx()
+    val placeable = measurable.measure(constraints.offset(horizontal = -2 * x))
+    layout(constraints.constrainWidth(placeable.width + 2 * x), placeable.height) { placeable.placeRelative(x, 0) }
+}
 
 /**
  * A labelled list of [OuroItem]s, with a line between the rows ([variant] Divided), none (Plain) or one border around
@@ -90,6 +114,8 @@ fun OuroItemGroup(
         )
         return
     }
+    val outlined = variant == OuroGroupVariant.Outline
+    val pressable = remember { mutableIntStateOf(0) }
     val shape = RoundedCornerShape(12.dp)
     val line = c.border
     Column(
@@ -109,14 +135,15 @@ fun OuroItemGroup(
         if (label != null) {
             BasicText(
                 label,
-                Modifier.clearAndSetSemantics {},
+                Modifier.insetInLayout { if (!outlined && pressable.intValue > 0) OuroPressInset else 0.dp }.clearAndSetSemantics {},
                 style = TextStyle(color = labelColor, fontSize = 14.sp, lineHeight = 20.sp, lineHeightStyle = OuroFullLines, fontWeight = FontWeight.Medium),
             )
         }
         Column(
-            Modifier.fillMaxWidth().then(if (variant == OuroGroupVariant.Outline) Modifier.clip(shape).border(1.dp, line, shape) else Modifier),
+            Modifier.fillMaxWidth().then(if (outlined) Modifier.clip(shape).border(1.dp, line, shape) else Modifier),
         ) {
             rows.forEachIndexed { index, row ->
+                val place = remember(outlined) { OuroRowPlace(outlined, pressable) }
                 Box(
                     Modifier
                         .fillMaxWidth()
@@ -136,8 +163,9 @@ fun OuroItemGroup(
                             if (ordered) stateDescription = "${index + 1} of ${rows.size}"
                         },
                 ) {
-                    Box(Modifier.padding(horizontal = if (variant == OuroGroupVariant.Outline) 16.dp else 0.dp)) {
-                        CompositionLocalProvider(LocalOuroRowInset provides (variant == OuroGroupVariant.Outline)) { row() }
+                    // An item insets itself, so its fill and its press area reach the border.
+                    Box(Modifier.insetInLayout { if (outlined && place.items.intValue == 0) 16.dp else 0.dp }) {
+                        CompositionLocalProvider(LocalOuroRowPlace provides place) { row() }
                     }
                 }
             }
