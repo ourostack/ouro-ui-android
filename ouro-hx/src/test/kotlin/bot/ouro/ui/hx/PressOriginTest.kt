@@ -3,6 +3,7 @@
 package bot.ouro.ui.hx
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -10,6 +11,8 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalSoundEffect
+import androidx.compose.ui.platform.SoundEffect
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -52,7 +55,7 @@ class PressOriginTest {
         control.performClick()
         rule.waitForIdle()
         rule.runOnIdle { modes.requestInputMode(InputMode.Keyboard) }
-        for (key in listOf(Key.Enter, Key.Spacebar)) {
+        for (key in listOf(Key.Enter, Key.Spacebar, Key.DirectionCenter)) {
             control.performSemanticsAction(SemanticsActions.RequestFocus)
             control.performKeyInput { pressKey(key) }
             rule.waitForIdle()
@@ -63,7 +66,7 @@ class PressOriginTest {
         rule.waitForIdle()
     }
 
-    private val eachWay = listOf(Pointer, Keyboard, Keyboard, AssistiveTechnology, Pointer)
+    private val eachWay = listOf(Pointer, Keyboard, Keyboard, Keyboard, AssistiveTechnology, Pointer)
 
     @Test
     fun every_origin_makes_the_same_call_and_the_record_says_which_it_was() {
@@ -76,7 +79,7 @@ class PressOriginTest {
             OuroTheme { OuroButton(Add, input = { "Basil" }) }
         }
         pressEachWay(rule.onNode(hasClickAction() and hasText("Add item")))
-        assertEquals(List(5) { "Basil" }, inputs)
+        assertEquals(List(6) { "Basil" }, inputs)
         assertEquals(eachWay.map { OuroActionCall("add_item", OuroDoor.Person(it)) }, record)
         assertNull("no press is being handled now", OuroPress.origin)
     }
@@ -104,11 +107,23 @@ class PressOriginTest {
             pressEachWay(control)
             assertEquals(name, eachWay, heard)
         }
-        assertEquals("five presses flip a switch that was off to on", true, on)
+        assertEquals("six presses leave the switch as it was", false, on)
     }
 
     @Test
-    fun a_disabled_or_busy_button_takes_no_press_from_any_origin() {
+    fun an_accessibility_click_still_makes_the_click_sound() {
+        var sounds = 0
+        val sound = object : SoundEffect { override fun playClickSound() { sounds++ } }
+        rule.setContent {
+            CompositionLocalProvider(LocalSoundEffect provides sound) { OuroTheme { OuroButton("Save", onPress = {}) } }
+        }
+        rule.onNode(hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
+        assertEquals(1, sounds)
+    }
+
+    @Test
+    fun a_disabled_or_busy_button_takes_no_press() {
         var presses = 0
         var busy by mutableStateOf(false)
         rule.setContent {

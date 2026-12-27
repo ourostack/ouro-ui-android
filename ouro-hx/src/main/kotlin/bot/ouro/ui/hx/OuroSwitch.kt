@@ -72,7 +72,7 @@ fun OuroSwitch(
     val fill = OuroColor.push(c.primary, behind, line)
     val thumbOn = OuroColor.readable(c.primaryForeground, fill, line)
     val interaction = remember { MutableInteractionSource() }
-    val source = remember { PressSource() }
+    val source = rememberPressSource()
     val pressed by interaction.collectIsPressedAsState()
     val focused by interaction.collectIsFocusedAsState()
     val pressScale = if (look.reduceMotion) 1f else OuroTokens.Press.scale

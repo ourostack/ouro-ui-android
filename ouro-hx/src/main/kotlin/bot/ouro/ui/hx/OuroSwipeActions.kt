@@ -160,16 +160,19 @@ fun OuroSwipeActions(
                 Row(Modifier.align(if ((shown > 0f) == (sign > 0f)) Alignment.CenterStart else Alignment.CenterEnd).fillMaxHeight()) {
                     side.forEachIndexed { i, a ->
                         val paint = if (i == 0) first else rest
+                        val source = rememberPressSource()
+                        val act = {
+                            a.onClick()
+                            scope.launch { settle.snapTo(shown); dragging = false; settle.animateTo(0f, spec) }
+                            Unit
+                        }
                         Box(
                             Modifier
                                 .width(ActionWidth)
                                 .fillMaxHeight()
                                 .background(paint.fill)
-                                .clickable(role = Role.Button) {
-                                    // A swipe shows these buttons, and they are no node TalkBack can click.
-                                    OuroPress.by(OuroPressOrigin.Pointer, a.onClick)
-                                    scope.launch { settle.snapTo(shown); dragging = false; settle.animateTo(0f, spec) }
-                                },
+                                .tellsOrigin(source, onPress = act)
+                                .clickable(role = Role.Button) { source.press(act) },
                             contentAlignment = Alignment.Center,
                         ) {
                             BasicText(a.label, style = TextStyle(color = paint.label, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center))

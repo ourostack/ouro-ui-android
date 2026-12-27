@@ -13,6 +13,8 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalSoundEffect
+import androidx.compose.ui.platform.SoundEffect
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
@@ -52,6 +54,7 @@ object OuroPress {
 
 /** Whether the press a control is about to be told of came from a key: [tellsOrigin] watches, and the control's own handler calls [press]. */
 internal class PressSource {
+    var sound: SoundEffect? = null
     var focused = false
     var keyUp = false
 
@@ -62,6 +65,9 @@ internal class PressSource {
     }
 }
 
+@Composable
+internal fun rememberPressSource(): PressSource = remember { PressSource() }.also { it.sound = LocalSoundEffect.current }
+
 /**
  * Goes before Compose's `clickable` or `toggleable`, which tell their handler nothing about what pressed them. The
  * accessibility click runs [onPress] from here, and a key coming up is seen on its way to the control, which presses in
@@ -71,7 +77,11 @@ internal fun Modifier.tellsOrigin(source: PressSource, enabled: Boolean = true, 
     // Outside the control, so this click action is the one its node keeps.
     .semantics {
         onClick(hint) {
-            if (enabled) OuroPress.by(OuroPressOrigin.AssistiveTechnology, onPress)
+            if (enabled) {
+                // As the control's own click action does.
+                source.sound?.playClickSound()
+                OuroPress.by(OuroPressOrigin.AssistiveTechnology, onPress)
+            }
             enabled
         }
     }
@@ -90,7 +100,7 @@ internal fun Modifier.tellsOrigin(source: PressSource, enabled: Boolean = true, 
 /** Compose's `clickable` as a button, whose [onPress] can read [OuroPress.origin]. */
 @Composable
 internal fun Modifier.pressable(interaction: MutableInteractionSource, enabled: Boolean = true, hint: String? = null, onPress: () -> Unit): Modifier {
-    val source = remember { PressSource() }
+    val source = rememberPressSource()
     return this
         .tellsOrigin(source, enabled, hint, onPress)
         .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button, onClickLabel = hint) { source.press(onPress) }

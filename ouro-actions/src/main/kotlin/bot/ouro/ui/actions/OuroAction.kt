@@ -9,6 +9,7 @@
 //   input alone, so every door and origin runs the same operation.
 package bot.ouro.ui.actions
 
+import android.util.Log
 import androidx.appfunctions.AppFunctionAppUnknownException
 import androidx.appfunctions.AppFunctionDeniedException
 
@@ -119,7 +120,8 @@ abstract class OuroAction<I : Any, O : Any>(
 
     /**
      * Told of each call once it has ended: the call, and its error, null when it succeeded. A refused agent's call is told
-     * too, with the refusal. Write them into your audit entry here; [OuroActionSet.called] sets it on every action at once.
+     * too, with the refusal. Write them into your audit entry here; [OuroActionSet.called] sets it on every action at once. If it throws,
+     * the call's own result stands and the log gets the error.
      */
     @Volatile
     var called: ((OuroActionCall, Throwable?) -> Unit)? = null
@@ -135,7 +137,9 @@ abstract class OuroAction<I : Any, O : Any>(
 
     private suspend fun telling(door: OuroDoor, call: suspend () -> O): O {
         val result = runCatching { call() }
-        called?.invoke(OuroActionCall(id, door), result.exceptionOrNull())
+        // The action has run: a record that can't be written must not say it failed, or somebody runs it again.
+        runCatching { called?.invoke(OuroActionCall(id, door), result.exceptionOrNull()) }
+            .onFailure { Log.e("OuroAction", "$id ran, but its called callback failed, so this call may be missing from your record.", it) }
         return result.getOrThrow()
     }
 

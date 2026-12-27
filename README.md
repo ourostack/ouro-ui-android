@@ -132,7 +132,7 @@ OuroActions.set.called = { call, error ->
 }
 ```
 
-`origin` is core's: `pointer` (a finger, pen or mouse), `keyboard`, or `assistive-technology` (the accessibility click TalkBack, Switch Access and Voice Access use). It is null for an agent's call. An agent's refused call is told too, with the refusal. Your handler never gets the origin, so every way of pressing does the same thing. Treat it as a hint, not proof: a program can inject touches and keys, and a service that taps the screen for the person looks like a pointer.
+`origin` is core's: `pointer` (a finger, pen or mouse), `keyboard`, or `assistive-technology` (the accessibility click TalkBack, Switch Access and Voice Access use). It is null for an agent's call. An agent's refused call is told too, with the refusal. If your callback throws, the call's own result stands and the error goes to the log. Your handler never gets the origin, so every way of pressing does the same thing. Treat it as a hint, not proof: a program can inject touches and keys, and a service that taps the screen for the person looks like a pointer.
 
 `OuroButton(action, input)` passes the origin for you. When you call `action.press(input, origin)` yourself, read `OuroPress.origin` first in the callback, before you launch a coroutine. A composed card's `PersonPress` carries `origin`, and so does the A2UI action message, in `metadata.extensions.bot_ouroboros_action`.
 

@@ -6,7 +6,10 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 
+@RunWith(RobolectricTestRunner::class)
 class OuroActionTest {
     private class Act(consent: OuroConsent, refusal: OuroRefusal? = null) :
         OuroAction<String, String>("do_thing", "Do thing", "Do the thing.", "Do the thing for the person.", consent, if (refusal == null) "doThing" else null, refusal?.let { "person-only" }, refusal)
@@ -79,6 +82,15 @@ class OuroActionTest {
         assertEquals(listOf(OuroDoor.Person(OuroPressOrigin.Keyboard), OuroDoor.Agent), record.map { it.first.door })
         assertSame(broken, record[0].second)
         assertSame(refusal, record[1].second)
+    }
+
+    @Test
+    fun a_record_that_throws_changes_no_call_s_result() = runTest {
+        val a = Act(OuroConsent.PersonOnly, refusal)
+        a.perform = { "did $it" }
+        a.called = { _, _ -> error("the disk is full") }
+        assertEquals("did x", a.press("x", OuroPressOrigin.Pointer))
+        assertSame(refusal, runCatching { a.callAsAgent("x") }.exceptionOrNull())
     }
 
     @Test

@@ -41,7 +41,7 @@ class PressOriginTest {
 
     private fun AccessibilityNodeInfo.says(words: String): Boolean = find { it.text?.toString() == words || it.contentDescription?.toString() == words } != null
 
-    /** The button as an accessibility service finds it: the innermost node that can be clicked and says the label. */
+    /** The button as an accessibility service finds it: the node that can be clicked and says the label. */
     private fun button(): AccessibilityNodeInfo? = instrumentation.uiAutomation.rootInActiveWindow?.find { it.isClickable && it.says(label) }
 
     private fun <T : Any> poll(what: String, f: () -> T?): T {
@@ -53,7 +53,12 @@ class PressOriginTest {
         error(what)
     }
 
-    private fun recorded(count: Int) = poll("press $count was never recorded: $record") { record.takeIf { it.size >= count } }
+    /** Waits until the press is recorded and the screen says so: until then the button is busy and takes no press. */
+    private fun done(count: Int) {
+        poll("press $count was never recorded: $record") { record.takeIf { it.size >= count } }
+        val said = "Added item ${Shop.items.last().id}"
+        assertTrue("the screen never said $said", device.wait(Until.hasObject(By.text(said)), 15_000))
+    }
 
     @Test
     fun a_touch_a_key_and_an_accessibility_click_make_one_call_each_with_its_origin() {
@@ -63,7 +68,7 @@ class PressOriginTest {
             val before = Shop.items.size
 
             device.findObject(By.text(label)).click()
-            recorded(1)
+            done(1)
 
             for (i in 1..30) {
                 if (button()?.isFocused == true) break
@@ -72,11 +77,11 @@ class PressOriginTest {
             }
             poll("Tab never reached the button") { button()?.takeIf { it.isFocused } }
             device.pressKeyCode(KeyEvent.KEYCODE_ENTER)
-            recorded(2)
+            done(2)
 
             val node = poll("no accessibility service could find the button") { button() }
             assertTrue("the accessibility click was taken", node.performAction(AccessibilityNodeInfo.ACTION_CLICK))
-            recorded(3)
+            done(3)
 
             assertEquals(OuroPressOrigin.entries.map { OuroActionCall(AddShoppingListItem.id, OuroDoor.Person(it)) }, record.toList())
             poll("three things on the list") { Shop.items.takeIf { it.size == before + 3 } }
