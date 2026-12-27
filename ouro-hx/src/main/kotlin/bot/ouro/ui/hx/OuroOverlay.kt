@@ -2,6 +2,8 @@
 // modal window that holds it, and the entrance. Nothing here is public; the three components are.
 package bot.ouro.ui.hx
 
+import android.view.accessibility.AccessibilityManager
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
@@ -167,19 +169,20 @@ internal fun OuroPanel(
 }
 
 /**
- * Has TalkBack say a panel's description once, after its title, when the panel opens. TalkBack says the pane title and then
- * goes to the first thing under it, the description, by itself. But when a text box in the panel takes focus it goes there
- * instead, and a person would type without hearing what the panel asks, so only then the description is announced. That
- * includes a text box on the page that keeps focus as a non-modal sheet opens beside it, which shares the page's window.
+ * Has TalkBack say the description of a panel in its own window once, after its title, when the panel opens. TalkBack says
+ * the title and then goes to the first thing under it, the description, by itself. But when a text box in the panel takes
+ * focus it goes there instead, and a person would type without hearing what the panel asks, so only then the description
+ * is announced. That waits until TalkBack has gone there, which it does after it says the title: how long it holds a
+ * title back varies, so after a fixed wait the description could come first.
  */
 @Suppress("DEPRECATION") // Android 16 asks for a pane title or a live region instead; neither says a new panel's description.
 @Composable
 private fun SaysOnOpen(words: String) {
     val view = LocalView.current
+    if (view.parent !is DialogWindowProvider) return
     LaunchedEffect(Unit) {
-        // Compose sends a new pane's title in its next batch, at most a tenth of a second after the pane is laid out.
-        withFrameNanos {}
-        delay(150)
+        if (view.context.getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled != true) return@LaunchedEffect
+        while (view.accessibilityNodeProvider?.findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY) == null) delay(50)
         if (OuroFocusPlace.inTextBox(view)) view.announceForAccessibility(words)
     }
 }
