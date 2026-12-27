@@ -44,18 +44,21 @@ class PressOriginTest {
     /** The button as an accessibility service finds it: the node that can be clicked and says the label. */
     private fun button(): AccessibilityNodeInfo? = instrumentation.uiAutomation.rootInActiveWindow?.find { it.isClickable && it.says(label) }
 
-    private fun <T : Any> poll(what: String, f: () -> T?): T {
+    /** What has the keyboard focus, read afresh. */
+    private fun focused(): AccessibilityNodeInfo? = instrumentation.uiAutomation.rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf { it.refresh() }
+
+    private fun <T : Any> poll(what: () -> String, f: () -> T?): T {
         val end = System.currentTimeMillis() + 15_000
         while (System.currentTimeMillis() < end) {
             f()?.let { return it }
             Thread.sleep(100)
         }
-        error(what)
+        error(what())
     }
 
     /** Waits until the press is recorded and the screen says so: until then the button is busy and takes no press. */
     private fun done(count: Int) {
-        poll("press $count was never recorded: $record") { record.takeIf { it.size >= count } }
+        poll({ "press $count was never recorded: $record, focus on ${focused()}, shared with ${Shop.sharedWith.toList()}" }) { record.takeIf { it.size >= count } }
         val said = "Added item ${Shop.items.last().id}"
         assertTrue("the screen never said $said", device.wait(Until.hasObject(By.text(said)), 15_000))
     }
@@ -71,20 +74,21 @@ class PressOriginTest {
             done(1)
 
             for (i in 1..30) {
-                if (button()?.isFocused == true) break
+                if (focused()?.says(label) == true) break
                 device.pressKeyCode(KeyEvent.KEYCODE_TAB)
-                device.waitForIdle()
+                // Compose tells accessibility services where focus is a moment after it moves.
+                Thread.sleep(700)
             }
-            poll("Tab never reached the button") { button()?.takeIf { it.isFocused } }
+            assertTrue("Tab never reached the button: focus on ${focused()}", focused()?.says(label) == true)
             device.pressKeyCode(KeyEvent.KEYCODE_ENTER)
             done(2)
 
-            val node = poll("no accessibility service could find the button") { button() }
+            val node = poll({ "no accessibility service could find the button" }) { button() }
             assertTrue("the accessibility click was taken", node.performAction(AccessibilityNodeInfo.ACTION_CLICK))
             done(3)
 
             assertEquals(OuroPressOrigin.entries.map { OuroActionCall(AddShoppingListItem.id, OuroDoor.Person(it)) }, record.toList())
-            poll("three things on the list") { Shop.items.takeIf { it.size == before + 3 } }
+            poll({ "three things on the list" }) { Shop.items.takeIf { it.size == before + 3 } }
             assertEquals(List(3) { "Basil" }, Shop.items.takeLast(3).map { it.name })
         }
     }

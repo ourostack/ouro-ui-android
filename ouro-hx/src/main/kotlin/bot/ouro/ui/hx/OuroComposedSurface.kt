@@ -617,7 +617,7 @@ private fun ComposedButton(node: ComposedNode, ctx: ComposedContext, modifier: M
         onPress = {
             when (press) {
                 "handoff" -> ctx.onHandoff(action, p.text("handoff"))
-                "confirm" -> pending = OuroComposed.confirmSheet(ctx.catalog, node, ctx.data, ctx.label)?.let { it to OuroComposed.personPress(node, true, ctx.data, OuroPress.origin) }
+                "confirm" -> pending = OuroComposed.confirmSheet(ctx.catalog, node, ctx.data, ctx.label)?.let { it to OuroComposed.personPress(node, true, ctx.data) }
                 else -> if (!busy) send(OuroComposed.personPress(node, false, ctx.data, OuroPress.origin))
             }
         },
@@ -631,7 +631,7 @@ private fun ComposedButton(node: ComposedNode, ctx: ComposedContext, modifier: M
     pending?.let { (sheet, confirmed) ->
         ConfirmSheet(sheet, onConfirm = {
             pending = null
-            if (!busy) send(confirmed)
+            if (!busy) send(confirmed.copy(origin = OuroPress.origin))
         }, onCancel = { pending = null })
     }
 }

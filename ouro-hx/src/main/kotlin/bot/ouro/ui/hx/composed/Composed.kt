@@ -124,7 +124,7 @@ data class PersonPress(
     val label: String,
     /** True for a consequential action the person confirmed. */
     val confirmed: Boolean = false,
-    /** How the press arrived, which [OuroComposedSurface][bot.ouro.ui.hx.OuroComposedSurface] always says: a hint, for the action's record. A confirmed press keeps the origin of the one that opened its sheet. */
+    /** How the press arrived, which [OuroComposedSurface][bot.ouro.ui.hx.OuroComposedSurface] always says: a hint, for the action's record. A confirmed press has the origin of the press on the sheet's button, which makes the call. */
     val origin: OuroPressOrigin? = null,
 ) {
     /** Always "person": a composed button is the person's door, never an agent's. */

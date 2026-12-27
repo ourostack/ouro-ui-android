@@ -24,6 +24,7 @@ import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -180,6 +181,18 @@ class ComposedSurfaceTest {
         rule.onNodeWithTag("composed.confirm.press").performClick()
         rule.waitForIdle()
         assertEquals(listOf(PersonPress("share_recipe", mapOf("recipe" to "rcp_123", "with" to "sam@example.com"), OuroConsent.Consequential, "Share recipe", confirmed = true, origin = OuroPressOrigin.Pointer)), presses)
+    }
+
+    @Test
+    fun a_confirmed_press_says_how_the_sheet_s_button_was_pressed_not_the_one_that_opened_it() {
+        draw(ComposedNode.fromJson(surfaces(case("action-buttons.json"))["buttons"]), app)
+        button("Share recipe").performSemanticsAction(SemanticsActions.OnClick)
+        rule.onNodeWithTag("composed.confirm.press").performClick()
+        rule.waitForIdle()
+        button("Share recipe").performClick()
+        rule.onNodeWithTag("composed.confirm.press").performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
+        assertEquals(listOf(OuroPressOrigin.Pointer, OuroPressOrigin.AssistiveTechnology), presses.map { it.origin })
     }
 
     @Test
