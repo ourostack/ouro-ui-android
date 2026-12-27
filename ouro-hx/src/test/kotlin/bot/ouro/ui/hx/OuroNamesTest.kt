@@ -24,6 +24,7 @@ class OuroNamesTest(private val part: String) {
             "OuroCard name" to { OuroCard(title = it) },
             "OuroPageHeader name" to { OuroPageHeader(it) },
             "OuroItem name" to { OuroItem(it) },
+            "OuroUpdateSurface appName" to { OuroUpdateSurface(OuroUpdate(it, OuroUpdateState.Current)) },
             "OuroCheckbox name" to { OuroCheckbox(it, false, {}) },
             "OuroSwitch name" to { OuroSwitch(it, false, {}) },
             "OuroTextField name" to { OuroTextField(it, "", {}) },

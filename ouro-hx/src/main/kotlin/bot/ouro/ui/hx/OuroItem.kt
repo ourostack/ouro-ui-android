@@ -61,7 +61,12 @@ fun OuroItem(
     val descriptionColor = OuroColor.readable(c.mutedForeground, surface, look.textContrast)
     val shape = RoundedCornerShape(look.radius / 2)
     val y = if (size == OuroDensity.Sm) 8.dp else 12.dp
-    val x = if (variant == OuroFrame.Outline) 16.dp else 0.dp
+    val x = when {
+        variant == OuroFrame.Outline -> 16.dp
+        // Room between the words and the edge of the fill a press draws, unless the list around the row already gives it.
+        onPress != null && !LocalOuroRowInset.current -> 12.dp
+        else -> 0.dp
+    }
     val large = LocalDensity.current.fontScale >= LARGE_TEXT_SCALE
     val reported = report(
         "kind" to "item",
@@ -81,8 +86,8 @@ fun OuroItem(
     }
     val words: @Composable (Modifier) -> Unit = { m ->
         Column(m, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            BasicText(title, style = TextStyle(color = titleColor, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium))
-            if (description != null) BasicText(description, style = TextStyle(color = descriptionColor, fontSize = 14.sp, lineHeight = 20.sp))
+            BasicText(title, style = TextStyle(color = titleColor, fontSize = 16.sp, lineHeight = 22.sp, lineHeightStyle = OuroFullLines, fontWeight = FontWeight.Medium))
+            if (description != null) BasicText(description, style = TextStyle(color = descriptionColor, fontSize = 14.sp, lineHeight = 20.sp, lineHeightStyle = OuroFullLines))
         }
     }
     val mediaBox: @Composable () -> Unit = {
