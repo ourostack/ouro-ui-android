@@ -17,6 +17,7 @@ import bot.ouro.ui.actions.OuroPressOrigin
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.concurrent.CopyOnWriteArrayList
@@ -27,6 +28,13 @@ class PressOriginTest {
     private val device: UiDevice = UiDevice.getInstance(instrumentation)
     private val record = CopyOnWriteArrayList<OuroActionCall>()
     private val label = AddShoppingListItem.label
+
+    /** Earlier tests add to the same list, and one long enough pushes the line this waits for off the screen. */
+    @Before
+    fun start_with_a_short_list() = instrumentation.runOnMainSync {
+        while (Shop.items.size > 3) Shop.items.removeAt(Shop.items.lastIndex)
+        Shop.sharedWith.clear()
+    }
 
     @After
     fun stop_listening() {
