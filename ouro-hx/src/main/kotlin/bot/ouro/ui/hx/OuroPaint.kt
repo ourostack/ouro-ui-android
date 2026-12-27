@@ -8,6 +8,7 @@ package bot.ouro.ui.hx
 
 import androidx.compose.ui.graphics.Color
 import bot.ouro.ui.hx.tokens.OuroColors
+import androidx.compose.ui.text.style.LineHeightStyle
 
 /** A colour role from the theme (core's tone property). */
 enum class OuroTone { Primary, Secondary, Destructive, Success, Warning }
@@ -79,3 +80,6 @@ object OuroPaint {
     fun readable(tone: Color, background: Color, foreground: Color, min: Double): Color =
         if (OuroColor.contrast(tone, background) >= min) tone else OuroColor.push(foreground, background, min)
 }
+
+/** Gives every line its whole height. By default Compose cuts the first and last lines down to their letters, so a line on its own ignores its line height. */
+internal val OuroFullLines = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)

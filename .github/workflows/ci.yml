@@ -222,6 +222,14 @@ jobs:
           disable-animations: false
           emulator-options: -no-window -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: ./tools/emulator.sh
+      - uses: actions/setup-node@v4
+        if: ${{ !cancelled() }}
+        with:
+          node-version: 24
+      - name: The list screen reads as its web version
+        if: ${{ !cancelled() }}
+        run: node vendor/core/ouro-same-screen.mts vendor/core/journeys/list.journey.json vendor/core/journeys/list.web.json "$EV/list.android.json" | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
       - uses: actions/upload-artifact@v4
         if: always()
         with:

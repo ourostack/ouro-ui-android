@@ -98,6 +98,15 @@ fun Gallery(setting: Setting, only: String? = null, long: Boolean = false, reope
                         OuroCard(Modifier.testTag("card-sm"), title = "Weeknights", description = "Quick dinners", size = OuroDensity.Sm)
                     }
                 }
+                if (only == null || only == "page-header") {
+                    Column(Modifier.testTag("gallery-page-header"), verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                        OuroPageHeader(
+                            if (long) LONG else "Lemon orzo with peas", Modifier.testTag("page-header-case-recipe"),
+                            eyebrow = "Weeknight", description = "Bright, quick and made in one pot.", actions = { OuroButton("Cook", onPress = {}) },
+                        )
+                        OuroPageHeader("Equipment", Modifier.testTag("page-header-section"), level = 2, divider = true, content = { OuroBadge("3 things") })
+                    }
+                }
                 if (only == null || only == "item") {
                     Column(Modifier.testTag("gallery-item"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         OuroItem(
@@ -234,9 +243,9 @@ fun Gallery(setting: Setting, only: String? = null, long: Boolean = false, reope
                 if (only == null || only == "item-group") {
                     Column(Modifier.testTag("gallery-item-group"), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         OuroItemGroup("Recipes", Modifier.testTag("item-group-case-divided-three-rows")) {
-                            item { BasicText(if (long) LONG else "Braised short ribs", style = TextStyle(color = LocalOuroContentColor.current, fontSize = 16.sp)) }
-                            item { BasicText("Lemon orzo", style = TextStyle(color = LocalOuroContentColor.current, fontSize = 16.sp)) }
-                            item { BasicText("Miso soup", style = TextStyle(color = LocalOuroContentColor.current, fontSize = 16.sp)) }
+                            item { OuroItem(if (long) LONG else "Braised short ribs") }
+                            item { OuroItem("Lemon orzo") }
+                            item { OuroItem("Miso soup") }
                         }
                         OuroItemGroup("Recipes", Modifier.testTag("item-group-case-outline"), variant = OuroGroupVariant.Outline, ordered = true) {
                             item { BasicText(if (long) LONG else "Lemon orzo", style = TextStyle(color = LocalOuroContentColor.current, fontSize = 16.sp)) }

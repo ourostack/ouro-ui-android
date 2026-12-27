@@ -49,7 +49,7 @@ class ClaimsTest {
     val rule = createComposeRule()
 
     /** The components this kit ships. Core specs more; each joins here when its composable does, with a check per claim. */
-    private val kit = listOf("button", "badge", "card", "item", "checkbox", "text-field", "separator", "description-list", "dialog", "sheet", "confirm-dialog", "tabs", "tab-bar", "sidebar", "item-group", "swipe-actions", "reorderable", "conversation-list", "switch", "select", "field", "message", "reaction-bar", "message-list", "composer", "table")
+    private val kit = listOf("button", "badge", "card", "item", "checkbox", "text-field", "separator", "description-list", "dialog", "sheet", "confirm-dialog", "tabs", "tab-bar", "sidebar", "item-group", "swipe-actions", "reorderable", "conversation-list", "switch", "select", "field", "message", "reaction-bar", "message-list", "composer", "table", "page-header")
 
     private class Result(val ok: Boolean?, val detail: String)
 
@@ -118,7 +118,7 @@ class ClaimsTest {
         return when (kind) {
             "button" -> role == Role.Button && clickable && focusable && n.words().isNotBlank()
             "badge" -> role == null && !clickable && !focusable && n.words().isNotBlank()
-            "card" -> c.getOrNull(SemanticsProperties.IsTraversalGroup) == true &&
+            "card", "page-header" -> c.getOrNull(SemanticsProperties.IsTraversalGroup) == true &&
                 rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading), useUnmergedTree = true).fetchSemanticsNodes()
                     .any { h -> h.words().isNotBlank() && generateSequence(h.parent) { it.parent }.any { it.id == n.id } }
             "item" -> if (n.report()["pressable"] == "true") role == Role.Button && clickable && focusable && n.words().isNotBlank()
@@ -263,7 +263,7 @@ class ClaimsTest {
     /** The colour pairs each component's words sit on, from its report. */
     private fun pairs(r: Map<String, String>): List<Triple<String, String, String>> {
         val behind = r["behind"] ?: r["surface"]!!
-        return listOf("label", "title", "text", "description", "error", "term", "details", "selected", "unselected", "section", "count", "placeholder", "reason").mapNotNull { k -> r[k]?.let { Triple(k, it, behind) } } +
+        return listOf("label", "title", "eyebrow", "text", "description", "error", "term", "details", "selected", "unselected", "section", "count", "placeholder", "reason").mapNotNull { k -> r[k]?.let { Triple(k, it, behind) } } +
             listOfNotNull(r["current"]?.let { c -> r["wash"]?.let { Triple("current", c, it) } }) +
             listOfNotNull(r["sendText"]?.let { t -> r["sendFill"]?.let { Triple("sendText", t, it) } }) +
             listOfNotNull(r["jumpText"]?.let { t -> r["jumpFill"]?.let { Triple("jumpText", t, it) } }) +

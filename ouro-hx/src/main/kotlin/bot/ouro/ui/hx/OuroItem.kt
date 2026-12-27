@@ -17,11 +17,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
@@ -59,9 +61,26 @@ fun OuroItem(
     val surface = if (onPress != null && (hovered || pressed)) c.accent else c.background
     val titleColor = OuroColor.readable(c.foreground, surface, look.textContrast)
     val descriptionColor = OuroColor.readable(c.mutedForeground, surface, look.textContrast)
-    val shape = RoundedCornerShape(look.radius / 2)
+    val place = LocalOuroRowPlace.current
+    val pressable = onPress != null
+    DisposableEffect(place, pressable) {
+        place?.apply { items.intValue++ }
+        if (pressable) place?.apply { this.pressable.intValue++ }
+        onDispose {
+            place?.apply { items.intValue-- }
+            if (pressable) place?.apply { this.pressable.intValue-- }
+        }
+    }
+    val inOutline = place?.outlined == true
+    val shape = if (inOutline) RectangleShape else RoundedCornerShape(look.radius / 2)
     val y = if (size == OuroDensity.Sm) 8.dp else 12.dp
-    val x = if (variant == OuroFrame.Outline) 16.dp else 0.dp
+    val x = {
+        when {
+            variant == OuroFrame.Outline || inOutline -> 16.dp
+            pressable || (place != null && place.pressable.intValue > 0) -> OuroPressInset
+            else -> 0.dp
+        }
+    }
     val large = LocalDensity.current.fontScale >= LARGE_TEXT_SCALE
     val reported = report(
         "kind" to "item",
@@ -73,7 +92,7 @@ fun OuroItem(
     val frame = Modifier
         .clip(shape)
         .background(surface, shape)
-        .then(if (variant == OuroFrame.Outline) Modifier.border(1.dp, c.border, shape) else Modifier)
+        .then(if (variant == OuroFrame.Outline && !inOutline) Modifier.border(1.dp, c.border, shape) else Modifier)
     val press = if (onPress != null) {
         Modifier.heightIn(min = OuroMinTarget).pressable(interaction, onPress = onPress).semantics { ouroReport = reported }
     } else {
@@ -81,8 +100,8 @@ fun OuroItem(
     }
     val words: @Composable (Modifier) -> Unit = { m ->
         Column(m, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            BasicText(title, style = TextStyle(color = titleColor, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium))
-            if (description != null) BasicText(description, style = TextStyle(color = descriptionColor, fontSize = 14.sp, lineHeight = 20.sp))
+            BasicText(title, style = TextStyle(color = titleColor, fontSize = 16.sp, lineHeight = 24.sp, lineHeightStyle = OuroFullLines, fontWeight = FontWeight.Medium))
+            if (description != null) BasicText(description, style = TextStyle(color = descriptionColor, fontSize = 14.sp, lineHeight = 20.sp, lineHeightStyle = OuroFullLines))
         }
     }
     val mediaBox: @Composable () -> Unit = {
@@ -102,7 +121,7 @@ fun OuroItem(
         }
     }
     if (large && actions != null) {
-        Column(modifier.then(frame).then(press).padding(horizontal = x, vertical = y), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(modifier.then(frame).then(press).insetInLayout(x).padding(vertical = y), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 mediaBox()
                 words(Modifier.weight(1f))
@@ -110,7 +129,7 @@ fun OuroItem(
             actions()
         }
     } else {
-        Row(modifier.then(frame).then(press).padding(horizontal = x, vertical = y), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(modifier.then(frame).then(press).insetInLayout(x).padding(vertical = y), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
             mediaBox()
             words(Modifier.weight(1f))
             actions?.invoke()

@@ -108,6 +108,10 @@ private fun DrawCase(c: SpecCase) {
         // A button that runs an action says the action's label, which the case gives as its one stop.
         "button" -> OuroButton(label.ifEmpty { c.focusOrder.single().substringAfter('"').removeSuffix("\"") }, onPress = {}, tone = tone, variant = variant)
         "card" -> OuroCard(title = c.text("title"), description = c.text("description"), action = c.slot("action")?.let { a -> { OuroButton(a, onPress = {}) } }) { SlotWords(c, "content") }
+        "page-header" -> OuroPageHeader(
+            p.getString("title"), eyebrow = c.text("eyebrow"), description = c.text("description"), level = if (c.text("level") == "h2") 2 else 1,
+            actions = c.slot("actions")?.let { a -> { OuroButton(a, onPress = {}) } },
+        )
         "item" -> OuroItem(p.getString("title"), description = c.text("description"), media = if (p.has("mediaSize")) ({ Dot() }) else null, actions = c.slot("actions")?.let { a -> { OuroBadge(a) } }, onPress = if (c.focusOrder.isEmpty()) null else ({}))
         "checkbox" -> OuroCheckbox(label, checked = p.optBoolean("checked"), onCheckedChange = {}, required = required, indeterminate = p.optBoolean("indeterminate"))
         "switch" -> OuroSwitch(label, checked = p.optBoolean("checked"), onCheckedChange = {}, description = c.text("description"), required = required)
