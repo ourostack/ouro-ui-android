@@ -1,9 +1,9 @@
 name: Release
 
-# Push a tag vX.Y.Z that matches gradle.properties' ouro.version (RELEASING.md). This runs the tests, builds the
-# libraries' Maven files, attaches them to the GitHub release with the notes in docs/releases/vX.Y.Z.md, publishes
-# them signed to Maven Central, and publishes every release's Maven files as a static Maven repository on GitHub
-# Pages, which needs no sign-in to read.
+# Releases the tag vX.Y.Z it runs on. next-release.yml tags main and starts this by itself (RELEASING.md); a tag pushed by hand
+# starts it too. This checks that CI passed on the tag's commit, runs the tests, builds the libraries' Maven files at the
+# tag's version, attaches them to the GitHub release, publishes them signed to Maven Central, and publishes every release's
+# Maven files as a static Maven repository on GitHub Pages, which needs no sign-in to read.
 # The Pages work is its own jobs, so a deploy that fails (GitHub has twice not shown the uploaded artifact to
 # deploy-pages in time, at v0.9.0 and v0.11.0) is rerun alone, without making the release again. Run the workflow by
 # hand on main to rebuild the site from the releases that exist and deploy it.
@@ -13,6 +13,7 @@ on:
   workflow_dispatch:
 
 permissions:
+  actions: read
   contents: write
   pages: write
   # id-token also lets GitHub sign which workflow run built each file the release attaches.
@@ -25,23 +26,28 @@ concurrency:
 
 jobs:
   release:
-    if: github.event_name == 'push'
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - name: The tag matches ouro.version and has notes
+        with:
+          fetch-depth: 0
+      - name: CI passed on this commit
+        id: ci
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          v="$(sed -n 's/^ouro.version=//p' gradle.properties)"
-          test "v$v" = "$GITHUB_REF_NAME" || { echo "::error::tag $GITHUB_REF_NAME but ouro.version is $v. Fix: set ouro.version in a pull request first."; exit 1; }
-          test -f "docs/releases/$GITHUB_REF_NAME.md" || { echo "::error::no docs/releases/$GITHUB_REF_NAME.md. Fix: write the notes in the version pull request."; exit 1; }
+          run="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$(git rev-parse HEAD)&event=push&branch=main&status=success" --jq '.workflow_runs[0].html_url // empty')"
+          test -n "$run" || { echo "::error::CI hasn't passed on $GITHUB_REF_NAME's commit on main. Fix: tag a commit whose CI run passed."; exit 1; }
+          echo "run=$run" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
       - name: Tests, claims and snapshots, then the Maven files
-        run: ./gradlew --no-daemon :ouro-actions:testDebugUnitTest :ouro-hx:verifyRoborazziDebug publishAllPublicationsToBuildRepository
+        run: ./gradlew --no-daemon "-Pouro.version=${GITHUB_REF_NAME#v}" :ouro-actions:testDebugUnitTest :ouro-hx:verifyRoborazziDebug publishAllPublicationsToBuildRepository
       - name: Package
         run: |
           (cd build/maven && zip -qr "../../ouro-ui-android-$GITHUB_REF_NAME-maven.zip" .)
@@ -56,21 +62,36 @@ jobs:
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
+          CI_RUN: ${{ steps.ci.outputs.run }}
         run: |
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
             echo "The release $GITHUB_REF_NAME already exists, so it is kept as it is."
           else
+            newest="$(gh release view --json tagName --jq .tagName)"
+            version="${GITHUB_REF_NAME#v}"
+            {
+              echo "**What changed since $newest**"; echo
+              node scripts/next-release.mjs notes "$newest" "$GITHUB_REF_NAME"
+              echo; echo "**Checked on:** CI only, which passed on this release's commit ([run]($CI_RUN)), its Android 17 emulator included. The maintainer owns no Android device, so nothing here has run on real hardware yet. If you have a device and something differs, please open an issue."
+              echo; echo "**Install:** \`implementation(\"bot.ouro.ui:ouro-hx:$version\")\` with \`mavenCentral()\` in your repositories. Maven Central can take a few minutes to show a new version. The kit's GitHub Pages Maven repository (\`https://ourostack.github.io/ouro-ui-android/maven\`) has this and every earlier release, and the Maven files are also attached below."
+            } > "$RUNNER_TEMP/notes.md"
             gh release create "$GITHUB_REF_NAME" --verify-tag --title "Ouro UI for Android $GITHUB_REF_NAME" \
-              --notes-file "docs/releases/$GITHUB_REF_NAME.md" \
+              --notes-file "$RUNNER_TEMP/notes.md" \
               "ouro-ui-android-$GITHUB_REF_NAME-maven.zip" ./*.aar ./*.pom
           fi
+      # A tag with no release would hold its version and every release after it. Without it, the next check tries again.
+      - name: Take back the tag of a release that failed
+        if: ${{ (failure() || cancelled()) && github.event_name == 'workflow_dispatch' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 || git push origin ":refs/tags/$GITHUB_REF_NAME"
 
   # Maven Central, from the Maven files the release attached. Its own job, so a failed upload reruns alone, and a version
   # Central already has is skipped. The secrets are the release signing key (docs/signing-key.asc is its public half)
   # and a Central Portal user token (RELEASING.md).
   central:
     needs: release
-    if: github.event_name == 'push'
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
@@ -141,3 +162,84 @@ jobs:
     steps:
       - id: pages
         uses: actions/deploy-pages@v4
+
+  # The README names a version once Maven Central has it. Its own job, so it reruns alone.
+  readme:
+    name: The README's install lines
+    needs: central
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: write # approve the pull request's checks
+      contents: write # push the branch, and merge
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Move them, in a pull request that merges itself
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          newest="$(gh release view --json tagName --jq .tagName)"
+          if [ "$newest" != "$GITHUB_REF_NAME" ]; then echo "$newest is out since, so the README is its to move."; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -q -C release/install-line
+          node scripts/next-release.mjs readme "$version"
+          if git diff --quiet; then echo "The install lines name $version already."; exit 0; fi
+          title="The README installs $version"
+          body="[$GITHUB_REF_NAME]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$GITHUB_REF_NAME) is out, so the install lines name it. Opened by the Release workflow."
+          git commit -qam "$title"
+          git push -q --force origin release/install-line
+          head="$(git rev-parse HEAD)"
+          number="$(gh pr list --head release/install-line --state open --json number --jq '.[0].number // empty')"
+          if [ -n "$number" ]; then
+            gh pr edit "$number" --title "$title" --body "$body"
+          else
+            gh pr create --base main --head release/install-line --title "$title" --body "$body"
+            number="$(gh pr list --head release/install-line --state open --json number --jq '.[0].number')"
+          fi
+          # GitHub credits the bot in a squash message it writes itself, and the attribution rule refuses that, so say the message.
+          gh pr merge "$number" --auto --squash --match-head-commit "$head" --subject "$title (#$number)" --body "$body"
+          # GitHub holds the checks of a pull request this token opened until they're approved.
+          for _ in $(seq 30); do
+            sleep 10
+            runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$head&per_page=50" --jq '.workflow_runs[] | [.id, .name, (.conclusion // "")] | @tsv')" || continue
+            held="$(awk -F '\t' '$3 == "action_required" { print $1 }' <<< "$runs")"
+            for id in $held; do gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$id/approve" > /dev/null || true; done
+            if [ -z "$held" ] && awk -F '\t' '$2 == "CI" { found = 1 } END { exit !found }' <<< "$runs"; then exit 0; fi
+          done
+          echo "::error::$GITHUB_REF_NAME is out, but the checks on #$number never started, so its install lines can't merge."; exit 1
+
+  report:
+    name: Say how the release went
+    needs: [release, central, site, deploy, readme]
+    if: always() && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write # look for the next release
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+      RELEASED: ${{ needs.release.result == 'success' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - run: |
+          if [ "$RELEASED" != true ]; then
+            scripts/release-issue.sh failed "$GITHUB_REF_NAME didn't go out, and the run says which step stopped: $RUN. A failed test is a bug to fix on main. The next check of main tries again by itself, within six hours; to try now, run \`gh workflow run next-release.yml\`."
+          elif [ "$FAILED" = true ]; then
+            scripts/release-issue.sh failed "$GITHUB_REF_NAME is on GitHub, but a step after it failed: $RUN. Run it again with \`gh run rerun $GITHUB_RUN_ID --failed\`."
+          else
+            scripts/release-issue.sh out "$GITHUB_REF_NAME went out: $RUN"
+          fi
+      # What passed CI while this ran found a release underway, so look again.
+      - if: ${{ !cancelled() && needs.release.result == 'success' }}
+        run: gh workflow run next-release.yml --ref main
