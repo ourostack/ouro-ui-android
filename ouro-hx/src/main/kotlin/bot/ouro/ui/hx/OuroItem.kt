@@ -27,7 +27,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
+import bot.ouro.ui.hx.ouroTextStyle as TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -100,8 +100,8 @@ fun OuroItem(
     }
     val words: @Composable (Modifier) -> Unit = { m ->
         Column(m, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            BasicText(title, style = TextStyle(color = titleColor, fontSize = 16.sp, lineHeight = 24.sp, lineHeightStyle = OuroFullLines, fontWeight = FontWeight.Medium))
-            if (description != null) BasicText(description, style = TextStyle(color = descriptionColor, fontSize = 14.sp, lineHeight = 20.sp, lineHeightStyle = OuroFullLines))
+            BasicText(title, style = TextStyle(color = titleColor, fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium))
+            if (description != null) BasicText(description, style = TextStyle(color = descriptionColor, fontSize = 14.sp, lineHeight = 20.sp))
         }
     }
     val mediaBox: @Composable () -> Unit = {

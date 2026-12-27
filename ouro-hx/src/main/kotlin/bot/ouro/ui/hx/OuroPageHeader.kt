@@ -19,7 +19,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
+import bot.ouro.ui.hx.ouroTextStyle as TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
@@ -78,9 +78,9 @@ fun OuroPageHeader(
         TitleAndActions(
             words = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (eyebrow != null) BasicText(eyebrow, style = TextStyle(color = eyebrowColor, fontSize = 14.sp, lineHeight = 20.sp, lineHeightStyle = OuroFullLines, fontWeight = FontWeight.Medium))
-                    BasicText(title, Modifier.fillMaxWidth().semantics { heading() }, style = TextStyle(color = titleColor, fontSize = fontSize, lineHeight = lineHeight, lineHeightStyle = OuroFullLines, fontWeight = FontWeight.SemiBold))
-                    if (description != null) BasicText(description, style = TextStyle(color = descriptionColor, fontSize = 16.sp, lineHeight = 24.sp, lineHeightStyle = OuroFullLines))
+                    if (eyebrow != null) BasicText(eyebrow, style = TextStyle(color = eyebrowColor, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium))
+                    BasicText(title, Modifier.fillMaxWidth().semantics { heading() }, style = TextStyle(color = titleColor, fontSize = fontSize, lineHeight = lineHeight, fontWeight = FontWeight.SemiBold))
+                    if (description != null) BasicText(description, style = TextStyle(color = descriptionColor, fontSize = 16.sp, lineHeight = 24.sp))
                     content?.invoke()
                 }
             },
