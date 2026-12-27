@@ -18,7 +18,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.layout
@@ -147,21 +147,21 @@ fun OuroItemGroup(
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .then(
-                            if (variant == OuroGroupVariant.Divided && index > 0) {
-                                // Over the row: an item fills its own surface, which would hide a line drawn behind it.
-                                Modifier.drawWithContent {
-                                    drawContent()
-                                    drawRect(line, Offset(0f, 0f), Size(size.width, 1.dp.toPx()))
-                                }
-                            } else {
-                                Modifier
-                            },
-                        )
                         .semantics(mergeDescendants = true) {
                             collectionItemInfo = CollectionItemInfo(rowIndex = index, rowSpan = 1, columnIndex = 0, columnSpan = 1)
                             if (ordered) stateDescription = "${index + 1} of ${rows.size}"
-                        },
+                        }
+                        .then(
+                            if (variant == OuroGroupVariant.Divided && index < rows.lastIndex) {
+                                // The line has its own room under the row, so no row's fill covers it.
+                                Modifier.drawBehind {
+                                    val thick = 1.dp.toPx()
+                                    drawRect(line, Offset(0f, size.height - thick), Size(size.width, thick))
+                                }.padding(bottom = 1.dp)
+                            } else {
+                                Modifier
+                            },
+                        ),
                 ) {
                     // An item insets itself, so its fill and its press area reach the border.
                     Box(Modifier.insetInLayout { if (outlined && place.items.intValue == 0) 16.dp else 0.dp }) {
