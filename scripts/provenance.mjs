@@ -80,17 +80,25 @@ function tagCommit(t) {
   return (lines.find(([, ref]) => ref.endsWith("^{}")) ?? lines[0])?.[0];
 }
 
+/** Fetches, asking again a few seconds later when GitHub is busy or down (429, 5xx or no answer), so its bad minute isn't our red check. */
+async function get(url, options, tries = 4) {
+  const response = await fetch(url, options).catch((error) => { if (tries === 1) throw error; });
+  if (tries === 1 || (response && response.status !== 429 && response.status < 500)) return response;
+  await new Promise((done) => setTimeout(done, 2000 * 2 ** (4 - tries)));
+  return get(url, options, tries - 1);
+}
+
 /** The files in a folder of core's source tree at a commit, by name. GITHUB_TOKEN, when set, lifts the API's limit. */
 async function listFolder(commit, path) {
   const url = `https://api.github.com/repos/${CORE}/contents/${path.replace(/\/$/, "")}?ref=${commit}`;
   const token = process.env.GITHUB_TOKEN;
-  const response = await fetch(url, { headers: { Accept: "application/vnd.github+json", ...(token ? { Authorization: `Bearer ${token}` } : {}) } });
+  const response = await get(url, { headers: { Accept: "application/vnd.github+json", ...(token ? { Authorization: `Bearer ${token}` } : {}) } });
   if (!response.ok) throw new Error(`${url}: ${response.status}`);
   return (await response.json()).filter((e) => e.type === "file").map((e) => e.name);
 }
 
 async function fetchBytes(url) {
-  const response = await fetch(url);
+  const response = await get(url);
   if (!response.ok) throw new Error(`${url}: ${response.status}`);
   return Buffer.from(await response.arrayBuffer());
 }
@@ -145,7 +153,7 @@ if (cmd === "update" && /^v\d+\.\d+\.\d+$/.test(tag ?? "")) {
     if (sha(bytes) !== sha256) problems.push(`${here}: differs from ${recorded.coreTag}'s ${from}. Vendored files are never edited. Fix: change core, release it, then update.`);
   }
   const url = `https://github.com/${CORE}/releases/download/${recorded.coreTag}/dist-manifest.json`;
-  const response = await fetch(url);
+  const response = await get(url);
   if (!response.ok) problems.push(`${url}: ${response.status}. Fix: is ${recorded.coreTag} released?`);
   else {
     const manifest = await response.json();
