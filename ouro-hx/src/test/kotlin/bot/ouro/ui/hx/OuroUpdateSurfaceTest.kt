@@ -8,6 +8,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -18,6 +19,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -30,9 +32,9 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.ExternalResource
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -42,7 +44,13 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "w411dp-h6000dp-xxhdpi")
 class OuroUpdateSurfaceTest {
-    @get:Rule
+    // Before the activity opens: a window opened as if by a finger has no focus to move.
+    @get:Rule(order = 0)
+    val byKeyboard = object : ExternalResource() {
+        override fun before() = InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+    }
+
+    @get:Rule(order = 1)
     val rule = createComposeRule()
 
     private val done = mutableListOf<String>()
@@ -57,10 +65,9 @@ class OuroUpdateSurfaceTest {
     )
 
     private val pressable = hasClickAction()
-    private fun said() = rule.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion)).fetchSemanticsNode().config[SemanticsProperties.Text].joinToString("") { it.text }
-
-    @Before
-    fun keysNotTouch() = InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+    private val spoken = SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion)
+    private fun shown(words: String) = rule.onNode(hasText(words) and !spoken)
+    private fun said() = rule.onNode(spoken).fetchSemanticsNode().config[SemanticsProperties.Text].joinToString("") { it.text }
 
     @Test
     fun in_every_state_the_button_and_an_agent_can_do_the_same_one_thing() {
@@ -75,7 +82,7 @@ class OuroUpdateSurfaceTest {
             done.clear()
             for (a in OuroUpdateAction.entries) update.run(a.wire)
             assertEquals("$state: what an agent could do", offered, done)
-            rule.onNodeWithText(update.status).assertExists()
+            shown(update.status).assertExists()
         }
     }
 
@@ -117,6 +124,8 @@ class OuroUpdateSurfaceTest {
         rule.mainClock.advanceTimeBy(500)
         assertEquals("", said())
         update = at(OuroUpdateState.UpdateAvailable)
+        // With the clock held, nothing else tells the composition that the state changed.
+        Snapshot.sendApplyNotifications()
         rule.mainClock.advanceTimeBy(500)
         assertEquals("Update 1.4 is available.", said())
         rule.mainClock.advanceTimeBy(4000)
@@ -129,13 +138,13 @@ class OuroUpdateSurfaceTest {
         for (state in listOf(OuroUpdateState.NotChecked, OuroUpdateState.Checking, OuroUpdateState.Current, OuroUpdateState.Unavailable)) {
             update = at(state)
             rule.waitForIdle()
-            rule.onNodeWithText(update.status).assertDoesNotExist()
+            shown(update.status).assertDoesNotExist()
         }
         update = at(OuroUpdateState.Failed)
         rule.onNodeWithText("Try again").performClick()
         assertEquals(listOf("check"), done)
         update = at(OuroUpdateState.Checking)
-        rule.onNodeWithText("Checking for updates…").assertExists()
+        shown("Checking for updates…").assertExists()
         update = at(OuroUpdateState.Current)
         rule.waitForIdle()
         rule.onAllNodes(pressable).assertCountEquals(0)

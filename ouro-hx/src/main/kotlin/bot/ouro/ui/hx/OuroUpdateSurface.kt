@@ -59,7 +59,7 @@ private val Worthwhile = setOf(OuroUpdateState.UpdateAvailable, OuroUpdateState.
  */
 @Composable
 fun OuroUpdateSurface(update: OuroUpdate, modifier: Modifier = Modifier, presentation: OuroUpdatePresentation = OuroUpdatePresentation.Inline) {
-    OuroNamed("OuroUpdateSurface", update.appName)
+    OuroNamed("OuroUpdateSurface", update.appName, "appName")
     val state = update.state
     val banner = presentation == OuroUpdatePresentation.Prominent
     // A banner that offered "Try again" stays up while the check it started runs, so its button isn't pulled from under a finger.
