@@ -43,7 +43,8 @@ What's still missing:
 - **The whole stream each time.** Pass every message so far, again as more arrive. While the surface is the one the same `createSurface` made, what the person entered stays.
 - **No A2UI functions, themes or other catalogs.** As in core: `callRendererFunction` and `agentFunctionResponse` are refused (agents act through their own AppFunctions), a `theme` is refused (your Ouro theme styles the card), and `catalogId` must be your app's catalog, so A2UI's basic catalog isn't drawn.
 - **Only `@accessibility.label` is read.** `description` and `hidden` are checked but not drawn, as in core's resolver; and the surface names buttons and fields by their catalog label and field label, so TalkBack doesn't read the `@label` yet either.
-- **Limits core doesn't have yet.** An A2UI surface may go at most 24 components deep, resolve to at most 5,000 nodes, and copy at most a million characters out of its data (`OuroA2UI.MAX_DEPTH`, `MAX_NODES`, `MAX_SIZE`), as on Windows; core may adopt them ([ouro-ui-core#100](https://github.com/ourostack/ouro-ui-core/issues/100)). A stream names children by id, so nothing else stops a long chain from exhausting the stack, or shared children and templates from multiplying a large data model past what the app's memory holds.
+- **Limits.** What Ouro UI core refuses, Android refuses in the same words. An A2UI surface may go at most 24 components deep, resolve to at most 5,000 nodes, and copy at most a million characters out of its data (`OuroA2UI.MAX_DEPTH`, `MAX_NODES`, `MAX_SIZE`): a stream names children by id, so nothing else stops a long chain from exhausting the stack, or shared children and templates from multiplying a large data model past what the app's memory holds. A stream, a tree, an update and what a write leaves in the data model may nest at most 256 lists and objects (`OuroComposed.MAX_NESTING`).
+- **Names.** Every name in a card is one a person can hear and say: one line, with a letter or number, holding the words it shows and no machine id. An empty label, a `✓` or a commit hash is refused, whether it is written in the card or bound to its data (`OuroAccessibleName`).
 - **Two edges differ from JavaScript.** A component id's letters are checked by Unicode category, so a rare letter the JVM and a browser's engine classify differently could pass on one and fail on the other. A data write past the end of a list writes nothing here; in JavaScript it leaves a gap.
 
 ## No Android devices here: collaborators welcome
@@ -154,7 +155,7 @@ What the surface does:
 Limits:
 
 - A2UI has its own limits, in Agent cards above. `OuroComposed.read` reads only Ouro's tree; `OuroComposedState.receive` takes either.
-- Android refuses a tree nested more than 100 components deep, and JSON nested more than 512 levels, so a forged one can't exhaust the stack. Core sets no such limit; no screen comes near it.
+- Android refuses a tree more than 100 components deep, which core lets go to about 128 (its limit of 256 lists and objects), so drawing one can't exhaust the stack; no screen comes near either. `ComposedJson` reads JSON up to 512 levels deep, past core's limit, so the validator says where a value goes too deep.
 - The default image loader fetches only https URLs, and your app needs the INTERNET permission. Pass `image` to use your own loader.
 - Like everything here, it is checked on the CI emulator only, never on a device.
 

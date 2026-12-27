@@ -9,6 +9,7 @@
 package bot.ouro.ui.hx.composed
 
 import bot.ouro.ui.actions.OuroConsent
+import bot.ouro.ui.hx.OuroAccessibleName
 
 /** The version of Ouro's composed tree this port draws (core's `COMPOSED_VERSION`). */
 const val COMPOSED_VERSION = "1"
@@ -142,7 +143,8 @@ data class ComposedCatalog(val catalogId: String, val components: Map<String, Co
 
         /**
          * Reads a catalog ouro-a2ui wrote (core's `loadCatalog`). Its component specs are HX's, so a hand-edited catalog
-         * can't widen them; an action whose press isn't its consent's is refused too.
+         * can't widen them; an action whose press isn't its consent's is refused too, and so is a label no person can
+         * read or say ([OuroAccessibleName]).
          */
         fun fromJson(json: Any?): ComposedCatalog {
             val c = json as? Map<*, *>
@@ -156,7 +158,16 @@ data class ComposedCatalog(val catalogId: String, val components: Map<String, Co
             }
             val raw = ((c?.get("metadata") as? Map<*, *>)?.get("extensions") as? Map<*, *>)?.get(EXTENSION) as? Map<*, *>
             val actions = linkedMapOf<String, ComposedAction>()
-            for ((k, v) in (raw?.get("actions") as? Map<*, *>).orEmpty()) actions[k.toString()] = action(id, k.toString(), v)
+            for ((k, v) in (raw?.get("actions") as? Map<*, *>).orEmpty()) {
+                val name = k.toString()
+                val a = action(id, name, v)
+                // An action's label names its button and its confirm sheet, and a field's label names its row: each is a
+                // well-formed name (Ouro HX's accessible-name rule).
+                for ((what, label) in listOf("$name's label" to a.label) + a.input.map { (f, field) -> "$name's input $f's label" to field.label }) {
+                    OuroAccessibleName.fault(label)?.let { throw IllegalArgumentException("catalog $id: $what $it") }
+                }
+                actions[name] = a
+            }
             return ComposedCatalog(id, components, actions)
         }
 
@@ -170,7 +181,7 @@ data class ComposedCatalog(val catalogId: String, val components: Map<String, Co
             for ((k, f) in (a["input"] as? Map<*, *>).orEmpty()) {
                 val field = f as? Map<*, *> ?: throw bad("has an input field $k that is not an object")
                 input[k.toString()] = ComposedField(
-                    label = field["label"] as? String ?: k.toString(),
+                    label = field["label"] as? String ?: "",
                     kind = field["kind"] as? String ?: "string",
                     optional = field["optional"] == true,
                     values = (field["values"] as? List<*>)?.map { it.toString() },
@@ -181,7 +192,7 @@ data class ComposedCatalog(val catalogId: String, val components: Map<String, Co
             @Suppress("UNCHECKED_CAST")
             val personOnly = po?.let { ComposedPersonOnly(it["how"] as? String ?: "", (it["refusal"] as? Map<String, Any?>).orEmpty()) }
             if (consent == OuroConsent.PersonOnly && personOnly == null) throw bad("is person-only but says nowhere how the person does it")
-            return ComposedAction(consent, press, a["label"] as? String ?: throw bad("has no label"), a["description"] as? String ?: "", input, personOnly)
+            return ComposedAction(consent, press, a["label"] as? String ?: "", a["description"] as? String ?: "", input, personOnly)
         }
     }
 }
@@ -295,8 +306,19 @@ object OuroComposed {
         ),
     )
 
-    /** How deep a tree may nest: far past any screen, short of the stack. */
+    /**
+     * How many components deep a tree may nest: far past any screen, short of the stack that draws it. Core has no count of
+     * its own for a tree an agent sends itself; its [MAX_NESTING] lets one go about 128 deep.
+     */
     const val MAX_DEPTH = 100
+
+    /**
+     * How many lists and objects deep a value the validators read may nest (core's `MAX_NESTING`), counted from the value a
+     * validator is given: a tree, an update or a stream of A2UI messages. A value written into the data model counts one
+     * level more for each segment of its pointer. Past it the value is refused, so nothing an agent sends can exhaust the
+     * stack. [ComposedJson] reads deeper than this, so that the validator does the refusing and says where.
+     */
+    const val MAX_NESTING = 256
 
     private val BUTTON_PROPS = listOf("action", "label", "consent", "press", "input", "confirm", "handoff", "emphasis", "@label")
 
@@ -482,6 +504,69 @@ object OuroComposed {
 
     private fun json(v: Any?) = ComposedJson.stringify(v)
 
+    /**
+     * The problem where a value first nests past [MAX_NESTING], or null (core's `tooNestedAt` and `tooNested`), in the order
+     * JSON.stringify writes it. [above] is how many lists and objects the value sits inside. The walk keeps its own stack,
+     * so a value of any depth gets an answer, and one inside itself is too deep where it first holds itself.
+     */
+    internal fun tooNested(value: Any?, at: String = "", above: Int = 0): TreeProblem? {
+        class Frame(val node: Any, val at: String, val entries: Iterator<Pair<String, Any?>>)
+        val open = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Any, Boolean>())
+        val stack = ArrayDeque<Frame>()
+        // Whether the value can be walked into; false when it is where the nesting goes past the limit.
+        fun enter(v: Any?, path: String): Boolean {
+            if (v !is Map<*, *> && v !is List<*>) return true
+            if (above + stack.size >= MAX_NESTING || !open.add(v)) return false
+            stack.addLast(Frame(v, path, if (v is List<*>) v.asSequence().mapIndexed { i, x -> i.toString() to x }.iterator() else OuroA2UI.jsEntries(v as Map<*, *>).iterator()))
+            return true
+        }
+        val bad = { path: String -> TreeProblem(path, "This value is more than $MAX_NESTING lists and objects deep; nest less.") }
+        if (!enter(value, at)) return bad(at)
+        while (stack.isNotEmpty()) {
+            val top = stack.last()
+            if (!top.entries.hasNext()) {
+                open.remove(top.node)
+                stack.removeLast()
+                continue
+            }
+            val (key, v) = top.entries.next()
+            if (v !is Map<*, *> && v !is List<*>) continue
+            val path = "${top.at}/${key.replace("~", "~0").replace("/", "~1")}"
+            if (!enter(v, path)) return bad(path)
+        }
+        return null
+    }
+
+    /**
+     * The problem with writing [value] at [pointer] when it would leave the data model nested past [MAX_NESTING], or null
+     * (core's `writeTooNested`). [setPointer] puts the value inside one list or object per segment. A pointer that alone
+     * goes past the limit is refused at [pointerAt]; otherwise the value is, where it first goes past.
+     */
+    internal fun writeTooNested(pointer: String, value: Any?, pointerAt: String, valueAt: String): TreeProblem? {
+        val depth = if (pointer == "" || pointer == "/") 0 else segments(pointer).size
+        return if (depth > MAX_NESTING) TreeProblem(pointerAt, "This pointer goes more than $MAX_NESTING lists and objects deep; nest less.") else tooNested(value, valueAt, depth)
+    }
+
+    // The prop holding the words each component shows as its own, which an @label naming it must include (WCAG 2.5.3).
+    private val SHOWN_WORDS = mapOf("ActionButton" to "label", "TextField" to "label", "Checkbox" to "label", "Select" to "label", "Heading" to "text", "Text" to "text", "Badge" to "text", "Alert" to "title")
+
+    // The prop that names each control and picture when no @label does: what a screen reader speaks for it.
+    private val NAMED_BY = mapOf("ActionButton" to "label", "TextField" to "label", "Checkbox" to "label", "Select" to "label", "Image" to "description")
+
+    // A node's names against Ouro HX's accessible-name rule (core's nodeNameProblems): its @label, which includes the words
+    // the node shows; else the prop that names a control or a picture; and each of a Select's options, which a person picks
+    // by its name.
+    private fun nodeNameProblems(problems: MutableList<TreeProblem>, component: String, props: Map<*, *>, at: String) {
+        fun check(key: String, what: String, name: String, visible: String? = null) {
+            OuroAccessibleName.fault(name, visible)?.let { problems += TreeProblem("$at/props/$key", "$what $it") }
+        }
+        val spoken = props["@label"] as? String
+        val key = NAMED_BY[component]
+        if (spoken != null) check("@label", "@label", spoken, SHOWN_WORDS[component]?.let { props[it] as? String })
+        else if (key != null) (props[key] as? String)?.let { check(key, key, it) }
+        if (component == "Select") (props["options"] as? List<*>)?.forEachIndexed { i, o -> if (o is String) check("options/$i", "option ${i + 1}", o) }
+    }
+
     private fun checkProp(problems: MutableList<TreeProblem>, key: String, p: ComposedProp, v: Any?, at: String) {
         val bad = { expected: String -> problems += TreeProblem(at, "$key is $expected, got ${json(v)}.") }
         when (p.type.kind) {
@@ -491,16 +576,21 @@ object OuroComposed {
             "enum" -> if (v !is String || v !in p.type.values) bad("one of ${p.type.values.joinToString(", ")}")
             "level" -> if (!(v is Number && v.toDouble() in listOf(1.0, 2.0, 3.0))) bad("1, 2 or 3")
             "path" -> if (v !is String || !isDataPointer(v)) bad("a JSON pointer into the data model, such as /servings")
+            // The renderer writes the person's answer there (text, a number, true or false), so it is held to the same depth.
+            else writeTooNested(v, null, at, at)?.let { problems += it }
             "terms" -> if (v !is List<*> || !v.all { it is Map<*, *> && it.size == 2 && it["term"] is String && it["detail"] is String }) bad("a list of { term, detail } text")
         }
     }
 
     /**
      * Every problem in a composed tree against a catalog (core's `validateTree`): each component is the catalog's, each
-     * prop is resolved and of its kind, and each ActionButton is exactly what the catalog says its action's button is,
-     * so no adapter and no sender can relabel a button or loosen its consent. An empty list means it renders.
+     * prop is resolved and of its kind, each name is well formed ([OuroAccessibleName]), and each ActionButton is exactly
+     * what the catalog says its action's button is, so no adapter and no sender can relabel a button or loosen its
+     * consent. A tree nested past [MAX_NESTING] has that one problem. An empty list means it renders.
      */
     fun validateTree(cat: ComposedCatalog, node: Any?, path: String = ""): List<TreeProblem> {
+        // Checked first, without recursion, so the walk below can't exhaust the stack.
+        tooNested(node, path)?.let { return listOf(it) }
         val problems = mutableListOf<TreeProblem>()
         fun visit(n: Any?, at: String, depth: Int) {
             // No screen nests this deep; a tree that does is refused before it can exhaust the stack.
@@ -532,6 +622,7 @@ object OuroComposed {
                 }
                 checkProp(problems, key, p, props[key], "$at/props/$key")
             }
+            nodeNameProblems(problems, component, props, at)
             if (component == "ActionButton") button(cat, problems, props, at)
             if (!spec.props.containsKey("children") && children.isNotEmpty()) problems += TreeProblem("$at/children", "$component has no children.")
             children.forEachIndexed { i, c -> visit(c, "$at/children/$i", depth + 1) }
@@ -586,6 +677,11 @@ object OuroComposed {
         }
         if (a.personOnly != null && input.isNotEmpty()) {
             problems += TreeProblem("$at/props/input", a.personOnly.summary, a.personOnly.refusal)
+            return
+        }
+        // A value JSON drops or changes would reach the app as something else.
+        nonJsonAt(input, "$at/props/input", java.util.Collections.newSetFromMap(java.util.IdentityHashMap()))?.let {
+            problems += TreeProblem(it, "input is JSON: text, finite numbers, true, false, null, lists and plain objects, so no field reaches the app unchecked.")
             return
         }
         for ((k, v) in input) {
@@ -716,10 +812,13 @@ object OuroComposed {
     /**
      * Every problem in an update that needs no tree (core's `treeUpdateProblems`): its shape, each node against the
      * catalog ([validateTree], at `/nodes/<i>`) and each data path, which is absolute and never names an object's
-     * prototype ([isDataPointer]). An update is `{ nodes?, data? }`, as core's `TreeUpdate`.
+     * prototype ([isDataPointer]). An update nested past [MAX_NESTING] has that one problem, and so does a write that would
+     * leave the data model nested past it. An update is `{ nodes?, data? }`, as core's `TreeUpdate`.
      */
     fun treeUpdateProblems(cat: ComposedCatalog, update: Any?): List<TreeProblem> {
         if (update !is Map<*, *>) return listOf(TreeProblem("", UPDATE_SHAPE))
+        // Checked first, without recursion, so the walks below can't exhaust the stack.
+        tooNested(update)?.let { return listOf(it) }
         nonJsonAt(update, "", java.util.Collections.newSetFromMap(java.util.IdentityHashMap()))?.let {
             return listOf(TreeProblem(it, "An update is JSON: text, finite numbers, true, false, null, lists and objects."))
         }
@@ -736,6 +835,7 @@ object OuroComposed {
             else data.forEachIndexed { i, d ->
                 if (d !is Map<*, *> || !d.containsKey("value") || d.keys.any { it != "path" && it != "value" }) problems += TreeProblem("/data/$i", "A data entry is { path, value }: value is JSON, and null deletes.")
                 else if (d["path"] !is String || !isDataPointer(d["path"] as String)) problems += TreeProblem("/data/$i/path", "path is a JSON pointer into the data model, such as /servings, and never names __proto__, constructor or prototype.")
+                else writeTooNested(d["path"] as String, d["value"], "/data/$i/path", "/data/$i/value")?.let { problems += it }
             }
         }
         return problems
@@ -868,6 +968,7 @@ object OuroComposed {
         }
         val data = ouro["data"]
         if (data != null && data !is Map<*, *>) return Read.Refused(listOf(TreeProblem("/structuredContent/ouro/data", "data is the data model, an object.")))
+        tooNested(data, "/structuredContent/ouro/data")?.let { return Read.Refused(listOf(it)) }
         val problems = validateTree(cat, ouro["tree"], "/structuredContent/ouro/tree")
         if (problems.isNotEmpty()) return Read.Refused(problems)
         @Suppress("UNCHECKED_CAST")

@@ -42,7 +42,7 @@ class A2UITest {
 
     @Test
     fun every_case_core_ships_is_here() {
-        assertEquals(13, caseNames.size)
+        assertEquals(21, caseNames.size)
     }
 
     @Test
@@ -201,8 +201,8 @@ class A2UITest {
         assertTrue(OuroA2UI.validateMessages(app, deep).any { it.message == "The tree is more than 24 components deep at c24; nest less." })
         assertFalse(OuroA2UI.resolveMessages(app, deep).valid)
         val wide = stream(20) { i -> if (i == 19) emptyList() else listOf("c${i + 1}", "c${i + 1}") }
-        assertEquals(emptyList<A2UIProblem>(), OuroA2UI.validateMessages(app, wide))
-        assertEquals("Surface s resolves to more than 5000 components; show fewer, or fewer list items.", OuroA2UI.resolveMessages(app, wide).problems.single().message)
+        assertEquals("Surface s resolves to more than 5000 components; show fewer, or fewer list items.", OuroA2UI.validateMessages(app, wide).single().message)
+        assertFalse(OuroA2UI.resolveMessages(app, wide).valid)
         val big = ComposedJson.parse("""[{ "version": "1.0", "createSurface": { "surfaceId": "s", "catalogId": "${app.catalogId}", "dataModel": { "rows": [] }, "components": [
             { "id": "root", "component": "Stack", "children": { "componentId": "row", "path": "/rows" } },
             { "id": "row", "component": "List", "items": { "@path": "/big" } }] } }]""") as List<Any?>
@@ -236,5 +236,40 @@ class A2UITest {
         val result = OuroA2UI.mcpAppToolResult("A list", shop, messages as List<Any?>)
         assertEquals(shop.catalogId, result.at("structuredContent", "a2ui", "catalogId"))
         assertThrows(IllegalArgumentException::class.java) { OuroA2UI.mcpAppToolResult("x", shop, listOf(mapOf("version" to "1.0"))) }
+    }
+
+    @Test
+    fun a_catalog_whose_labels_no_person_can_say_is_refused() {
+        val text = File("../vendor/core/composed/recipe.catalog.json").readText()
+        val label = "\"Add ingredients to list\""
+        assertTrue(text.contains(label))
+        for ((bad, why) in listOf("\"\"" to "is empty", "\"\u2713\"" to "holds no letter or number", "\"List 9fceb02\"" to "holds a hex id")) {
+            val e = assertThrows(IllegalArgumentException::class.java) { ComposedCatalog.parse(text.replace(label, bad)) }
+            assertTrue(e.message, e.message!!.contains("add_recipe_to_shopping_list's label $why"))
+        }
+    }
+
+    @Test
+    fun a_stream_nested_without_end_is_refused_before_any_walk_recurses() {
+        var deep: Any? = "x"
+        repeat(100_000) { deep = listOf(deep) }
+        val stream = create("""[{ "id": "root", "component": "Text", "text": "hi" }]""") + listOf(mapOf("version" to "1.0", "updateDataModel" to mapOf("surfaceId" to "s", "path" to "/a", "value" to deep)))
+        assertEquals("This value is more than 256 lists and objects deep; nest less.", OuroA2UI.validateMessages(app, stream).single().message)
+        assertEquals("This value is more than 256 lists and objects deep; nest less.", OuroComposed.validateTree(app, deep).single().message)
+        val data = (OuroComposed.read(app, mapOf("version" to "1", "catalogId" to app.catalogId, "tree" to emptyMap<String, Any?>(), "data" to mapOf("a" to deep))) as OuroComposed.Read.Refused).problems.single()
+        assertTrue(data.path, data.path.startsWith("/structuredContent/ouro/data/a/0"))
+    }
+
+    @Test
+    fun a_value_may_nest_256_deep_and_no_deeper_counting_the_pointer_it_is_written_at() {
+        fun nested(n: Int): Any? = (1..n).fold("x" as Any?) { v, _ -> listOf(v) }
+        fun write(path: String, value: Any?) = OuroComposed.treeUpdateProblems(app, mapOf("data" to listOf(mapOf("path" to path, "value" to value)))).map { it.path.substringBefore("/0/0") }
+        // The update, its list and its entry are three of the levels an update may have; a pointer's segments are more.
+        assertEquals(emptyList<String>(), write("/a", nested(253)))
+        assertEquals(1, write("/a", nested(254)).size)
+        assertEquals(emptyList<String>(), write("/a/b/c/d", nested(252)))
+        assertEquals(listOf("/data/0/value"), write("/a/b/c/d", nested(253)))
+        assertEquals(emptyList<String>(), write("/a".repeat(256), 1L))
+        assertEquals(listOf("/data/0/path"), write("/a".repeat(257), 1L))
     }
 }

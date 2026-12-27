@@ -69,19 +69,20 @@ object OuroA2UI {
     const val ACTION_EXTENSION = "bot_ouroboros_action"
 
     /**
-     * How many components deep a surface's tree may go. A stream names children by id, so no JSON nesting limit bounds
-     * its depth; past this the stream is refused, so no stream can exhaust the stack. Windows' kit refuses the same.
+     * How many components deep a surface's tree may go (core's `MAX_DEPTH`). A stream names children by id, so no JSON
+     * nesting limit bounds its depth; past this the stream is refused, so no stream can exhaust the stack. It counts the
+     * tree the stream resolves to as well, where a child two components share sits under each of them and can go deeper.
      */
     const val MAX_DEPTH = 24
 
     /**
-     * How many nodes one surface may resolve to. Shared children and templates over lists multiply; past this the
+     * How many nodes one surface may resolve to (core's `MAX_NODES`). Shared children and templates over lists multiply; past this the
      * stream is refused, so no stream can exhaust memory or hang the screen that draws it.
      */
     const val MAX_NODES = 5000
 
     /**
-     * How much one surface may copy out of its data model and its messages: each value its tree shows or sends costs its
+     * How much one surface may copy out of its data model and its messages (core's `MAX_SIZE`): each value its tree shows or sends costs its
      * text's length plus one, and a list or object one more than what it holds. A value bound to the data model is
      * copied into every node that shows it, so a template over a long list multiplies it; past this the stream is
      * refused, so no stream can exhaust memory.
@@ -143,10 +144,15 @@ object OuroA2UI {
     /**
      * Every problem in a stream of A2UI messages against a catalog (core's `validateMessages`): the envelope, each
      * component and its props, every child id resolving, one root per surface, no cycles, no pointer through
-     * `__proto__`, `constructor` or `prototype`, and the action rules. An empty list means it can be drawn.
+     * `__proto__`, `constructor` or `prototype`, and the action rules; then, for a stream that has none of those, every
+     * problem [OuroComposed.validateTree] finds in the tree each surface resolves to, such as a name bound to data that
+     * isn't one ([bot.ouro.ui.hx.OuroAccessibleName]). A stream nested past [OuroComposed.MAX_NESTING] has that one
+     * problem. An empty list means it can be drawn.
      */
     fun validateMessages(catalog: ComposedCatalog, messages: Any?): List<A2UIProblem> {
         if (messages !is List<*>) return listOf(A2UIProblem(FAILED, "", "Send a list of A2UI messages."))
+        // Checked first, without recursion, so no walk below can exhaust the stack.
+        OuroComposed.tooNested(messages)?.let { return listOf(A2UIProblem(FAILED, it.path, it.message)) }
         val problems = mutableListOf<A2UIProblem>()
         val surfaces = LinkedHashMap<String, LinkedHashMap<String, Entry>>()
         messages.forEachIndexed { i, m ->
@@ -196,10 +202,10 @@ object OuroA2UI {
                 return@forEachIndexed
             }
             if (key == "updateDataModel") {
-                if (body.containsKey("path")) {
-                    val path = body["path"]
-                    if (path !is String || (path != "" && !OuroComposed.isDataPointer(path))) w.add("$at/updateDataModel/path", "path is a JSON pointer starting with /.")
-                }
+                val path = if (body.containsKey("path")) body["path"] else ""
+                if (path !is String || (path != "" && !OuroComposed.isDataPointer(path))) w.add("$at/updateDataModel/path", "path is a JSON pointer starting with /.")
+                // The value lands one level deeper for each segment of its pointer, so the data model stays within MAX_NESTING.
+                else if (body.containsKey("value")) OuroComposed.writeTooNested(path, body["value"], "$at/updateDataModel/path", "$at/updateDataModel/value")?.let { w.add(it.path, it.message) }
                 if (!body.containsKey("value")) w.add("$at/updateDataModel/value", "updateDataModel needs value (null deletes).")
                 return@forEachIndexed
             }
@@ -227,8 +233,36 @@ object OuroA2UI {
             }
             if (byId.containsKey("root")) loops(problems, surfaceId, byId)
         }
+        if (problems.isNotEmpty()) return problems
+        // The tree each surface resolves to, with the data as the stream leaves it, passes the composed tree's own
+        // validator, so a name bound to the data meets the accessible-name rule (name.well-formed) as a written one does.
+        for ((surfaceId, s) in applyMessages(messages)) {
+            val byId = surfaces.getValue(surfaceId)
+            try {
+                val tree = resolveSurface(catalog, s, null) ?: continue
+                for (p in OuroComposed.validateTree(catalog, tree)) problems += A2UIProblem(FAILED, streamPath(tree, p.path, byId), p.message, surfaceId, null, p.refusal)
+            } catch (e: TooDeep) {
+                // A child two components share resolves under each, so the resolved tree can go deeper than loops counts.
+                problems += A2UIProblem(FAILED, byId.getValue(e.id).path, deepAt(e.id), surfaceId)
+            } catch (e: TooBig) {
+                problems += A2UIProblem(FAILED, "", "Surface $surfaceId ${e.message}", surfaceId)
+            }
+        }
         return problems
     }
+
+    // Where a problem in a resolved tree sits in the stream: the component its node came from, then the prop's own key.
+    private fun streamPath(tree: Map<String, Any?>, treePath: String, byId: Map<String, Entry>): String {
+        val cut = treePath.indexOf("/props/")
+        var node: Map<*, *> = tree
+        for (step in Regex("/children/([0-9]+)").findAll(if (cut < 0) treePath else treePath.substring(0, cut))) node = (node["children"] as List<*>)[step.groupValues[1].toInt()] as Map<*, *>
+        val at = byId.getValue(node["id"] as String).path
+        if (cut < 0) return at
+        val prop = treePath.substring(cut + "/props/".length)
+        return "$at/${if (prop.startsWith("@label")) "@accessibility/label${prop.removePrefix("@label")}" else prop}"
+    }
+
+    private fun deepAt(id: String) = "The tree is more than $MAX_DEPTH components deep at $id; nest less."
 
     // Core's depth-first walk for loops, from root, with its own stack instead of the call stack, and the depth limit.
     private fun loops(problems: MutableList<A2UIProblem>, surfaceId: String, byId: Map<String, Entry>) {
@@ -244,7 +278,7 @@ object OuroA2UI {
             }
             if (id in seen || !byId.containsKey(id)) return
             if (stack.size >= MAX_DEPTH) {
-                if (!deep) problems += A2UIProblem(FAILED, byId.getValue(id).path, "The tree is more than $MAX_DEPTH components deep at $id; nest less.", surfaceId)
+                if (!deep) problems += A2UIProblem(FAILED, byId.getValue(id).path, deepAt(id), surfaceId)
                 deep = true
                 return
             }
@@ -496,7 +530,11 @@ object OuroA2UI {
 
     private fun value(data: Any?, scope: String, v: Any?): Any? = if (OuroComposed.isBinding(v)) OuroComposed.getPointer(data, scoped(scope, pathOf(v))) else v
 
+    // A surface past MAX_NODES or MAX_SIZE; its message follows "Surface <id>" in the problem validateMessages reports.
     private class TooBig(override val message: String) : RuntimeException(message)
+
+    // A surface that resolves deeper than MAX_DEPTH; id is the first component past it.
+    private class TooDeep(val id: String) : RuntimeException(deepAt(id))
 
     /**
      * Every surface a stream leaves, resolved into Ouro's composed tree (core's `resolveMessages`), or only the
@@ -510,12 +548,7 @@ object OuroA2UI {
         // In the order JavaScript lists a record's keys, as core's resolveMessages gives them: index-like ids first.
         for ((id, s) in jsEntries(applyMessages(messages as List<*>))) {
             val surface = s as Surface
-            val tree = try {
-                resolveSurface(catalog, surface, label)
-            } catch (big: TooBig) {
-                return A2UIResolved(emptyList(), listOf(A2UIProblem(FAILED, "", "Surface $id ${big.message}", id)))
-            }
-            surfaces += A2UISurface(id, tree, surface.data)
+            surfaces += A2UISurface(id, resolveSurface(catalog, surface, label), surface.data)
         }
         return A2UIResolved(surfaces, emptyList())
     }
@@ -529,7 +562,9 @@ object OuroA2UI {
         // A value the tree copies, charged against the surface's size before it is copied.
         fun take(v: Any?): Any? = v.also { size.charge(it) }
 
-        fun node(comp: Map<*, *>, scope: String): LinkedHashMap<String, Any?> {
+        // `depth` counts the node itself, so root is 1 and the first node past MAX_DEPTH is refused before it resolves.
+        fun node(comp: Map<*, *>, scope: String, depth: Int): LinkedHashMap<String, Any?> {
+            if (depth > MAX_DEPTH) throw TooDeep(OuroComposed.asText(comp["id"]))
             if (++nodes > MAX_NODES) throw TooBig("resolves to more than $MAX_NODES components; show fewer, or fewer list items.")
             val name = comp["component"] as String
             val spec = cat.components.getValue(name)
@@ -553,12 +588,12 @@ object OuroA2UI {
                         } ?: emptyList<Any?>()
                     }
                     "children" -> when (raw) {
-                        is List<*> -> for (id in raw) surface.components[OuroComposed.asText(id)]?.let { children += node(it, scope) }
+                        is List<*> -> for (id in raw) surface.components[OuroComposed.asText(id)]?.let { children += node(it, scope, depth + 1) }
                         is Map<*, *> -> {
                             val base = scoped(scope, OuroComposed.asText(raw["path"]))
                             val list = OuroComposed.getPointer(data, base)
                             val tpl = surface.components[OuroComposed.asText(raw["componentId"])]
-                            if (list is List<*> && tpl != null) for (i in list.indices) children += node(tpl, "$base/$i")
+                            if (list is List<*> && tpl != null) for (i in list.indices) children += node(tpl, "$base/$i", depth + 1)
                         }
                     }
                     "path" -> props[key] = if (OuroComposed.isBinding(raw)) absolute(scoped(scope, pathOf(raw))) else ""
@@ -580,7 +615,7 @@ object OuroA2UI {
             return linkedMapOf<String, Any?>("id" to OuroComposed.asText(comp["id"]), "component" to name, "props" to props, "children" to children)
         }
 
-        return live(cat, node(root, ""), data, label, size)
+        return live(cat, node(root, "", 1), data, label, size)
     }
 
     // What a surface has copied so far, against MAX_SIZE. A value is walked only as far as the budget allows, so the
@@ -697,7 +732,7 @@ object OuroA2UI {
     // added; JSON.parse, Object.keys and JSON.stringify all follow it.
     private fun isIndex(key: String) = key == "0" || (key.length in 1..10 && key[0] in '1'..'9' && key.all { it in '0'..'9' } && key.toLong() < 4294967295L)
 
-    private fun jsEntries(m: Map<*, *>): List<Pair<String, Any?>> {
+    internal fun jsEntries(m: Map<*, *>): List<Pair<String, Any?>> {
         val all = m.entries.map { (k, v) -> k.toString() to v }
         return all.filter { isIndex(it.first) }.sortedBy { it.first.toLong() } + all.filter { !isIndex(it.first) }
     }
