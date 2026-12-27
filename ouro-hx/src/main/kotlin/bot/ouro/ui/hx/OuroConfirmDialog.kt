@@ -89,7 +89,7 @@ internal fun OuroConfirmPanel(
     OuroPanel(
         "confirm-dialog",
         modifier.background(surface, shape).border(1.dp, look.colors.border, shape).padding(24.dp),
-        title, false, description, null, onCancel, surface,
+        title, false, description, null, onCancel, onCancel, surface,
         if (scrolls) rememberScrollState() else null,
         footer = {
             OuroButton(cancelLabel, onPress = onCancel, modifier = Modifier.testTag("confirm-dialog.cancel"), tone = OuroTone.Secondary, variant = OuroVariant.Outline)

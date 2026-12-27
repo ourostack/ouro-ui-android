@@ -42,6 +42,25 @@ import androidx.compose.ui.unit.dp
 /** What a check found: each thing it looked at, and whether it held. */
 internal typealias Findings = MutableList<Pair<Boolean, String>>
 
+// What an agent and TalkBack read of a node, in the specs' words.
+
+internal fun SemanticsNode.within(): List<SemanticsNode> = listOf(this) + children.flatMap { it.within() }
+internal fun SemanticsNode.tag() = config.getOrNull(SemanticsProperties.TestTag)
+internal fun SemanticsNode.texts() = config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
+internal fun SemanticsNode.name() = config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString(" ") ?: texts().joinToString(" ")
+internal fun SemanticsNode.focused() = config.getOrNull(SemanticsProperties.Focused) == true
+internal fun SemanticsNode.role() = when (config.getOrNull(SemanticsProperties.Role)) {
+    Role.Checkbox, Role.Switch -> "checkbox"
+    Role.Button, Role.Tab, Role.DropdownList -> "button"
+    else -> when {
+        config.contains(SemanticsActions.SetText) -> "textbox"
+        config.contains(SemanticsProperties.CollectionItemInfo) -> "listitem"
+        config.contains(SemanticsProperties.Heading) -> "heading"
+        texts().isNotEmpty() -> "text"
+        else -> "group"
+    }
+}
+
 @OptIn(ExperimentalTestApi::class)
 internal class KeyboardChecks(private val rule: ComposeContentTestRule) {
     private var setting by mutableStateOf(LIGHT)
@@ -73,23 +92,6 @@ internal class KeyboardChecks(private val rule: ComposeContentTestRule) {
     }
 
     // Reading the screen.
-
-    private fun SemanticsNode.within(): List<SemanticsNode> = listOf(this) + children.flatMap { it.within() }
-    private fun SemanticsNode.tag() = config.getOrNull(SemanticsProperties.TestTag)
-    private fun SemanticsNode.texts() = config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
-    private fun SemanticsNode.name() = config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString(" ") ?: texts().joinToString(" ")
-    private fun SemanticsNode.focused() = config.getOrNull(SemanticsProperties.Focused) == true
-    private fun SemanticsNode.role() = when (config.getOrNull(SemanticsProperties.Role)) {
-        Role.Checkbox, Role.Switch -> "checkbox"
-        Role.Button, Role.Tab, Role.DropdownList -> "button"
-        else -> when {
-            config.contains(SemanticsActions.SetText) -> "textbox"
-            config.contains(SemanticsProperties.CollectionItemInfo) -> "listitem"
-            config.contains(SemanticsProperties.Heading) -> "heading"
-            texts().isNotEmpty() -> "text"
-            else -> "group"
-        }
-    }
 
     private fun roots() = rule.onAllNodes(isRoot()).fetchSemanticsNodes()
 

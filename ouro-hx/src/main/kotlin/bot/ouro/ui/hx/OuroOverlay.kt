@@ -71,6 +71,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.zIndex
 import bot.ouro.ui.hx.tokens.OuroTokens
+import kotlinx.coroutines.delay
 
 /** Why a Dialog or a Sheet closed: core's `close` event, with its reason. */
 enum class OuroCloseReason { CloseButton, OutsidePress, Escape, Drag }
@@ -81,6 +82,8 @@ enum class OuroSide { Top, Bottom, Left, Right }
 /**
  * The panel every overlay draws: its words, a Close button when [closeLabel] is set, its [content] and its [footer]. Close
  * is drawn beside the words (under them in large text) and comes last for the keyboard and TalkBack, as in core's specs.
+ * As it opens in its own window, TalkBack says the title and then the description. [onDismiss] is TalkBack's own dismiss,
+ * which means what Escape does: "never mind", not a press on Close.
  */
 @Composable
 internal fun OuroPanel(
@@ -91,6 +94,7 @@ internal fun OuroPanel(
     description: String?,
     closeLabel: String?,
     onClose: () -> Unit,
+    onDismiss: () -> Unit,
     surface: Color,
     scroll: ScrollState? = null,
     footer: (@Composable () -> Unit)? = null,
@@ -105,6 +109,7 @@ internal fun OuroPanel(
     val control = when (kind) { "dialog" -> "OuroDialog"; "sheet" -> "OuroSheet"; else -> "OuroConfirmDialog" }
     OuroNamed(control, title)
     if (closeLabel != null) OuroNamed(control, closeLabel, "closeLabel")
+    if (description != null) SaysOnOpen(description)
     CompositionLocalProvider(LocalOuroSurface provides surface, LocalOuroContentColor provides titleColor) {
         val words: @Composable () -> Unit = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -130,7 +135,7 @@ internal fun OuroPanel(
                 .semantics {
                     isTraversalGroup = true
                     paneTitle = title
-                    dismiss(closeLabel) { onClose(); true }
+                    dismiss(closeLabel) { onDismiss(); true }
                     ouroReport = report(
                         "kind" to kind,
                         "title" to OuroColor.hex(titleColor),
@@ -158,6 +163,24 @@ internal fun OuroPanel(
                 shut?.placeRelative(if (beside) width - shut.width else 0, if (beside) 0 else said.height + gap)
             }
         }
+    }
+}
+
+/**
+ * Has TalkBack say a panel's description once, after its title, when the panel opens. TalkBack says the pane title and then
+ * goes to the first thing under it, the description, by itself. But when a text box in the panel takes focus it goes there
+ * instead, and a person would type without hearing what the panel asks, so only then the description is announced. That
+ * includes a text box on the page that keeps focus as a non-modal sheet opens beside it, which shares the page's window.
+ */
+@Suppress("DEPRECATION") // Android 16 asks for a pane title or a live region instead; neither says a new panel's description.
+@Composable
+private fun SaysOnOpen(words: String) {
+    val view = LocalView.current
+    LaunchedEffect(Unit) {
+        // Compose sends a new pane's title in its next batch, at most a tenth of a second after the pane is laid out.
+        withFrameNanos {}
+        delay(150)
+        if (OuroFocusPlace.inTextBox(view)) view.announceForAccessibility(words)
     }
 }
 

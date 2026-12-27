@@ -52,7 +52,7 @@ internal fun PageStop(tag: String) = Box(Modifier.testTag(tag).size(48.dp).focus
 
 /** A slot's words, with one stop when the case's focus order counts the slot. */
 @Composable
-private fun SlotWords(c: SpecCase, key: String) {
+internal fun SlotWords(c: SpecCase, key: String) {
     val words = c.slot(key) ?: return
     BasicText(words, if (c.slotTakesFocus(key)) Modifier.testTag("slot:$key").focusable() else Modifier)
 }
