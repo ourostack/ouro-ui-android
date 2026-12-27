@@ -60,8 +60,8 @@ check sorted "Serves, sorted descending"
 check row "Herb salad, 10 min, 2, Row 3"
 # the title is said first, and the description once, second or, when a text box takes focus, after that box
 checkpanel() { # <case> <title> <description> [text box]
-  if [ "$(head -"$([ -n "${4:-}" ] && echo 3 || echo 2)" "$EV/speech-$1.txt")" = "$2"$'\n'"${4:+$4$'\n'}$3" ] && [ "$(grep -cF "$3" "$EV/speech-$1.txt")" = 1 ]; then echo "TalkBack case $1: PASS expected \"$2\", then \"$3\" once"
-  else echo "TalkBack case $1: FAIL expected \"$2\", then \"$3\" once"; status=1; fi
+  if [ "$(head -"$([ -n "${4:-}" ] && echo 3 || echo 2)" "$EV/speech-$1.txt")" = "$2"$'\n'"${4:+$4$'\n'}$3" ] && [ "$(grep -cF "$3" "$EV/speech-$1.txt")" = 1 ]; then echo "TalkBack case $1: PASS expected \"$2\", ${4:+then \"$4\", }then \"$3\" once"
+  else echo "TalkBack case $1: FAIL expected \"$2\", ${4:+then \"$4\", }then \"$3\" once"; status=1; fi
 }
 checkpanel dialog "Edit recipe" "Change the title and the notes." "Editing, Lemon orzo, Edit box, Title"
 checkpanel confirm "Delete recipe?" "This can't be undone."

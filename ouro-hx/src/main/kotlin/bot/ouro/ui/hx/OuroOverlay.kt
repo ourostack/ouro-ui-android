@@ -182,8 +182,10 @@ private fun SaysOnOpen(words: String) {
     if (view.parent !is DialogWindowProvider) return
     LaunchedEffect(Unit) {
         if (view.context.getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled != true) return@LaunchedEffect
-        while (view.accessibilityNodeProvider?.findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY) == null) delay(50)
-        if (OuroFocusPlace.inTextBox(view)) view.announceForAccessibility(words)
+        val landed = { view.accessibilityNodeProvider?.findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY) }
+        while (landed() == null) delay(50)
+        // The class Compose gives every text box, a read-only one too.
+        if (landed()?.className == "android.widget.EditText") view.announceForAccessibility(words)
     }
 }
 

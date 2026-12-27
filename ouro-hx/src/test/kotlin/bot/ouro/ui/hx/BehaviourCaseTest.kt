@@ -85,6 +85,8 @@ class BehaviourCaseTest(private val name: String) {
     }
 
     private lateinit var modes: InputModeManager
+    /** How many events had been sent when the case was drawn. */
+    private var drawn = 0
     private val fired = mutableListOf<FiredEvent>()
     private var checked by mutableStateOf(false)
     private var value by mutableStateOf<String?>(null)
@@ -185,13 +187,20 @@ class BehaviourCaseTest(private val name: String) {
     private fun landing(): SemanticsNode? =
         top().firstOrNull { it.focused() && it.config.contains(SemanticsActions.SetText) } ?: top().firstOrNull { it.role() != "group" && it.role() != "heading" }
 
-    /** Goes there as TalkBack does, once per panel: by asking the window to give that node accessibility focus. */
+    /**
+     * Goes there as TalkBack does, once per panel: by asking the window to give that node accessibility focus. TalkBack may
+     * not have said the title until then, so nothing may be announced before it.
+     */
     private fun land() {
         if (windows().size < 2) return
         val node = landing() ?: return
         rule.runOnUiThread {
             val provider = (node.root as ViewRootForTest).view.accessibilityNodeProvider
-            if (provider.findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY) == null) provider.performAction(node.id, AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)
+            if (provider.findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY) == null) {
+                val early = manager.sentAccessibilityEvents.drop(drawn).filter { it.eventType == AccessibilityEvent.TYPE_ANNOUNCEMENT }
+                check(early.isEmpty()) { "announced ${early.map { it.text }} before TalkBack reached the panel, when it may not have said the title" }
+                check(provider.performAction(node.id, AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)) { "TalkBack couldn't go to ${node.name()}" }
+            }
         }
     }
 
@@ -231,6 +240,7 @@ class BehaviourCaseTest(private val name: String) {
         val start = case["start"] as Map<*, *>
         val steps = OuroReplay.steps(case["steps"])
         val c = SpecCase.of(spec).first { it.id == start["case"] }
+        drawn = manager.sentAccessibilityEvents.size
         rule.runOnUiThread {
             open = c.overlay && (start["state"] as? Map<*, *>)?.get("open") != false
             checked = c.props.optBoolean("checked")
