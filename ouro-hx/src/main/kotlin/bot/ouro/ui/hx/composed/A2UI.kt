@@ -688,11 +688,12 @@ object OuroA2UI {
     /**
      * The A2UI `action` message a person's press sends (core's `actionMessage`): the action's id, the input with each
      * field's answer read at the press, the label the person read, and that the person pressed it (and confirmed, for a
-     * consequential action). [sourceComponentId] is the pressed button's id.
+     * consequential action), and how the press arrived when it says. [sourceComponentId] is the pressed button's id.
      */
     fun actionMessage(surfaceId: String, sourceComponentId: String, press: PersonPress, timestamp: String): Map<String, Any?> {
         val consent = linkedMapOf<String, Any?>("consent" to press.consent.wire, "by" to press.by)
         if (press.confirmed) consent["confirmed"] = true
+        press.origin?.let { consent["origin"] = it.wire }
         return linkedMapOf(
             "version" to VERSION,
             "action" to linkedMapOf(
@@ -711,8 +712,8 @@ object OuroA2UI {
      * The action message for a pressed [button], with each bound input read from [data]. Throws
      * [OuroComposed.PressRefused] for a person-only button, and for a consequential one the person hasn't confirmed.
      */
-    fun actionMessage(surfaceId: String, button: ComposedNode, timestamp: String, confirmed: Boolean = false, data: Any? = null): Map<String, Any?> =
-        actionMessage(surfaceId, button.id, OuroComposed.personPress(button, confirmed, data), timestamp)
+    fun actionMessage(surfaceId: String, button: ComposedNode, timestamp: String, confirmed: Boolean = false, data: Any? = null, origin: OuroPressOrigin? = null): Map<String, Any?> =
+        actionMessage(surfaceId, button.id, OuroComposed.personPress(button, confirmed, data, origin), timestamp)
 
     /** A time as A2UI's action message carries it, and as JavaScript's `toISOString` writes it. */
     fun timestamp(millis: Long = System.currentTimeMillis()): String =

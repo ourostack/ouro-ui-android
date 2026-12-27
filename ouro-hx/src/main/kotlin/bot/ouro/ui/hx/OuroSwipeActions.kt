@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import bot.ouro.ui.actions.OuroPressOrigin
 import bot.ouro.ui.hx.tokens.OuroTokens
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -141,7 +142,7 @@ fun OuroSwipeActions(
             .onSizeChanged { width = it.width }
             .semantics {
                 contentDescription = label
-                customActions = actions.map { a -> CustomAccessibilityAction(a.label) { a.onClick(); true } }
+                customActions = actions.map { a -> CustomAccessibilityAction(a.label) { OuroPress.by(OuroPressOrigin.AssistiveTechnology, a.onClick); true } }
                 ouroReport = report(
                     "kind" to "swipe-actions",
                     "tone" to tone.name.lowercase(),
@@ -165,7 +166,8 @@ fun OuroSwipeActions(
                                 .fillMaxHeight()
                                 .background(paint.fill)
                                 .clickable(role = Role.Button) {
-                                    a.onClick()
+                                    // A swipe shows these buttons, and they are no node TalkBack can click.
+                                    OuroPress.by(OuroPressOrigin.Pointer, a.onClick)
                                     scope.launch { settle.snapTo(shown); dragging = false; settle.animateTo(0f, spec) }
                                 },
                             contentAlignment = Alignment.Center,
@@ -197,7 +199,7 @@ fun OuroSwipeActions(
                             distance > actionPx / 2 -> side.size * actionPx * (if (dragged > 0f) 1f else -1f)
                             else -> 0f
                         }
-                        if (side.isNotEmpty() && distance >= width * CommitFraction) side.first().onClick()
+                        if (side.isNotEmpty() && distance >= width * CommitFraction) OuroPress.by(OuroPressOrigin.Pointer, side.first().onClick)
                         settle.snapTo(dragged)
                         dragging = false
                         settle.animateTo(target, spec)

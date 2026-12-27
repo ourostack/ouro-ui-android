@@ -26,6 +26,7 @@ import bot.ouro.shop.actions.AddShoppingListItem
 import bot.ouro.shop.actions.AddShoppingListItemInput
 import bot.ouro.shop.actions.ShareShoppingList
 import bot.ouro.shop.actions.ShareShoppingListInput
+import bot.ouro.ui.actions.OuroPressOrigin
 import bot.ouro.ui.hx.Ouro
 import bot.ouro.ui.hx.OuroButton
 import bot.ouro.ui.hx.OuroComposedSurface
@@ -38,7 +39,7 @@ import bot.ouro.ui.hx.composed.OuroA2UI
 import bot.ouro.ui.hx.composed.PersonPress
 
 /** What the person's press on the card does: the action's own handler, through the person's door. */
-suspend fun pressFromCard(press: PersonPress): String = runAction(press.action, press.input)
+suspend fun pressFromCard(press: PersonPress): String = runAction(press.action, press.input, press.origin)
 
 /**
  * A press that arrived as A2UI's action message: the same handler, by the action's name, with the message's context.
@@ -48,21 +49,24 @@ suspend fun pressFromA2UI(message: Map<String, Any?>): String {
     val action = message["action"] as Map<*, *>
     val by = ((action["metadata"] as? Map<*, *>)?.get("extensions") as? Map<*, *>)?.get(OuroA2UI.ACTION_EXTENSION) as? Map<*, *>
     @Suppress("UNCHECKED_CAST")
-    val done = runAction(action["name"] as String, (action["context"] as? Map<String, Any?>).orEmpty())
+    val done = runAction(action["name"] as String, (action["context"] as? Map<String, Any?>).orEmpty(), OuroPressOrigin.of(by?.get("origin") as? String))
     return "A2UI action from ${action["sourceComponentId"]}, by ${by?.get("by")}: $done"
 }
 
-private suspend fun runAction(action: String, input: Map<String, Any?>): String = when (action) {
-    AddShoppingListItem.id -> {
-        val name = (input["name"] as? String)?.trim().orEmpty()
-        require(name.isNotEmpty()) { "Say what to add first." }
-        "Added item ${AddShoppingListItem.press(AddShoppingListItemInput(name = name, quantity = (input["quantity"] as? Number)?.toDouble())).id}"
+private suspend fun runAction(action: String, input: Map<String, Any?>, from: OuroPressOrigin?): String {
+    val origin = from ?: OuroPressOrigin.Pointer
+    return when (action) {
+        AddShoppingListItem.id -> {
+            val name = (input["name"] as? String)?.trim().orEmpty()
+            require(name.isNotEmpty()) { "Say what to add first." }
+            "Added item ${AddShoppingListItem.press(AddShoppingListItemInput(name = name, quantity = (input["quantity"] as? Number)?.toDouble()), origin).id}"
+        }
+        ShareShoppingList.id -> {
+            ShareShoppingList.press(ShareShoppingListInput(with = input["with"] as? String ?: throw IllegalArgumentException("Choose who to share with first.")), origin)
+            "Shared with ${input["with"]}"
+        }
+        else -> throw IllegalArgumentException("$action isn't one of this app's actions.")
     }
-    ShareShoppingList.id -> {
-        ShareShoppingList.press(ShareShoppingListInput(with = input["with"] as? String ?: throw IllegalArgumentException("Choose who to share with first.")))
-        "Shared with ${input["with"]}"
-    }
-    else -> throw IllegalArgumentException("$action isn't one of this app's actions.")
 }
 
 @Composable

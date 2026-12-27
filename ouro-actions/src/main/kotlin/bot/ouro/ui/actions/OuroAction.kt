@@ -4,7 +4,9 @@
 // - a person's press and an agent's call run the same handler (`perform`), so they can't drift;
 // - a person-only action refuses every agent door with core's typed refusal, and has no AppFunction at all;
 // - a consequential action asks the person first (`confirm`) and fails closed when nothing says how to ask, because
-//   Android has no system prompt to ask for the app. `OuroConfirm.install` says how, with a built-in confirmation.
+//   Android has no system prompt to ask for the app. `OuroConfirm.install` says how, with a built-in confirmation;
+// - each call is told to the app's record (`called`): its door, and for a press how it arrived. The handler gets the
+//   input alone, so every door and origin runs the same operation.
 package bot.ouro.ui.actions
 
 import androidx.appfunctions.AppFunctionAppUnknownException
@@ -16,6 +18,46 @@ enum class OuroConsent(val wire: String) {
     Write("write"),
     Consequential("consequential"),
     PersonOnly("person-only"),
+}
+
+/**
+ * How a person's press arrived (core's PRESS_ORIGINS). It is a hint, not proof that a person acted: a program can inject
+ * touches and keys, and any accessibility service can click.
+ */
+enum class OuroPressOrigin(val wire: String) {
+    /** A finger, a pen, a mouse or a trackpad. */
+    Pointer("pointer"),
+
+    /** A key on the focused control: Enter, Space or a D-pad's centre. */
+    Keyboard("keyboard"),
+
+    /** The accessibility click action, which TalkBack, Switch Access and Voice Access perform. */
+    AssistiveTechnology("assistive-technology"),
+    ;
+
+    companion object {
+        /** The origin core writes as [wire], or null when it isn't one. */
+        fun of(wire: String?): OuroPressOrigin? = entries.firstOrNull { it.wire == wire }
+    }
+}
+
+/** The door a call came in by (core's CALL_DOORS): only a person's press has an origin. */
+sealed interface OuroDoor {
+    val wire: String
+
+    data class Person(val origin: OuroPressOrigin) : OuroDoor {
+        override val wire get() = "person"
+    }
+
+    data object Agent : OuroDoor {
+        override val wire get() = "agent"
+    }
+}
+
+/** One call of an action as the app's record keeps it (core's `ActionCall`): the action's id and the door it came in by. */
+data class OuroActionCall(val action: String, val door: OuroDoor) {
+    /** How the person's press arrived; null for an agent's call. */
+    val origin: OuroPressOrigin? get() = (door as? OuroDoor.Person)?.origin
 }
 
 /**
@@ -75,11 +117,29 @@ abstract class OuroAction<I : Any, O : Any>(
     @Volatile
     var confirm: (suspend (I) -> Boolean)? = null
 
-    /** The person's door: their own press in the app. It runs every action, person-only ones included. */
-    suspend fun press(input: I): O = run(input)
+    /**
+     * Told of each call once it has ended: the call, and its error, null when it succeeded. A refused agent's call is told
+     * too, with the refusal. Write them into your audit entry here; [OuroActionSet.called] sets it on every action at once.
+     */
+    @Volatile
+    var called: ((OuroActionCall, Throwable?) -> Unit)? = null
+
+    /**
+     * The person's door: their own press in the app. It runs every action, person-only ones included. [origin] is how the
+     * press arrived, which only the record ([called]) gets. OuroButton passes it for you.
+     */
+    suspend fun press(input: I, origin: OuroPressOrigin): O = telling(OuroDoor.Person(origin)) { run(input) }
 
     /** An agent's door: refuses a person-only action, asks the person before a consequential one, then runs. */
-    suspend fun callAsAgent(input: I): O {
+    suspend fun callAsAgent(input: I): O = telling(OuroDoor.Agent) { askThenRun(input) }
+
+    private suspend fun telling(door: OuroDoor, call: suspend () -> O): O {
+        val result = runCatching { call() }
+        called?.invoke(OuroActionCall(id, door), result.exceptionOrNull())
+        return result.getOrThrow()
+    }
+
+    private suspend fun askThenRun(input: I): O {
         refusal?.let { throw it }
         if (consent == OuroConsent.Consequential) {
             val ask = confirm
@@ -111,6 +171,13 @@ suspend fun <I : Any, O : Any> OuroAction<I, O>.callFromAppFunction(input: I): O
 class OuroActionSet(val name: String, val actions: List<OuroAction<*, *>>) {
     /** The action with this id, or null. */
     operator fun get(id: String): OuroAction<*, *>? = actions.firstOrNull { it.id == id }
+
+    /** Told of each call of every action here, as [OuroAction.called] is. Setting it replaces theirs. */
+    var called: ((OuroActionCall, Throwable?) -> Unit)? = null
+        set(value) {
+            field = value
+            for (a in actions) a.called = value
+        }
 
     /** The actions an agent can call, each an AppFunction. */
     val appFunctions: List<OuroAction<*, *>> get() = actions.filter { it.appFunction != null }

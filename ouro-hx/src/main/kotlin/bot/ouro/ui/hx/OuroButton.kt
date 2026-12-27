@@ -7,7 +7,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -36,7 +35,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
@@ -47,6 +45,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import bot.ouro.ui.actions.OuroAction
+import bot.ouro.ui.actions.OuroPressOrigin
 import bot.ouro.ui.hx.tokens.OuroTokens
 import kotlinx.coroutines.launch
 
@@ -58,6 +57,7 @@ val OuroMinTarget = 48.dp
 
 /**
  * A control a person presses to do one thing. [hint] is what TalkBack says the press does ("double-tap to ...").
+ * [OuroPress.origin] says in [onPress] whether a pointer, the keyboard or assistive technology pressed it.
  * While [busy] it keeps its width and its focus, shows a spinner in place of the words, can't be pressed again, and says it
  * is busy.
  */
@@ -117,7 +117,7 @@ fun OuroButton(
             .clip(shape)
             .then(if (fill != Color.Unspecified) Modifier.background(fill, shape) else Modifier)
             .then(if (edge != null) Modifier.border(edge.first, edge.second, shape) else Modifier)
-            .clickable(interactionSource = interaction, indication = null, enabled = enabled || busy, role = Role.Button, onClickLabel = hint) { if (!busy) onPress() }
+            .pressable(interaction, enabled = enabled || busy, hint = hint) { if (!busy) onPress() }
             .semantics {
                 ouroReport = report(
                     "kind" to "button",
@@ -146,6 +146,7 @@ fun OuroButton(
 /**
  * A Button that runs a declared action through the person's door ([OuroAction.press]): its words are the action's
  * label, its hint the action's description, and it carries the action for the X-ray. It is busy while the action runs.
+ * However it is pressed it makes the same call, and the action's record ([OuroAction.called]) says how the press arrived.
  */
 @Composable
 fun <I : Any, O : Any> OuroButton(
@@ -164,9 +165,10 @@ fun <I : Any, O : Any> OuroButton(
     OuroButton(
         label = label,
         onPress = {
+            val origin = OuroPress.origin ?: OuroPressOrigin.Pointer
             busy = true
             scope.launch {
-                val result = runCatching { action.press(input()) }
+                val result = runCatching { action.press(input(), origin) }
                 busy = false
                 onResult(result)
             }

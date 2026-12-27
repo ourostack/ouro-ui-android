@@ -4,6 +4,7 @@
 // test/composed.test.mts are the model for the rest.
 package bot.ouro.ui.hx.composed
 
+import bot.ouro.ui.actions.OuroPressOrigin
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -169,6 +170,7 @@ class A2UITest {
         assertEquals("get_recipe", OuroA2UI.actionMessage("b", open, "t").at("action", "name"))
         assertThrows(OuroComposed.PressRefused::class.java) { OuroA2UI.actionMessage("b", share, "t") }
         assertEquals("""{"extensions":{"bot_ouroboros_action":{"consent":"consequential","by":"person","confirmed":true}}}""", ComposedJson.stringify(OuroA2UI.actionMessage("b", share, "t", confirmed = true).at("action", "metadata")))
+        assertEquals("""{"extensions":{"bot_ouroboros_action":{"consent":"consequential","by":"person","confirmed":true,"origin":"keyboard"}}}""", ComposedJson.stringify(OuroA2UI.actionMessage("b", share, "t", confirmed = true, origin = OuroPressOrigin.Keyboard).at("action", "metadata")))
         assertThrows(OuroComposed.PressRefused::class.java) { OuroA2UI.actionMessage("b", order, "t", confirmed = true) }
         assertEquals("2026-11-13T12:00:00.000Z", OuroA2UI.timestamp(1_794_571_200_000L))
     }

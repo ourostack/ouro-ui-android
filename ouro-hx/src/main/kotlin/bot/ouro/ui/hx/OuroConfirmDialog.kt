@@ -53,7 +53,7 @@ fun OuroConfirmDialog(
 /**
  * A ConfirmDialog for a declared action: the question is the action's confirm text, worded as the built-in confirmation
  * words it ([OuroConfirm.confirmText]: the `confirm` in [confirmTexts], else the action's description), and the confirm
- * button is the action's label. Run the action in [onConfirm] (for example `action.press(input)`), setting [busy] while it runs.
+ * button is the action's label. Run the action in [onConfirm] (for example `action.press(input, origin)`, with [OuroPress.origin] read first), setting [busy] while it runs.
  */
 @Composable
 fun OuroConfirmDialog(
