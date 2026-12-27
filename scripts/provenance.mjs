@@ -8,8 +8,8 @@
 //                                                and the tag still points at the recorded commit (fetched from GitHub)
 //   node scripts/provenance.mjs update vX.Y.Z    take every file from that core release and record it
 //
-// update downloads the release's dist zip with `gh`; check needs only the network and git. Both list source folders
-// with GitHub's API, which GITHUB_TOKEN lifts the unauthenticated limit of.
+// update downloads the release's dist zip with `gh`; check needs only the network and git. Both read core's source
+// files from one git fetch of the tag.
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync, mkdirSync, copyFileSync, readdirSync, rmSync, existsSync } from "node:fs";
@@ -71,56 +71,54 @@ const MAP = {
 };
 
 const fromDist = (from) => from.startsWith("dist/");
-const raw = (commit, path) => `https://raw.githubusercontent.com/${CORE}/${commit}/${path}`;
+const wait = (tries) => new Promise((done) => setTimeout(done, 2000 * 2 ** (4 - tries)));
 
-/** The commit a core tag points at, peeled, from git itself (no API rate limit). */
-function tagCommit(t) {
-  const out = execFileSync("git", ["ls-remote", `https://github.com/${CORE}`, `refs/tags/${t}`, `refs/tags/${t}^{}`], { encoding: "utf8" });
-  const lines = out.trim().split("\n").filter(Boolean).map((l) => l.split("\t"));
-  return (lines.find(([, ref]) => ref.endsWith("^{}")) ?? lines[0])?.[0];
+/** Core at a release tag, in one git fetch, so a source file never needs a request of its own: the commit the tag points
+ * at, the names in a folder and a file's bytes. */
+async function coreAt(t) {
+  const dir = mkdtempSync(join(tmpdir(), "ouro-core-git-"));
+  process.on("exit", () => rmSync(dir, { recursive: true, force: true }));
+  const git = (...args) => execFileSync("git", ["--git-dir", dir, ...args], { maxBuffer: 1 << 28 });
+  git("init", "-q", "--bare");
+  for (let tries = 4; ; tries--) {
+    try { git("fetch", "-q", "--depth=1", "--no-tags", `https://github.com/${CORE}`, `refs/tags/${t}`); break; }
+    catch (error) { if (tries === 1) throw error; }
+    await wait(tries);
+  }
+  const commit = git("rev-parse", "FETCH_HEAD^{commit}").toString().trim();
+  return {
+    commit,
+    list: (folder) => git("ls-tree", commit, folder).toString().split("\n").filter((l) => l.split(" ")[1] === "blob").map((l) => l.split("\t")[1].slice(folder.length)),
+    bytes: (path) => git("cat-file", "blob", `${commit}:${path}`),
+  };
 }
 
 /** Fetches, asking again a few seconds later when GitHub is busy or down (429, 5xx or no answer), so its bad minute isn't our red check. */
-async function get(url, options, tries = 4) {
-  const response = await fetch(url, options).catch((error) => { if (tries === 1) throw error; });
+async function get(url, tries = 4) {
+  const response = await fetch(url).catch((error) => { if (tries === 1) throw error; });
   if (tries === 1 || (response && response.status !== 429 && response.status < 500)) return response;
-  await new Promise((done) => setTimeout(done, 2000 * 2 ** (4 - tries)));
-  return get(url, options, tries - 1);
-}
-
-/** The files in a folder of core's source tree at a commit, by name. GITHUB_TOKEN, when set, lifts the API's limit. */
-async function listFolder(commit, path) {
-  const url = `https://api.github.com/repos/${CORE}/contents/${path.replace(/\/$/, "")}?ref=${commit}`;
-  const token = process.env.GITHUB_TOKEN;
-  const response = await get(url, { headers: { Accept: "application/vnd.github+json", ...(token ? { Authorization: `Bearer ${token}` } : {}) } });
-  if (!response.ok) throw new Error(`${url}: ${response.status}`);
-  return (await response.json()).filter((e) => e.type === "file").map((e) => e.name);
-}
-
-async function fetchBytes(url) {
-  const response = await get(url);
-  if (!response.ok) throw new Error(`${url}: ${response.status}`);
-  return Buffer.from(await response.arrayBuffer());
+  await wait(tries);
+  return get(url, tries - 1);
 }
 
 if (cmd === "update" && /^v\d+\.\d+\.\d+$/.test(tag ?? "")) {
-  const commit = tagCommit(tag);
-  if (!commit) throw new Error(`no tag ${tag} in ${CORE}`);
+  const core = await coreAt(tag);
+  const { commit } = core;
   const dir = mkdtempSync(join(tmpdir(), "ouro-core-"));
   execFileSync("gh", ["release", "download", tag, "-R", CORE, "-p", `ouro-ui-core-${tag}-dist.zip`, "-D", dir], { stdio: "inherit" });
   execFileSync("unzip", ["-q", join(dir, `ouro-ui-core-${tag}-dist.zip`), "-d", join(dir, "dist")], { stdio: "inherit" });
   const files = {};
-  const take = async (here, from) => {
+  const take = (here, from) => {
     mkdirSync(dirname(join(root, here)), { recursive: true });
     if (fromDist(from)) copyFileSync(join(dir, from), join(root, here));
-    else writeFileSync(join(root, here), await fetchBytes(raw(commit, from)));
+    else writeFileSync(join(root, here), core.bytes(from));
     files[here] = { from, sha256: sha(readFileSync(join(root, here))) };
   };
   for (const [here, from] of Object.entries(MAP)) {
-    if (!here.endsWith("/")) { await take(here, from); continue; }
+    if (!here.endsWith("/")) { take(here, from); continue; }
     // A folder: what the tag holds now, and nothing it no longer holds.
     if (existsSync(join(root, here))) for (const f of readdirSync(join(root, here))) rmSync(join(root, here, f));
-    for (const name of (await listFolder(commit, from)).sort()) await take(here + name, from + name);
+    for (const name of core.list(from).sort()) take(here + name, from + name);
   }
   rmSync(dir, { recursive: true, force: true });
   writeFileSync(file, `${JSON.stringify({ coreTag: tag, coreCommit: commit, files }, null, 2)}\n`);
@@ -129,6 +127,7 @@ if (cmd === "update" && /^v\d+\.\d+\.\d+$/.test(tag ?? "")) {
   const recorded = JSON.parse(readFileSync(file, "utf8"));
   const fix = `Fix: node scripts/provenance.mjs update ${recorded.coreTag}`;
   const problems = [];
+  const core = await coreAt(recorded.coreTag);
   const folders = Object.keys(MAP).filter((k) => k.endsWith("/"));
   for (const [here, from] of Object.entries(MAP)) {
     if (!here.endsWith("/")) {
@@ -141,10 +140,8 @@ if (cmd === "update" && /^v\d+\.\d+\.\d+$/.test(tag ?? "")) {
     for (const k of recordedHere) if (recorded.files[k].from !== from + k.slice(here.length)) problems.push(`${k}: recorded from ${recorded.files[k].from}, not ${from + k.slice(here.length)}. ${fix}`);
     const present = existsSync(join(root, here)) ? readdirSync(join(root, here)).map((f) => here + f) : [];
     for (const f of present) if (!recorded.files[f]) problems.push(`${f}: not from ${recorded.coreTag}. Vendored folders hold only core's files. ${fix}`);
-    try {
-      const atTag = (await listFolder(recorded.coreCommit, from)).map((name) => here + name).sort();
-      if (JSON.stringify(atTag) !== JSON.stringify(recordedHere)) problems.push(`${here}: ${recorded.coreTag}'s ${from} holds ${atTag.length} files, ${recordedHere.length} recorded. ${fix}`);
-    } catch (e) { problems.push(`${here}: ${e.message}`); }
+    const atTag = core.list(from).map((name) => here + name).sort();
+    if (JSON.stringify(atTag) !== JSON.stringify(recordedHere)) problems.push(`${here}: ${recorded.coreTag}'s ${from} holds ${atTag.length} files, ${recordedHere.length} recorded. ${fix}`);
   }
   for (const here of Object.keys(recorded.files)) if (!MAP[here] && !folders.some((f) => here.startsWith(f))) problems.push(`${here}: recorded but not vendored by this script. ${fix}`);
   for (const [here, { from, sha256 }] of Object.entries(recorded.files)) {
@@ -160,14 +157,11 @@ if (cmd === "update" && /^v\d+\.\d+\.\d+$/.test(tag ?? "")) {
     for (const [here, { from, sha256 }] of Object.entries(recorded.files)) if (fromDist(from) && manifest.files[from] !== sha256) problems.push(`${here}: recorded hash isn't ${recorded.coreTag}'s ${from}. ${fix}`);
   }
   const source = Object.entries(recorded.files).filter(([, { from }]) => !fromDist(from));
-  if (source.length) {
-    const commit = tagCommit(recorded.coreTag);
-    if (commit !== recorded.coreCommit) problems.push(`${recorded.coreTag} points at ${commit}, not the recorded ${recorded.coreCommit}. ${fix}`);
-    else for (const [here, { from, sha256 }] of source) {
-      try {
-        if (sha(await fetchBytes(raw(commit, from))) !== sha256) problems.push(`${here}: recorded hash isn't ${recorded.coreTag}'s ${from}. ${fix}`);
-      } catch (e) { problems.push(`${here}: ${e.message}`); }
-    }
+  if (core.commit !== recorded.coreCommit) problems.push(`${recorded.coreTag} points at ${core.commit}, not the recorded ${recorded.coreCommit}. ${fix}`);
+  else for (const [here, { from, sha256 }] of source) {
+    let bytes;
+    try { bytes = core.bytes(from); } catch { problems.push(`${here}: ${recorded.coreTag} has no ${from}. ${fix}`); continue; }
+    if (sha(bytes) !== sha256) problems.push(`${here}: recorded hash isn't ${recorded.coreTag}'s ${from}. ${fix}`);
   }
   for (const p of problems) console.error(`provenance: ${p}`);
   if (problems.length) process.exit(1);
