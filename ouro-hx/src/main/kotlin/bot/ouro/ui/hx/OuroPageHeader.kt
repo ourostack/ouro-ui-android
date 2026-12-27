@@ -78,9 +78,9 @@ fun OuroPageHeader(
         TitleAndActions(
             words = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (eyebrow != null) BasicText(eyebrow, style = TextStyle(color = eyebrowColor, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium))
-                    BasicText(title, Modifier.fillMaxWidth().semantics { heading() }, style = TextStyle(color = titleColor, fontSize = fontSize, lineHeight = lineHeight, fontWeight = FontWeight.SemiBold))
-                    if (description != null) BasicText(description, style = TextStyle(color = descriptionColor, fontSize = 16.sp, lineHeight = 24.sp))
+                    if (eyebrow != null) BasicText(eyebrow, style = TextStyle(color = eyebrowColor, fontSize = 14.sp, lineHeight = 20.sp, lineHeightStyle = OuroFullLines, fontWeight = FontWeight.Medium))
+                    BasicText(title, Modifier.fillMaxWidth().semantics { heading() }, style = TextStyle(color = titleColor, fontSize = fontSize, lineHeight = lineHeight, lineHeightStyle = OuroFullLines, fontWeight = FontWeight.SemiBold))
+                    if (description != null) BasicText(description, style = TextStyle(color = descriptionColor, fontSize = 16.sp, lineHeight = 24.sp, lineHeightStyle = OuroFullLines))
                     content?.invoke()
                 }
             },

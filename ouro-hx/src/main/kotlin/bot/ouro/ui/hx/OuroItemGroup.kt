@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
@@ -47,6 +49,9 @@ class OuroItemGroupScope internal constructor() {
     }
 }
 
+/** True inside a list that already insets its rows. */
+internal val LocalOuroRowInset = compositionLocalOf { false }
+
 /**
  * A labelled list of [OuroItem]s, with a line between the rows ([variant] Divided), none (Plain) or one border around
  * the whole list (Outline). [label] shows above the list and names it for TalkBack; the list is a collection that
@@ -81,7 +86,7 @@ fun OuroItemGroup(
                     "behind" to OuroColor.hex(behind),
                 )
             },
-            style = TextStyle(color = emptyColor, fontSize = 14.sp, lineHeight = 20.sp),
+            style = TextStyle(color = emptyColor, fontSize = 14.sp, lineHeight = 20.sp, lineHeightStyle = OuroFullLines),
         )
         return
     }
@@ -105,7 +110,7 @@ fun OuroItemGroup(
             BasicText(
                 label,
                 Modifier.clearAndSetSemantics {},
-                style = TextStyle(color = labelColor, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium),
+                style = TextStyle(color = labelColor, fontSize = 14.sp, lineHeight = 20.sp, lineHeightStyle = OuroFullLines, fontWeight = FontWeight.Medium),
             )
         }
         Column(
@@ -131,7 +136,9 @@ fun OuroItemGroup(
                             if (ordered) stateDescription = "${index + 1} of ${rows.size}"
                         },
                 ) {
-                    Box(Modifier.padding(horizontal = if (variant == OuroGroupVariant.Outline) 16.dp else 0.dp)) { row() }
+                    Box(Modifier.padding(horizontal = if (variant == OuroGroupVariant.Outline) 16.dp else 0.dp)) {
+                        CompositionLocalProvider(LocalOuroRowInset provides (variant == OuroGroupVariant.Outline)) { row() }
+                    }
                 }
             }
         }
