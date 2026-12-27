@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { accessSync, constants, readFileSync } from "node:fs";
 import { test } from "node:test";
 
 const workflow = readFileSync(new URL("../.github/workflows/release.yml", import.meta.url), "utf8");
@@ -40,7 +40,7 @@ test("the Pages deploy is its own job after the one that uploads the site, so a 
 test("creating the release is safe to run again, and the workflow can be run by hand to rebuild the site", () => {
   assert.match(workflow, /gh release view "\$GITHUB_REF_NAME"[^\n]*\n\s+echo [^\n]*already exists/);
   assert.match(workflow, /\n {2}workflow_dispatch:\n/);
-  assert.match(workflow, /\n {2}release:\n {4}if: github\.event_name == 'push'\n/);
+  assert.match(workflow, /\n {2}release:\n {4}if: github\.ref_type == 'tag'\n/);
 });
 
 test("deploy runs when the site job succeeded even though a by-hand run skipped the release job before it", () => {
@@ -50,4 +50,11 @@ test("deploy runs when the site job succeeded even though a by-hand run skipped 
 test("the site's maven-metadata.xml lists every release's version, not only the last zip's", () => {
   assert.match(workflow, /<version>\$v<\/version>/);
   assert.match(workflow, /sort -V/);
+});
+
+test("every script the release workflows run by its path is executable", () => {
+  const next = readFileSync(new URL("../.github/workflows/next-release.yml", import.meta.url), "utf8");
+  const scripts = new Set([...(workflow + next).matchAll(/\bscripts\/[\w-]+\.sh/g)].map(([path]) => path));
+  assert.ok(scripts.has("scripts/release-issue.sh"));
+  for (const path of scripts) accessSync(new URL(`../${path}`, import.meta.url), constants.X_OK);
 });

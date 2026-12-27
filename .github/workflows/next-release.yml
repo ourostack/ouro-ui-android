@@ -1,0 +1,58 @@
+name: Next release
+
+# Starts this kit's releases by itself (#135). When CI ends on main and something apps get has changed since the last release,
+# it tags the newest commit whose CI run passed and starts release.yml on the tag. scripts/next-release.mjs decides, with
+# the same rules as ouro-ui-apple's. The schedule catches a start GitHub missed and retries a release that failed, and an issue
+# says when merged work has waited too long.
+#
+# Every start does the same work, whichever CI run ended and however it ended, so one may replace another that is waiting.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  schedule:
+    - cron: "23 */6 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: next-release
+  cancel-in-progress: false
+
+jobs:
+  next:
+    name: Tag and start the next release
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write # start release.yml: a tag this token pushes starts nothing
+      contents: write # push the tag
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - run: |
+          next="$(node scripts/next-release.mjs decide)"
+          echo "$next" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$(jq -r .action <<< "$next")" = release ]; then
+            tag="$(jq -r .tag <<< "$next")"
+            sha="$(jq -r .sha <<< "$next")"
+            # The run uses the tagged commit's own release.yml, and one from before this workflow does nothing for a start like this.
+            if ! git cat-file -e "$sha:scripts/next-release.mjs"; then echo "$sha is from before releases started by themselves. The next commit to pass CI is released."; exit 0; fi
+            git push origin "$sha:refs/tags/$tag"
+            gh workflow run release.yml --ref "$tag"
+            sleep 20 # until GitHub lists the run, so the next check sees it
+          elif [ "$(jq -r .overdue <<< "$next")" -gt 0 ]; then
+            scripts/release-issue.sh waiting "Merged work apps get has waited $(jq -r .overdue <<< "$next") hours: $(jq -r .why <<< "$next"). ([main's runs]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/workflows/ci.yml?query=branch%3Amain+event%3Apush), [this check]($RUN))"
+          fi
+      - if: failure()
+        run: |
+          scripts/release-issue.sh waiting "The check that starts releases failed: $RUN. It runs again by itself within six hours."
