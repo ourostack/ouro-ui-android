@@ -491,7 +491,7 @@ internal class KeyboardChecks(private val rule: ComposeContentTestRule) {
                     val close = { from = null }
                     val remove = { openers = openers - from!!; from = null }
                     Box(Modifier.fillMaxSize()) {
-                        Column { PageStop("before"); for (o in openers) key(o) { OuroButton(o, { from = o }) }; PageStop("after") }
+                        Column { PageStop("before"); Column { for (o in openers) key(o) { OuroButton(o, { from = o }) } }; PageStop("after") }
                         when (kind) {
                             "dialog" -> OuroDialog(from != null, { close() }, "Edit", footer = { OuroButton("Delete", remove) })
                             "sheet" -> OuroSheet(from != null, { close() }, "Edit", closeOnOutsidePress = true, side = OuroSide.Right, modal = !beside, footer = { OuroButton("Delete", remove) })

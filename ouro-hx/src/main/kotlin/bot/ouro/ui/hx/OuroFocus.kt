@@ -33,11 +33,11 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 
 /**
- * The control that had keyboard focus in a window at one moment, and the controls before it. [restore] gives focus back
- * to it or, when it is gone, to the control now in its place: the one after what came before it, or the last one when
- * nothing follows.
+ * The control that had keyboard focus in a window at one moment, the controls before it, and the layouts it was in, from
+ * the inside out. [restore] gives focus back to it or, when it is gone, to what took its place: in the innermost of those
+ * layouts that still holds a control, such as the list its row was in, the next control, or the one before when it was last.
  */
-internal class OuroFocusPlace private constructor(private val view: View, private val held: Int, private val before: List<Int>) {
+internal class OuroFocusPlace private constructor(private val view: View, private val held: Int, private val before: List<Int>, private val within: List<Int>) {
     /**
      * Focuses the control or what took its place, unless focus was moved somewhere else already. [lost] says that the
      * control with focus went away, by default when the held one did: Android then focuses the window's first control,
@@ -49,7 +49,9 @@ internal class OuroFocusPlace private constructor(private val view: View, privat
         if (now > 0 || now == 0 && !(lost ?: stops.none { it.id == held })) return
         if (stops.firstOrNull { it.id == held }?.let(::focus) == true) return
         val at = before.firstNotNullOfOrNull { id -> stops.indexOfFirst { it.id == id }.takeIf { it >= 0 } } ?: -1
-        val nearest = stops.drop(at + 1) + stops.take(at + 1).asReversed()
+        val around = stops.drop(at + 1) + stops.take(at + 1).asReversed()
+        val layouts = around.associateWith { layouts(it).toSet() }
+        val nearest = (within.flatMap { l -> around.filter { l in layouts.getValue(it) } } + around).distinct()
         val first = if (prefer == null) emptyList() else nearest.filter(prefer)
         (first + nearest).any(::focus)
     }
@@ -59,7 +61,7 @@ internal class OuroFocusPlace private constructor(private val view: View, privat
         fun of(view: View): OuroFocusPlace? {
             val stops = stops(view)
             val at = stops.indexOfFirst(::isFocused)
-            return if (at < 0) null else OuroFocusPlace(view, stops[at].id, stops.take(at).map { it.id }.asReversed())
+            return if (at < 0) null else OuroFocusPlace(view, stops[at].id, stops.take(at).map { it.id }.asReversed(), layouts(stops[at]))
         }
 
         /** Focuses the first control in [view]'s window that takes focus. */
@@ -74,6 +76,8 @@ internal class OuroFocusPlace private constructor(private val view: View, privat
         private fun isFocused(node: SemanticsNode) = node.config.getOrNull(SemanticsProperties.Focused) == true
 
         private fun focus(node: SemanticsNode) = node.config.getOrNull(SemanticsActions.RequestFocus)?.action?.invoke() == true
+
+        private fun layouts(node: SemanticsNode) = generateSequence(node.layoutInfo.parentInfo) { it.parentInfo }.map { it.semanticsId }.toList()
 
         // Compose keeps its focus targets to itself; its semantics tree lists every control that takes focus, the app's own included,
         // in the order Tab follows.
