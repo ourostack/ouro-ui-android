@@ -22,6 +22,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.test.platform.app.InstrumentationRegistry
 import bot.ouro.ui.hx.tokens.OuroThemeName
 import org.json.JSONObject
 import org.junit.Assert.assertTrue
@@ -414,11 +415,23 @@ class ClaimsTest {
         "contrast.text" to ::contrastText,
         "dismiss.reachable" to ::dismissReachable,
         "announce.urgency" to ::announceUrgency,
+        "name.well-formed" to { k -> read(keyboard.names(k), "$k names a person can hear and say, holding the words shown, in every spec case") },
+        "theme.same-tree" to { k -> read(keyboard.sameTree(k), "$k spec cases with one tree in 6 themes, light and dark, and increased contrast") },
+        "keyboard.operable" to { k -> read(keyboard.operable(k), "$k steps from its spec's keyboard line, pressed on a keyboard") },
+        "focus.order" to { k -> read(keyboard.order(k), "$k spec cases' stops, with Tab and back with Shift+Tab") },
+        "focus.returns" to { k -> read(keyboard.returns(k), "$k ways of closing that give focus back") },
     )
+
+    // Real keys on the components themselves (KeyboardChecks), drawn in the gallery's place while a check runs.
+    private val keyboard by lazy { KeyboardChecks(rule) }
+
+    private fun read(found: Findings, what: String): Result { keyboard.done(); return all(found, what) }
 
     @Test
     fun every_claim_core_makes_for_the_kits_components_passes_on_android() {
-        rule.setContent { Gallery(setting, only = only, long = long, reopen = reopen) }
+        // Without this a window opens as if a finger had touched it, and touch has no focus to move.
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        rule.setContent { if (keyboard.drawing) keyboard.Stage() else Gallery(setting, only = only, long = long, reopen = reopen) }
         val specs = File("../vendor/core/components").listFiles { f -> f.name.endsWith(".spec.json") }!!
             .map { JSONObject(it.readText()) }.filter { it.getString("name") in kit }
         assertTrue("no vendored spec for ${kit - specs.map { it.getString("name") }.toSet()}. Fix: node scripts/provenance.mjs update <core tag>.", specs.size == kit.size)

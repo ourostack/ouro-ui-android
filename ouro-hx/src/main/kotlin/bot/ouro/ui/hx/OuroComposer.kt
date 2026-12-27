@@ -183,7 +183,7 @@ fun OuroComposer(
                     .clickable(interactionSource = sendInteraction, indication = null, enabled = !disabled && sendDisabledReason == null, role = Role.Button) { if (canSend) submit() }
                     .semantics(mergeDescendants = true) {
                         contentDescription = sendLabel
-                        if (sending) disabled()
+                        if (!canSend) disabled()
                     },
                 contentAlignment = Alignment.Center,
             ) {
