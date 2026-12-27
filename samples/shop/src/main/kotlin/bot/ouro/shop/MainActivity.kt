@@ -1,6 +1,6 @@
-// Five screens, picked by the launch intent so CI can photograph each: the list (people's door), the components in
-// every tone and variant, the agent console (agents' door), a card an agent composed for the person (composed), and the
-// same card arriving as A2UI messages (a2ui).
+// Six screens, picked by the launch intent so CI can photograph each: the list (people's door), the components in
+// every tone and variant, the agent console (agents' door), a card an agent composed for the person (composed), the
+// same card arriving as A2UI messages (a2ui), and the screen of core's list journey (list).
 //   adb shell am start -n bot.ouro.shop/.MainActivity --es screen agent --ez dark true --ez contrast true --es theme pearl
 // A debug build started with --ez photo true also draws its window into files/photo.png: on CI's emulator neither the
 // host nor screencap can take a picture.
@@ -33,6 +33,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -94,6 +95,10 @@ class MainActivity : ComponentActivity() {
         setContent {
             var screen by remember { mutableStateOf(first) }
             OuroTheme(theme, dark = dark ?: androidx.compose.foundation.isSystemInDarkTheme(), increasedContrast = contrast ?: systemIncreasedContrast()) {
+                if (screen == "list") {
+                    Box(Modifier.fillMaxSize().background(Ouro.look.colors.background).safeDrawingPadding()) { ListJourney() }
+                    return@OuroTheme
+                }
                 Column(
                     Modifier.fillMaxSize().background(Ouro.look.colors.background).safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),

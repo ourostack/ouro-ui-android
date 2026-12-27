@@ -54,6 +54,18 @@
       "from": "dist/hx/replay.cases.json",
       "sha256": "3d898fc557b7178bd7d366f05b88142156577e39461ad86f6492c1e36efd62f8"
     },
+    "vendor/core/ouro-same-screen.mts": {
+      "from": "dist/hx/ouro-same-screen.mts",
+      "sha256": "ff5fe6df2083b22b4d284602829f4962f77b02a36a326a1b235969b4d7c609ce"
+    },
+    "vendor/core/journeys/list.journey.json": {
+      "from": "standard/hx/journeys/list.journey.json",
+      "sha256": "acae9a678a6cbf27437ded67d8783a7927ba8e381ede350a540a14563b309783"
+    },
+    "vendor/core/journeys/list.web.json": {
+      "from": "standard/hx/journeys/list.web.json",
+      "sha256": "f989379e901a6cc2431373d41b52e0ab920010806a55e22df243a40ca08bf764"
+    },
     "vendor/core/components/component.schema.json": {
       "from": "dist/hx/components/component.schema.json",
       "sha256": "3eb48da21259784f4d384c03452de70953b72357ac4b42bee7fa5ecae67bec01"
@@ -113,6 +125,10 @@
     "vendor/core/components/sidebar.spec.json": {
       "from": "dist/hx/components/sidebar.spec.json",
       "sha256": "b7402271aa36a90e80b593c7a73a8e35b86d0b173a3e60a91c7fd6099c4e88bf"
+    },
+    "vendor/core/components/page-header.spec.json": {
+      "from": "dist/hx/components/page-header.spec.json",
+      "sha256": "fc16f66d258e6e57446d5ba862543fcc4a242b3cbd84b9d24517b4fa24807a1d"
     },
     "vendor/core/components/dialog.spec.json": {
       "from": "dist/hx/components/dialog.spec.json",

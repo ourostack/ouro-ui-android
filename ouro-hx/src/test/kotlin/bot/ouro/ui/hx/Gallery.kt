@@ -98,6 +98,15 @@ fun Gallery(setting: Setting, only: String? = null, long: Boolean = false, reope
                         OuroCard(Modifier.testTag("card-sm"), title = "Weeknights", description = "Quick dinners", size = OuroDensity.Sm)
                     }
                 }
+                if (only == null || only == "page-header") {
+                    Column(Modifier.testTag("gallery-page-header"), verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                        OuroPageHeader(
+                            if (long) LONG else "Lemon orzo with peas", Modifier.testTag("page-header-case-recipe"),
+                            eyebrow = "Weeknight", description = "Bright, quick and made in one pot.", actions = { OuroButton("Cook", onPress = {}) },
+                        )
+                        OuroPageHeader("Equipment", Modifier.testTag("page-header-section"), level = 2, divider = true, content = { OuroBadge("3 things") })
+                    }
+                }
                 if (only == null || only == "item") {
                     Column(Modifier.testTag("gallery-item"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         OuroItem(

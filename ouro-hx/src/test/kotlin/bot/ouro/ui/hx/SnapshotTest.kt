@@ -3,11 +3,17 @@
 // (recordRoborazziDebug) and commit the new pictures with the change.
 package bot.ouro.ui.hx
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Rule
 import org.junit.Test
@@ -30,10 +36,23 @@ class SnapshotTest {
         for (s in listOf(LIGHT, DARK, CONTRAST, CONTRAST_DARK, TEXT_200)) {
             setting = s
             rule.waitForIdle()
-            for (kind in listOf("button", "badge", "card", "item", "checkbox", "text-field", "select", "switch", "field", "separator", "description-list", "tabs", "tab-bar", "sidebar", "item-group", "swipe-actions", "reorderable", "conversation-list")) {
+            for (kind in listOf("button", "badge", "card", "page-header", "item", "checkbox", "text-field", "select", "switch", "field", "separator", "description-list", "tabs", "tab-bar", "sidebar", "item-group", "swipe-actions", "reorderable", "conversation-list")) {
                 rule.onNodeWithTag("gallery-$kind").captureRoboImage("src/test/snapshots/$kind-${s.id}.png")
             }
         }
+    }
+
+    @Test
+    @Config(qualifiers = "w840dp-h400dp-xxhdpi")
+    fun a_page_headers_actions_beside_its_title_on_a_tablet() {
+        rule.setContent {
+            OuroTheme(LIGHT.theme, dark = false, increasedContrast = false) {
+                Box(Modifier.testTag("wide").background(Ouro.look.colors.background).padding(16.dp)) {
+                    OuroPageHeader("Cookbooks", description = "Every recipe you have saved.", size = OuroPageHeaderSize.Lg, divider = true, actions = { OuroButton("New cookbook", onPress = {}) })
+                }
+            }
+        }
+        rule.onNodeWithTag("wide").captureRoboImage("src/test/snapshots/page-header-wide.png")
     }
 
     @Test

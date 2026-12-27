@@ -22,6 +22,7 @@ class OuroNamesTest(private val part: String) {
             "OuroButton name" to { OuroButton(it, {}) },
             "OuroBadge name" to { OuroBadge(it) },
             "OuroCard name" to { OuroCard(title = it) },
+            "OuroPageHeader name" to { OuroPageHeader(it) },
             "OuroItem name" to { OuroItem(it) },
             "OuroCheckbox name" to { OuroCheckbox(it, false, {}) },
             "OuroSwitch name" to { OuroSwitch(it, false, {}) },

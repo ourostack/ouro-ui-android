@@ -18,6 +18,7 @@ sleep 20
 code=$?
 cp -r samples/shop/build/outputs/androidTest-results "$EV/" 2>/dev/null || true
 cp -r samples/shop/build/reports/androidTests "$EV/" 2>/dev/null || true
+find samples/shop/build/outputs/connected_android_test_additional_output -name list.android.json -exec cp {} "$EV/" \; 2>/dev/null || true
 # A run where Android fell over before any test started passes Gradle with zero tests; that is not a pass.
 ran=$(grep -ho 'tests="[0-9]*"' samples/shop/build/outputs/androidTest-results/connected/debug/*.xml 2>/dev/null | head -1 | tr -dc 0-9)
 if [ "${ran:-0}" -eq 0 ]; then echo "::error::the X-ray ran no tests on the emulator"; code=1; fi
@@ -56,6 +57,7 @@ shot gallery-cookbook --es screen gallery --es theme cookbook --ez dark false
 shot agent-console --es screen agent --ez dark false
 shot composed-light --es screen composed --ez dark false --ez contrast false
 shot composed-dark --es screen composed --ez dark true --ez contrast false
+shot list-light --es screen list --ez dark false --ez contrast false
 shot a2ui-light --es screen a2ui --ez dark false --ez contrast false
 adb shell am force-stop bot.ouro.shop
 adb logcat -d | grep -iE "appfunction|appsearch.*(index|app_?fun)" | tail -300 > "$EV/logcat-appfunctions.txt" || true

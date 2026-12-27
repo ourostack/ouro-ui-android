@@ -200,7 +200,7 @@ internal class KeyboardChecks(private val rule: ComposeContentTestRule) {
             // The words the component shows for its own name.
             val shows = when (kind) {
                 "badge" -> c.text("text")
-                "item", "card", "confirm-dialog" -> c.text("title")
+                "item", "card", "page-header", "confirm-dialog" -> c.text("title")
                 "dialog", "sheet" -> if (c.props.optBoolean("hideTitle")) null else c.text("title")
                 "button", "checkbox", "switch", "text-field", "field", "select" -> c.text("label")
                 else -> null

@@ -22,6 +22,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures { compose = true }
+    // SameScreenTest runs core's journey as core wrote it.
+    sourceSets.getByName("androidTest").assets.srcDir(rootProject.file("vendor/core/journeys"))
 }
 
 ksp { arg("appfunctions:aggregateAppFunctions", "true") }
