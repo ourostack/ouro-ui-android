@@ -73,9 +73,6 @@ internal class OuroFocusPlace private constructor(private val view: View, privat
         /** Whether anything in [view]'s window has keyboard focus. */
         fun held(view: View): Boolean = stops(view).any(::isFocused)
 
-        /** Whether a text box in [view]'s window has keyboard focus. */
-        fun inTextBox(view: View): Boolean = stops(view).any { isFocused(it) && it.config.contains(SemanticsActions.SetText) }
-
         private fun isFocused(node: SemanticsNode) = node.config.getOrNull(SemanticsProperties.Focused) == true
 
         private fun focus(node: SemanticsNode) = node.config.getOrNull(SemanticsActions.RequestFocus)?.action?.invoke() == true

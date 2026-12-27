@@ -28,7 +28,7 @@ internal const val DIALOG_BREAKPOINT_DP = 640
 
 /**
  * A panel over the app that asks for one thing. Its [title] names it (a pane title for TalkBack, and a heading unless
- * [hideTitle]), and TalkBack says it and then the [description] as it opens. A Close button is always there, named
+ * [hideTitle]), and as it opens TalkBack says it, then a text box that takes focus, then the [description]. A Close button is always there, named
  * [closeLabel]. Close, back, Escape and (when [closeOnOutsidePress]) a press outside call [onClose] with the reason, and
  * TalkBack's dismiss action calls it with [OuroCloseReason.Escape]; the app sets [open] to false.
  * Under Remove animations it arrives with no scale or fade. Use [OuroConfirmDialog] to ask yes or no, and [OuroSheet]

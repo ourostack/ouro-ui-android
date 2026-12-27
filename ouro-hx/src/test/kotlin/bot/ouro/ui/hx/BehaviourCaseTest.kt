@@ -7,6 +7,7 @@ package bot.ouro.ui.hx
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,6 +23,7 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
@@ -83,6 +85,8 @@ class BehaviourCaseTest(private val name: String) {
     }
 
     private lateinit var modes: InputModeManager
+    /** How many events had been sent when the case was drawn. */
+    private var drawn = 0
     private val fired = mutableListOf<FiredEvent>()
     private var checked by mutableStateOf(false)
     private var value by mutableStateOf<String?>(null)
@@ -163,8 +167,7 @@ class BehaviourCaseTest(private val name: String) {
 
     /**
      * What TalkBack says since [from] beyond the focused node: a pane that opened, an announcement, a live region's new
-     * words, and the text it lands on. When a pane opens TalkBack goes to the first thing in it after its title, unless a
-     * text box has focus; tools/talkback-probe.sh hears the real one do both on CI's emulator.
+     * words, and the text it lands on.
      */
     private fun announced(from: Int, before: Map<Int, String>): List<String> {
         val events = manager.sentAccessibilityEvents.drop(from)
@@ -173,9 +176,32 @@ class BehaviourCaseTest(private val name: String) {
                 e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && e.contentChangeTypes and AccessibilityEvent.CONTENT_CHANGE_TYPE_PANE_DISAPPEARED == 0
         }.flatMap { e -> e.text.map { it.toString() } }.filter { it.isNotEmpty() }
         val opened = events.any { it.contentChangeTypes and AccessibilityEvent.CONTENT_CHANGE_TYPE_PANE_APPEARED != 0 }
-        val typing = top().any { it.focused() && it.config.contains(SemanticsActions.SetText) }
-        val landed = if (!opened || typing) null else top().firstOrNull { it.role() != "group" && it.role() != "heading" }?.takeIf { it.role() == "text" }?.name()
+        val landed = if (opened) landing()?.takeIf { it.role() == "text" }?.name() else null
         return told + listOfNotNull(landed) + live().filter { (id, words) -> id in before && before[id] != words && words.isNotEmpty() }.values
+    }
+
+    /**
+     * Where TalkBack goes when a panel opens: the text box with focus, or else the first thing after the title.
+     * tools/talkback-probe.sh hears the real one do both on CI's emulator.
+     */
+    private fun landing(): SemanticsNode? =
+        top().firstOrNull { it.focused() && it.config.contains(SemanticsActions.SetText) } ?: top().firstOrNull { it.role() != "group" && it.role() != "heading" }
+
+    /**
+     * Goes there as TalkBack does, once per panel: by asking the window to give that node accessibility focus. TalkBack may
+     * not have said the title until then, so nothing may be announced before it.
+     */
+    private fun land() {
+        if (windows().size < 2) return
+        val node = landing() ?: return
+        rule.runOnUiThread {
+            val provider = (node.root as ViewRootForTest).view.accessibilityNodeProvider
+            if (provider.findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY) == null) {
+                val early = manager.sentAccessibilityEvents.drop(drawn).filter { it.eventType == AccessibilityEvent.TYPE_ANNOUNCEMENT }
+                check(early.isEmpty()) { "announced ${early.map { it.text }} before TalkBack reached the panel, when it may not have said the title" }
+                check(provider.performAction(node.id, AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)) { "TalkBack couldn't go to ${node.name()}" }
+            }
+        }
     }
 
     // Sending an input.
@@ -193,14 +219,17 @@ class BehaviourCaseTest(private val name: String) {
             input.origin == "pointer" -> on(find(input.press!!, kind)).performClick()
             else -> on(find(input.press!!, kind)).performSemanticsAction(SemanticsActions.OnClick)
         }
-        settle()
+        settle(kind)
     }
 
     /** Lets focus move and Compose send what it batches for screen readers, ten times a second. */
-    private fun settle() {
-        rule.waitForIdle()
-        rule.mainClock.advanceTimeBy(1000)
-        rule.waitForIdle()
+    private fun settle(kind: String) {
+        repeat(2) {
+            rule.waitForIdle()
+            rule.mainClock.advanceTimeBy(1000)
+            rule.waitForIdle()
+            if (kind == "dialog") land()
+        }
     }
 
     /**
@@ -211,6 +240,7 @@ class BehaviourCaseTest(private val name: String) {
         val start = case["start"] as Map<*, *>
         val steps = OuroReplay.steps(case["steps"])
         val c = SpecCase.of(spec).first { it.id == start["case"] }
+        drawn = manager.sentAccessibilityEvents.size
         rule.runOnUiThread {
             open = c.overlay && (start["state"] as? Map<*, *>)?.get("open") != false
             checked = c.props.optBoolean("checked")
@@ -221,7 +251,7 @@ class BehaviourCaseTest(private val name: String) {
         val stopped = runCatching { observe(spec, c, start, steps, observed) }.exceptionOrNull()
         runCatching {
             rule.runOnUiThread { shown = null }
-            settle()
+            settle(spec)
         }
         if (stopped == null) return OuroReplay.problems(steps, observed)
         val at = steps.getOrNull(observed.size)?.let { "Step ${observed.size + 1} (${OuroReplay.inputWords(it.input)})" } ?: "The case"
@@ -229,12 +259,12 @@ class BehaviourCaseTest(private val name: String) {
     }
 
     private fun observe(spec: String, c: SpecCase, start: Map<*, *>, steps: List<BehaviourStep>, observed: MutableList<StepObservation>) {
-        settle()
+        settle(spec)
         OuroReplay.target(start["focus"])?.let { t ->
             // A person at a keyboard: in touch mode Android gives a button no focus.
             rule.runOnIdle { modes.requestInputMode(InputMode.Keyboard) }
             on(find(t, spec)).performSemanticsAction(SemanticsActions.RequestFocus)
-            settle()
+            settle(spec)
         }
         for (step in steps) {
             fired.clear()
