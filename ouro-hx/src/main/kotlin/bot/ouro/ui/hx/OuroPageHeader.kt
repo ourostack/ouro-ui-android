@@ -94,7 +94,7 @@ fun OuroPageHeader(
 
 /** [actions] at the end of [words], along their bottom edge, or under them when the width is a phone's or a word would break. */
 @Composable
-private fun TitleAndActions(words: @Composable () -> Unit, actions: (@Composable () -> Unit)?) {
+internal fun TitleAndActions(words: @Composable () -> Unit, actions: (@Composable () -> Unit)?) {
     if (actions == null) return words()
     Layout(contents = listOf(words, actions)) { (wordsIn, actionsIn), constraints ->
         val gap = 16.dp.roundToPx()

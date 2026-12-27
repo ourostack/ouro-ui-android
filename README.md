@@ -55,7 +55,7 @@ The maintainer owns no Android phone or tablet. Everything in this repository is
 
 | Part | What it is |
 |---|---|
-| `ouro-hx` (`bot.ouro.ui:ouro-hx`) | `OuroTheme` from core's tokens (six themes, light and dark, increased contrast, reduce motion), `OuroButton`, `OuroBadge`, `OuroCard` and `OuroItem` (Apple's first set), and `OuroCheckbox`, `OuroTextField`, `OuroSwitch`, `OuroSelect`, `OuroField`, `OuroSeparator` and `OuroDescriptionList` and `OuroTabs`, `OuroTabBar` and `OuroSidebar`, `OuroPageHeader`, `OuroItemGroup`, `OuroSwipeActions`, `OuroReorderable`, `OuroConversationList`, `OuroMessage`, `OuroReactionBar`, `OuroMessageList`, `OuroComposer`, `OuroTable`, and the overlays `OuroDialog`, `OuroSheet` and `OuroConfirmDialog` (platform windows drawn from the theme, not Material's `AlertDialog` or `ModalBottomSheet`, so the kit stays free of Material; each has a pane title, a heading and the dismiss action). `OuroComposedSurface` draws an agent's card, as Ouro's composed tree or as A2UI messages (`OuroA2UI`, core's adapter ported). |
+| `ouro-hx` (`bot.ouro.ui:ouro-hx`) | `OuroTheme` from core's tokens (six themes, light and dark, increased contrast, reduce motion), `OuroButton`, `OuroBadge`, `OuroCard` and `OuroItem` (Apple's first set), and `OuroCheckbox`, `OuroTextField`, `OuroSwitch`, `OuroSelect`, `OuroField`, `OuroSeparator` and `OuroDescriptionList` and `OuroTabs`, `OuroTabBar` and `OuroSidebar`, `OuroPageHeader`, `OuroUpdateSurface`, `OuroItemGroup`, `OuroSwipeActions`, `OuroReorderable`, `OuroConversationList`, `OuroMessage`, `OuroReactionBar`, `OuroMessageList`, `OuroComposer`, `OuroTable`, and the overlays `OuroDialog`, `OuroSheet` and `OuroConfirmDialog` (platform windows drawn from the theme, not Material's `AlertDialog` or `ModalBottomSheet`, so the kit stays free of Material; each has a pane title, a heading and the dismiss action). `OuroComposedSurface` draws an agent's card, as Ouro's composed tree or as A2UI messages (`OuroA2UI`, core's adapter ported). |
 | `ouro-actions` (`bot.ouro.ui:ouro-actions`) | The runtime behind every action. A person's press and an agent's AppFunction call take one path. A person-only action refuses agents with core's typed refusal, and a consequential one asks the person first with a built-in confirmation (`OuroConfirm`), which an app can replace with its own `confirm`. |
 | `vendor/core/ouro-actions-android.mts` | Core's Android generator, vendored from its release by SHA-256: action declarations become `OuroActions.kt` (an AppFunction per action an agent may call, none for person-only) and `doors.json` (which door carries which action, and why not). |
 | `vendor/core/composed` | Core's composed-tree catalogs and conformance cases. The catalog comes from the release's dist and the cases from the tag's commit, each pinned by SHA-256 in `core-provenance.json`. `ouro-hx`'s ports of core's `composed.mts` and `a2ui.mts` (`bot.ouro.ui.hx.composed`) are tested against every case they hold. |
@@ -135,6 +135,22 @@ OuroActions.set.called = { call, error ->
 `origin` is core's: `pointer` (a finger, pen or mouse), `keyboard`, or `assistive-technology` (the accessibility click TalkBack, Switch Access and Voice Access use). It is null for an agent's call. An agent's refused call is told too, with the refusal. If your callback throws, the call's own result stands and the error goes to the log. Your handler never gets the origin, so every way of pressing does the same thing. Treat it as a hint, not proof: a program can inject touches and keys, and a service that taps the screen for the person looks like a pointer.
 
 `OuroButton(action, input)` passes the origin for you. When you call `action.press(input, origin)` yourself, read `OuroPress.origin` first in the callback, before you launch a coroutine. A composed card's `PersonPress` carries `origin`, and so does the A2UI action message, in `metadata.extensions.bot_ouroboros_action`.
+
+## Show the app's update
+
+Keep the app's update in one `OuroUpdate` and draw it twice: in Settings, and as a banner on the main screen, which shows only while there is something to do, follow or confirm. Leave out the handler of anything your app can't do.
+
+```kotlin
+val update = OuroUpdate(
+    "Pantry", OuroUpdateState.UpdateAvailable, current = "1.3", version = "1.4",
+    whatsNew = "Shopping lists sort by aisle.",
+    onCheck = updater::check, onDownload = updater::download, onRelaunch = updater::relaunch,
+)
+OuroUpdateSurface(update)                                                      // Settings
+OuroUpdateSurface(update, presentation = OuroUpdatePresentation.Prominent)     // main screen
+```
+
+An agent does the same through your app's own actions: return `update.toJson()` from the one that reads the update, and `update.run("check")`, `run("download")` or `run("relaunch")` from the ones that act. Each result says what happened, or why it can't and what can be done now.
 
 ## Draw what an agent composed
 

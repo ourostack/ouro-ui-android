@@ -1,0 +1,172 @@
+package bot.ouro.ui.hx
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.test.platform.app.InstrumentationRegistry
+import com.github.takahirom.roborazzi.captureRoboImage
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "w411dp-h6000dp-xxhdpi")
+class OuroUpdateSurfaceTest {
+    @get:Rule
+    val rule = createComposeRule()
+
+    private val done = mutableListOf<String>()
+    private var update by mutableStateOf(at(OuroUpdateState.NotChecked))
+
+    private fun at(state: OuroUpdateState) = OuroUpdate(
+        "Pantry", state, current = "1.3", version = "1.4", channel = "Beta", checked = "Checked 9:41 AM",
+        progress = 0.4f.takeIf { state == OuroUpdateState.Installing },
+        message = "Your connection dropped.".takeIf { state == OuroUpdateState.Failed },
+        whatsNew = "Shopping lists sort by aisle.\nScanning is faster.",
+        onCheck = { done += "check" }, onDownload = { done += "download" }, onRelaunch = { done += "relaunch" },
+    )
+
+    private val pressable = hasClickAction()
+    private fun said() = rule.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion)).fetchSemanticsNode().config[SemanticsProperties.Text].joinToString("") { it.text }
+
+    @Before
+    fun keysNotTouch() = InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+
+    @Test
+    fun in_every_state_the_button_and_an_agent_can_do_the_same_one_thing() {
+        rule.setContent { OuroTheme { OuroUpdateSurface(update) } }
+        for (state in OuroUpdateState.entries) {
+            update = at(state)
+            rule.waitForIdle()
+            val offered = update.toJson().getJSONArray("actions").let { a -> (0 until a.length()).map { a.getString(it) } }
+            done.clear()
+            for (n in rule.onAllNodes(pressable).fetchSemanticsNodes()) rule.runOnIdle { n.config.getOrNull(SemanticsActions.OnClick)?.action?.invoke() }
+            assertEquals("$state: what the button did", offered, done)
+            done.clear()
+            for (a in OuroUpdateAction.entries) update.run(a.wire)
+            assertEquals("$state: what an agent could do", offered, done)
+            rule.onNodeWithText(update.status).assertExists()
+        }
+    }
+
+    @Test
+    fun an_action_without_a_handler_is_offered_to_neither() {
+        update = at(OuroUpdateState.ReadyToRelaunch).copy(onRelaunch = null)
+        rule.setContent { OuroTheme { OuroUpdateSurface(update) } }
+        rule.onAllNodes(pressable).assertCountEquals(0)
+        assertEquals(0, update.toJson().getJSONArray("actions").length())
+        assertEquals("Can't relaunch now. Update 1.4 is ready to install. There is nothing to do; read the update again later.", update.run("relaunch"))
+    }
+
+    @Test
+    fun an_agent_reads_why_an_update_failed_and_what_to_do() {
+        val json = at(OuroUpdateState.Failed).toJson()
+        assertEquals("Your connection dropped.", json.getString("message"))
+        assertEquals("1.4", json.getJSONObject("whatsNew").getString("version"))
+        assertEquals("Can't download now. Update 1.4 failed. What can be done now: check.", at(OuroUpdateState.Failed).run("download"))
+        assertTrue(at(OuroUpdateState.Checking).toJson().isNull("progress") && at(OuroUpdateState.Checking).toJson().has("progress"))
+        assertNull(at(OuroUpdateState.Installing).action)
+    }
+
+    @Test
+    fun focus_stays_on_the_button_from_the_check_to_the_restart() {
+        rule.setContent { OuroTheme { OuroUpdateSurface(update) } }
+        rule.onNode(pressable).performSemanticsAction(SemanticsActions.RequestFocus)
+        for (state in listOf(OuroUpdateState.Checking, OuroUpdateState.UpdateAvailable, OuroUpdateState.Installing, OuroUpdateState.ReadyToRelaunch)) {
+            update = at(state)
+            rule.waitForIdle()
+            rule.onNode(pressable).assertIsFocused()
+        }
+    }
+
+    @Test
+    fun a_change_is_spoken_once_and_the_opening_state_is_not() {
+        update = at(OuroUpdateState.Current)
+        rule.mainClock.autoAdvance = false
+        rule.setContent { OuroTheme { OuroUpdateSurface(update, presentation = OuroUpdatePresentation.Prominent) } }
+        rule.mainClock.advanceTimeBy(500)
+        assertEquals("", said())
+        update = at(OuroUpdateState.UpdateAvailable)
+        rule.mainClock.advanceTimeBy(500)
+        assertEquals("Update 1.4 is available.", said())
+        rule.mainClock.advanceTimeBy(4000)
+        assertEquals("", said())
+    }
+
+    @Test
+    fun a_banner_shows_only_what_is_worth_a_banner_and_stays_through_a_retry() {
+        rule.setContent { OuroTheme { OuroUpdateSurface(update, presentation = OuroUpdatePresentation.Prominent) } }
+        for (state in listOf(OuroUpdateState.NotChecked, OuroUpdateState.Checking, OuroUpdateState.Current, OuroUpdateState.Unavailable)) {
+            update = at(state)
+            rule.waitForIdle()
+            rule.onNodeWithText(update.status).assertDoesNotExist()
+        }
+        update = at(OuroUpdateState.Failed)
+        rule.onNodeWithText("Try again").performClick()
+        assertEquals(listOf("check"), done)
+        update = at(OuroUpdateState.Checking)
+        rule.onNodeWithText("Checking for updates…").assertExists()
+        update = at(OuroUpdateState.Current)
+        rule.waitForIdle()
+        rule.onAllNodes(pressable).assertCountEquals(0)
+    }
+
+    @Test
+    fun words_and_dots_can_be_seen_and_the_pictures_match() {
+        var setting by mutableStateOf(LIGHT)
+        var how by mutableStateOf(OuroUpdatePresentation.Inline)
+        rule.setContent {
+            OuroTheme(setting.theme, dark = setting.dark, increasedContrast = setting.increasedContrast) {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, setting.fontScale)) {
+                    Column(Modifier.testTag("updates").background(Ouro.look.colors.background).padding(16.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                        for (s in OuroUpdateState.entries) OuroUpdateSurface(at(s), presentation = how)
+                    }
+                }
+            }
+        }
+        for (h in OuroUpdatePresentation.entries) for (s in listOf(LIGHT, DARK, CONTRAST, CONTRAST_DARK, TEXT_200)) {
+            how = h
+            setting = s
+            rule.waitForIdle()
+            val reports = rule.onAllNodes(SemanticsMatcher.keyIsDefined(OuroReport)).fetchSemanticsNodes().map { parseOuroReport(it.config[OuroReport]) }.filter { it["kind"] == "update-surface" }
+            assertEquals(if (h == OuroUpdatePresentation.Inline) 9 else 5, reports.size)
+            for (r in reports) for ((part, least) in listOf("words" to 4.5, "quiet" to 4.5, "dot" to 3.0)) {
+                val ratio = OuroColor.contrast(hexColor(r.getValue(part)), hexColor(r.getValue("surface")))
+                assertTrue("${s.id} ${r["state"]}: $part is $ratio:1 on its surface", ratio >= least)
+            }
+            rule.onNodeWithTag("updates").captureRoboImage("src/test/snapshots/update-surface-${h.name.lowercase()}-${s.id}.png")
+        }
+    }
+
+    private fun hexColor(hex: String) = androidx.compose.ui.graphics.Color(hex.removePrefix("#").toLong(16).toInt())
+}
