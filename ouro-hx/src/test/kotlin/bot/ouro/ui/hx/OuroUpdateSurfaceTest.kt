@@ -126,20 +126,35 @@ class OuroUpdateSurfaceTest {
         }
     }
 
+    // With the clock held, nothing else tells the composition that the state changed.
+    private fun becomes(state: OuroUpdateState) {
+        update = at(state)
+        Snapshot.sendApplyNotifications()
+        rule.mainClock.advanceTimeBy(1000)
+    }
+
     @Test
     fun a_change_is_spoken_once_and_the_opening_state_is_not() {
         update = at(OuroUpdateState.Current)
         rule.mainClock.autoAdvance = false
-        rule.setContent { OuroTheme { OuroUpdateSurface(update, presentation = OuroUpdatePresentation.Prominent) } }
-        rule.mainClock.advanceTimeBy(500)
+        rule.setContent { OuroTheme { OuroUpdateSurface(update) } }
+        rule.mainClock.advanceTimeBy(1000)
         assertEquals("", said())
-        update = at(OuroUpdateState.UpdateAvailable)
-        // With the clock held, nothing else tells the composition that the state changed.
-        Snapshot.sendApplyNotifications()
-        rule.mainClock.advanceTimeBy(500)
+        becomes(OuroUpdateState.UpdateAvailable)
         assertEquals("Update 1.4 is available.", said())
         rule.mainClock.advanceTimeBy(4000)
         assertEquals("", said())
+    }
+
+    @Test
+    fun a_banner_that_appears_is_spoken() {
+        update = at(OuroUpdateState.Current)
+        rule.mainClock.autoAdvance = false
+        rule.setContent { OuroTheme { OuroUpdateSurface(update, presentation = OuroUpdatePresentation.Prominent) } }
+        rule.mainClock.advanceTimeBy(1000)
+        rule.onAllNodes(spoken).assertCountEquals(0)
+        becomes(OuroUpdateState.UpdateAvailable)
+        assertEquals("Update 1.4 is available.", said())
     }
 
     @Test
