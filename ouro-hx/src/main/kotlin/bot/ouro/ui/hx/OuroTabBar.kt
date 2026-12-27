@@ -65,6 +65,8 @@ fun OuroTabBar(
     modifier: Modifier = Modifier,
     accessory: OuroBarItem? = null,
 ) {
+    OuroNamed("OuroTabBar", label)
+    for (i in items + listOfNotNull(accessory)) OuroNamed("OuroTabBar", i.label, "tab")
     require(items.size in 2..5) { "OuroTabBar: ${items.size} items. Fix: pass two to five items; put anything else in a menu." }
     val look = Ouro.look
     val c = look.colors

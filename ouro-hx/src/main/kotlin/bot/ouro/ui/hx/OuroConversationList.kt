@@ -19,25 +19,39 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusTarget
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.CollectionInfo
 import androidx.compose.ui.semantics.CollectionItemInfo
 import androidx.compose.ui.semantics.Role
@@ -54,8 +68,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 
 /** How tall an [OuroConversationList] row is: Comfortable shows the preview under the title, Compact the title and time only. */
 enum class OuroConversationDensity { Comfortable, Compact }
@@ -67,8 +83,61 @@ class OuroConversation(val id: String, val title: String, val time: String, val 
 class OuroConversationSection(val id: String, val title: String, val conversations: List<OuroConversation>)
 
 private sealed interface ConversationEntry {
+    val key: String get() = when (this) { is Head -> "h:${section.id}"; is Chat -> "r:${conversation.id}" }
+
     class Head(val section: OuroConversationSection, val open: Boolean) : ConversationEntry
     class Chat(val conversation: OuroConversation) : ConversationEntry
+}
+
+/**
+ * Where the keyboard is in a list that is one tab stop. A control is `h:` a section's id, `r:` a row's or `m:` the row's
+ * more button; only [stop] takes focus.
+ */
+private class ConversationFocus {
+    /** The rows and headers in order. */
+    var keys = emptyList<String>()
+
+    /** Where Tab lands: the open row, or the first. */
+    var home = ""
+
+    /** The control the keyboard moved to; null when the list doesn't have focus. */
+    var at by mutableStateOf<String?>(null)
+
+    /** The controls in the composition: a long list builds only the rows in view. */
+    val shown = mutableStateSetOf<String>()
+    private val requesters = mutableMapOf<String, FocusRequester>()
+    private var place = 0
+
+    val stop: String get() = at?.takeIf { row(it) in keys } ?: home
+
+    fun requester(key: String) = requesters.getOrPut(key) { FocusRequester() }
+
+    fun update(now: List<String>, open: String?) {
+        keys = now
+        home = open?.takeIf { it in now } ?: now.firstOrNull().orEmpty()
+        at?.let { a -> now.indexOf(row(a)).let { if (it >= 0) place = it } }
+    }
+
+    fun to(key: String): Boolean {
+        at = key
+        keys.indexOf(row(key)).let { if (it >= 0) place = it }
+        return runCatching { requester(key).requestFocus() }.getOrDefault(false)
+    }
+
+    /** The row that took the place of the one that had focus, or null when that row is still here. */
+    fun successor(): String? = at?.takeIf { row(it) !in keys }?.let { keys.getOrNull(place.coerceAtMost(keys.lastIndex)) }
+
+    companion object {
+        /** The row or header [key] belongs to: the row itself for a more button. */
+        fun row(key: String) = if (key.startsWith("m:")) "r:" + key.drop(2) else key
+    }
+}
+
+/** Makes this control the list's tab stop while [focus] is on [key]. */
+@Composable
+private fun Modifier.conversationStop(focus: ConversationFocus, key: String): Modifier {
+    DisposableEffect(focus, key) { focus.shown += key; onDispose { focus.shown -= key } }
+    return focusRequester(focus.requester(key)).focusProperties { canFocus = focus.stop == key }
 }
 
 /** A list builds every row up to this many, and only the rows in view above it. */
@@ -80,8 +149,11 @@ internal const val ConversationVirtualAbove = 20
  * its title, then [unreadLabel] when it has new messages, then its time and preview, then "current" when open; beside it
  * is a button named by [moreLabel] and the title, which calls [onMore]. Rows after a section's header hide when that
  * header is pressed ([onSectionOpenChange] says which and whether it is now open). With more than 20 rows only the rows
- * in view are built, and the list still reports its full count. With no rows, [empty] shows in its place.
- * `OuroConversationList("Conversations", listOf(OuroConversation("a", "Ari", "9:41", "Lunch at noon?", unread = true)))`.
+ * in view are built, and the list still reports its full count.
+ * For the keyboard the list is one stop, on the open row: Up, Down, Home and End move between rows, Enter or Space opens
+ * one, Right moves to its more button and Left or Escape back, and Shift+F10 or the Menu key calls [onMore]. When the row
+ * that has focus goes, the row that took its place has it. With no rows, [empty] shows in its place.
+ * `OuroConversationList("Conversations", listOf(OuroConversation("a", "Sam", "9:41", "Lunch at noon?", unread = true)))`.
  * Use [OuroItemGroup] instead when the rows are plain items, and [OuroSidebar] for places to go.
  */
 @Composable
@@ -100,6 +172,10 @@ fun OuroConversationList(
     onSectionOpenChange: (String, Boolean) -> Unit = { _, _ -> },
 ) {
     val look = Ouro.look
+    OuroNamed("OuroConversationList", label)
+    OuroNamed("OuroConversationList", moreLabel, "moreLabel")
+    OuroNamed("OuroConversationList", unreadLabel, "unreadLabel")
+    for (s in sections) OuroNamed("OuroConversationList", s.title, "section")
     val c = look.colors
     val surface = Ouro.surface
     val closed = remember { mutableStateMapOf<String, Boolean>() }
@@ -111,6 +187,8 @@ fun OuroConversationList(
             if (open) s.conversations.forEach { add(ConversationEntry.Chat(it)) }
         }
     }
+    val focus = remember { ConversationFocus() }
+    focus.update(entries.map { it.key }, selectedId?.let { "r:$it" })
     val titleColor = OuroColor.readable(c.foreground, surface, look.textContrast)
     val quietColor = OuroColor.readable(c.mutedForeground, surface, look.textContrast)
     if (entries.isEmpty()) {
@@ -148,28 +226,69 @@ fun OuroConversationList(
     @Composable
     fun entry(index: Int) {
         when (val e = entries[index]) {
-            is ConversationEntry.Head -> ConversationHeader(e, index, onToggle = { open ->
+            is ConversationEntry.Head -> ConversationHeader(e, index, focus, onToggle = { open ->
                 closed[e.section.id] = !open
                 onSectionOpenChange(e.section.id, open)
             })
             is ConversationEntry.Chat -> ConversationRow(
-                e.conversation, index, e.conversation.id == selectedId, density, moreLabel, unreadLabel, onSelect, onMore,
+                e.conversation, index, focus, e.conversation.id == selectedId, density, moreLabel, unreadLabel, onSelect, onMore,
             )
         }
     }
+    val scroll = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val view = LocalView.current
+    fun go(key: String) {
+        if (focus.to(key)) return
+        scope.launch {
+            // Not built yet, as in a long list: bring it into view, then focus it.
+            if (virtual) scroll.scrollToItem(focus.keys.indexOf(ConversationFocus.row(key)).coerceAtLeast(0))
+            withFrameNanos {}
+            if (!OuroFocusPlace.held(view) || focus.at != key) focus.to(key)
+        }
+    }
+    val forward = if (LocalLayoutDirection.current == LayoutDirection.Rtl) Key.DirectionLeft else Key.DirectionRight
+    val back = if (forward == Key.DirectionRight) Key.DirectionLeft else Key.DirectionRight
+    val keyboard = Modifier
+        .onFocusChanged { s ->
+            if (s.hasFocus) { if (focus.at == null) focus.at = focus.stop; return@onFocusChanged }
+            val next = focus.successor()
+            focus.at = next
+            if (next != null) scope.launch { withFrameNanos {}; if (!OuroFocusPlace.held(view)) go(next) }
+        }
+        .onKeyEvent { e ->
+            if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
+            val stop = focus.stop
+            val i = focus.keys.indexOf(ConversationFocus.row(stop))
+            when (e.key) {
+                Key.DirectionDown -> focus.keys.getOrNull(i + 1)?.let(::go)
+                Key.DirectionUp -> focus.keys.getOrNull(i - 1)?.let(::go)
+                Key.MoveHome -> go(focus.keys.first())
+                Key.MoveEnd -> go(focus.keys.last())
+                forward -> if (stop.startsWith("r:")) go("m:" + stop.drop(2)) else return@onKeyEvent false
+                back, Key.Escape -> if (stop.startsWith("m:")) go(ConversationFocus.row(stop)) else return@onKeyEvent false
+                Key.Menu, Key.F10 -> if ((e.key == Key.Menu || e.isShiftPressed) && !stop.startsWith("h:")) onMore(stop.drop(2)) else return@onKeyEvent false
+                else -> return@onKeyEvent false
+            }
+            true
+        }
+        // Tab reaches a stop that isn't built yet through the list itself, which then brings it into view.
+        .onFocusChanged { if (it.isFocused) go(focus.stop) }
+        .focusProperties { canFocus = virtual && focus.stop !in focus.shown }
+        .focusTarget()
     if (virtual) {
-        LazyColumn(modifier.fillMaxWidth().heightIn(max = 640.dp).semantics(properties = root)) {
-            items(entries.size, key = { i -> entries[i].let { if (it is ConversationEntry.Head) "h:${it.section.id}" else "r:${(it as ConversationEntry.Chat).conversation.id}" } }) { i -> entry(i) }
+        LazyColumn(modifier.fillMaxWidth().heightIn(max = 640.dp).semantics(properties = root).then(keyboard), state = scroll) {
+            items(entries.size, key = { i -> entries[i].key }) { i -> entry(i) }
         }
     } else {
-        Column(modifier.fillMaxWidth().semantics(properties = root)) {
-            for (i in entries.indices) entry(i)
+        Column(modifier.fillMaxWidth().semantics(properties = root).then(keyboard)) {
+            for (i in entries.indices) key(entries[i].key) { entry(i) }
         }
     }
 }
 
 @Composable
-private fun ConversationHeader(head: ConversationEntry.Head, index: Int, onToggle: (Boolean) -> Unit) {
+private fun ConversationHeader(head: ConversationEntry.Head, index: Int, focus: ConversationFocus, onToggle: (Boolean) -> Unit) {
     val look = Ouro.look
     val c = look.colors
     val color = OuroColor.readable(c.mutedForeground, Ouro.surface, look.textContrast)
@@ -181,9 +300,10 @@ private fun ConversationHeader(head: ConversationEntry.Head, index: Int, onToggl
             .fillMaxWidth()
             .heightIn(min = OuroMinTarget)
             .then(if (focused) Modifier.border(2.dp, c.ring, RoundedCornerShape(look.radius)) else Modifier)
+            .conversationStop(focus, head.key)
             .focusable(interactionSource = interaction)
             .pointerInput(head.section.id, head.open, onToggle) { detectTapGestures(onTap = { toggle() }) }
-            .onKeyEvent { ev -> (ev.type == KeyEventType.KeyDown && (ev.key == Key.Enter || ev.key == Key.Spacebar)).also { if (it) toggle() } }
+            .pressKeys { toggle() }
             .semantics {
                 heading()
                 role = Role.Button
@@ -206,6 +326,7 @@ private fun ConversationHeader(head: ConversationEntry.Head, index: Int, onToggl
 private fun ConversationRow(
     chat: OuroConversation,
     index: Int,
+    focus: ConversationFocus,
     current: Boolean,
     density: OuroConversationDensity,
     moreLabel: String,
@@ -236,9 +357,10 @@ private fun ConversationRow(
                 .heightIn(min = if (comfortable) 72.dp else OuroMinTarget)
                 .background(fill)
                 .then(if (focused) Modifier.border(2.dp, c.ring, RoundedCornerShape(look.radius)) else Modifier)
+                .conversationStop(focus, "r:${chat.id}")
                 .focusable(interactionSource = interaction)
                 .pointerInput(chat.id, onSelect) { detectTapGestures(onPress = { pressed = true; tryAwaitRelease(); pressed = false }, onTap = { onSelect(chat.id) }) }
-                .onKeyEvent { ev -> (ev.type == KeyEventType.KeyDown && (ev.key == Key.Enter || ev.key == Key.Spacebar)).also { if (it) onSelect(chat.id) } }
+                .pressKeys { onSelect(chat.id) }
                 .clearAndSetSemantics {
                     contentDescription = spoken
                     selected = current
@@ -273,9 +395,10 @@ private fun ConversationRow(
             Modifier
                 .size(OuroMinTarget)
                 .then(if (moreFocused) Modifier.border(2.dp, c.ring, RoundedCornerShape(look.radius)) else Modifier)
+                .conversationStop(focus, "m:${chat.id}")
                 .focusable(interactionSource = moreInteraction)
                 .pointerInput(chat.id, onMore) { detectTapGestures(onTap = { onMore(chat.id) }) }
-                .onKeyEvent { ev -> (ev.type == KeyEventType.KeyDown && (ev.key == Key.Enter || ev.key == Key.Spacebar)).also { if (it) onMore(chat.id) } }
+                .pressKeys { onMore(chat.id) }
                 .semantics {
                     role = Role.Button
                     contentDescription = name

@@ -87,6 +87,7 @@ fun OuroTable(
     onSort: (String) -> Unit = {},
     onRowPress: ((Int) -> Unit)? = null,
 ) {
+    OuroNamed("OuroTable", caption)
     require(columns.isNotEmpty()) { "OuroTable: columns is empty. Fix: pass at least one column, the first is the row header." }
     require(rows.all { it.size == columns.size }) { "OuroTable: a row has a different number of cells than columns. Fix: give every row ${columns.size} cells." }
     val look = Ouro.look

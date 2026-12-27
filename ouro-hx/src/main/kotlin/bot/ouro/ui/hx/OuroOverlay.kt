@@ -27,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -37,23 +38,38 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.PointerInputModifierNode
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.dismiss
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
+import androidx.compose.ui.zIndex
 import bot.ouro.ui.hx.tokens.OuroTokens
 
 /** Why a Dialog or a Sheet closed: core's `close` event, with its reason. */
@@ -62,7 +78,10 @@ enum class OuroCloseReason { CloseButton, OutsidePress, Escape, Drag }
 /** An edge a Sheet comes from. */
 enum class OuroSide { Top, Bottom, Left, Right }
 
-/** The panel every overlay draws: its words, a Close button when [closeLabel] is set, its [content] and its [footer]. */
+/**
+ * The panel every overlay draws: its words, a Close button when [closeLabel] is set, its [content] and its [footer]. Close
+ * is drawn beside the words (under them in large text) and comes last for the keyboard and TalkBack, as in core's specs.
+ */
 @Composable
 internal fun OuroPanel(
     kind: String,
@@ -83,9 +102,30 @@ internal fun OuroPanel(
     val descriptionColor = OuroColor.readable(c.mutedForeground, surface, look.textContrast)
     val large = LocalDensity.current.fontScale >= LARGE_TEXT_SCALE
     val pressScale = if (look.reduceMotion) 1f else OuroTokens.Press.scale
+    if (closeLabel != null) OuroNamed("panel", closeLabel, "closeLabel")
+    OuroNamed(when (kind) { "dialog" -> "OuroDialog"; "sheet" -> "OuroSheet"; else -> "OuroConfirmDialog" }, title)
     CompositionLocalProvider(LocalOuroSurface provides surface, LocalOuroContentColor provides titleColor) {
-        Column(
-            modifier
+        val words: @Composable () -> Unit = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (!hideTitle) BasicText(title, Modifier.semantics { heading() }, style = TextStyle(color = titleColor, fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold))
+                if (description != null) BasicText(description, style = TextStyle(color = descriptionColor, fontSize = 14.sp, lineHeight = 20.sp))
+            }
+        }
+        val body: @Composable () -> Unit = {
+            if (content != null || footer != null) Column(verticalArrangement = Arrangement.spacedBy(PanelGap)) {
+                content?.invoke()
+                if (footer != null) {
+                    if (large) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { footer() }
+                    else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) { footer() }
+                }
+            }
+        }
+        val close: @Composable () -> Unit = {
+            if (closeLabel != null) OuroButton(closeLabel, onPress = onClose, modifier = Modifier.semantics { traversalIndex = 1f }.testTag("$kind.close"), tone = OuroTone.Secondary, variant = OuroVariant.Plain, size = OuroSize.Sm)
+        }
+        Layout(
+            contents = listOf(words, body, close),
+            modifier = modifier
                 .semantics {
                     isTraversalGroup = true
                     paneTitle = title
@@ -100,34 +140,28 @@ internal fun OuroPanel(
                     )
                 }
                 .then(if (scroll != null) Modifier.verticalScroll(scroll) else Modifier),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            val words: @Composable () -> Unit = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (!hideTitle) BasicText(title, Modifier.semantics { heading() }, style = TextStyle(color = titleColor, fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold))
-                    if (description != null) BasicText(description, style = TextStyle(color = descriptionColor, fontSize = 14.sp, lineHeight = 20.sp))
-                }
-            }
-            val close: @Composable () -> Unit = {
-                if (closeLabel != null) OuroButton(closeLabel, onPress = onClose, modifier = Modifier.testTag("$kind.close"), tone = OuroTone.Secondary, variant = OuroVariant.Plain, size = OuroSize.Sm)
-            }
-            if (large || closeLabel == null) {
-                words()
-                close()
-            } else {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
-                    Column(Modifier.weight(1f)) { words() }
-                    close()
-                }
-            }
-            content?.invoke()
-            if (footer != null) {
-                if (large) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { footer() }
-                else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) { footer() }
+        ) { (words, body, close), constraints ->
+            val loose = constraints.copy(minWidth = 0, minHeight = 0)
+            val gap = PanelGap.roundToPx()
+            val shut = close.firstOrNull()?.measure(loose)
+            // Placed in the order the keyboard follows: the words, the body, then Close, wherever it is drawn.
+            val beside = shut != null && !large
+            val said = words.first().measure(if (beside) loose.offset(horizontal = -(shut!!.width + PanelBeside.roundToPx())) else loose)
+            val under = if (shut != null && !beside) said.height + gap + shut.height else maxOf(said.height, shut?.height ?: 0)
+            val rest = body.firstOrNull()?.measure(loose.offset(vertical = -(under + gap)))
+            val width = if (beside && constraints.hasBoundedWidth) constraints.maxWidth else constraints.constrainWidth(maxOf(said.width + if (beside) shut!!.width + PanelBeside.roundToPx() else 0, rest?.width ?: 0, shut?.width ?: 0))
+            val height = constraints.constrainHeight(under + if (rest != null) gap + rest.height else 0)
+            layout(width, height) {
+                said.placeRelative(0, 0)
+                rest?.placeRelative(0, under + gap)
+                shut?.placeRelative(if (beside) width - shut.width else 0, if (beside) 0 else said.height + gap)
             }
         }
     }
 }
+
+private val PanelGap = 16.dp
+private val PanelBeside = 12.dp
 
 /** 0 to 1 as an overlay arrives; already 1 when motion is reduced, so nothing slides, scales or fades. */
 @Composable
@@ -141,9 +175,12 @@ internal fun rememberEnter(): Float {
 /**
  * A modal window over the app: a scrim that an outside press reaches ([onOutside], null to ignore it), back and Escape
  * calling [onEscape], and [content] placed at [alignment]. The panel consumes its own presses so only the scrim is outside.
+ * From the keyboard, focus moves to the first control inside, stays inside, and goes back when the window closes.
  */
 @Composable
 internal fun OuroModalWindow(onEscape: () -> Unit, onOutside: (() -> Unit)?, alignment: Alignment, content: @Composable (enter: Float) -> Unit) {
+    OuroFocusReturn()
+    val keyboard = !LocalView.current.isInTouchMode
     Dialog(
         onDismissRequest = onEscape,
         properties = DialogProperties(dismissOnBackPress = true, dismissOnClickOutside = false, usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
@@ -151,15 +188,71 @@ internal fun OuroModalWindow(onEscape: () -> Unit, onOutside: (() -> Unit)?, ali
         val view = LocalView.current
         SideEffect { (view.parent as? DialogWindowProvider)?.window?.setDimAmount(0f) }
         val enter = rememberEnter()
-        Box(
-            Modifier.fillMaxSize().onPreviewKeyEvent {
-                if (it.type == KeyEventType.KeyDown && it.key == Key.Escape) { onEscape(); true } else false
-            },
-        ) {
+        val inside = LocalView.current
+        // Touch has no focus to move, and a text box that took it would bring up the keyboard unasked.
+        LaunchedEffect(Unit) {
+            if (!keyboard) return@LaunchedEffect
+            OuroFocusPlace.first(inside)
+            withFrameNanos {}
+            if (!OuroFocusPlace.held(inside)) OuroFocusPlace.first(inside)
+        }
+        Box(Modifier.fillMaxSize().closesOnEscape(onEscape)) {
             Box(Modifier.fillMaxSize().alpha(enter).background(Color.Black.copy(alpha = 0.5f)).pointerInput(onOutside) { detectTapGestures { onOutside?.invoke() } })
             Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = alignment) { content(enter) }
         }
     }
+}
+
+/** Escape in what this holds calls [onEscape]. */
+internal fun Modifier.closesOnEscape(onEscape: () -> Unit): Modifier = onPreviewKeyEvent { e ->
+    (e.type == KeyEventType.KeyDown && e.key == Key.Escape).also { if (it) onEscape() }
+}
+
+/**
+ * A panel beside the page, over it but not modal: no scrim, no window of its own, so the page keeps focus and the keyboard
+ * reaches the panel after it. It takes no space, and places [content] at [alignment] in the space it is offered. Escape
+ * inside it calls [onEscape], and a press anywhere outside it calls [onOutside] and still reaches the page.
+ */
+@Composable
+internal fun OuroBeside(onEscape: () -> Unit, onOutside: (() -> Unit)?, alignment: Alignment, content: @Composable () -> Unit) {
+    OuroFocusReturn()
+    val window = LocalWindowInfo.current.containerSize
+    Layout(
+        content = {
+            Box(if (onOutside != null) Modifier.seesPresses(onOutside) else Modifier)
+            Box(Modifier.closesOnEscape(onEscape).consumePresses()) { content() }
+        },
+        modifier = Modifier.zIndex(1f),
+    ) { (outside, panel), constraints ->
+        val space = IntSize(if (constraints.hasBoundedWidth) constraints.maxWidth else window.width, if (constraints.hasBoundedHeight) constraints.maxHeight else window.height)
+        val around = outside.measure(Constraints.fixed(space.width, space.height))
+        val drawn = panel.measure(Constraints(maxWidth = space.width, maxHeight = space.height))
+        layout(0, 0) {
+            around.place(0, 0)
+            drawn.place(alignment.align(IntSize(drawn.width, drawn.height), space, layoutDirection))
+        }
+    }
+}
+
+/** Calls [onPress] when a press starts here, and lets it through to whatever is under it. */
+private fun Modifier.seesPresses(onPress: () -> Unit): Modifier = this then SeesPressesElement(onPress)
+
+private class SeesPressesElement(val onPress: () -> Unit) : ModifierNodeElement<SeesPressesNode>() {
+    override fun create() = SeesPressesNode(onPress)
+    override fun update(node: SeesPressesNode) { node.onPress = onPress }
+    override fun equals(other: Any?) = other is SeesPressesElement && other.onPress === onPress
+    override fun hashCode() = onPress.hashCode()
+    override fun InspectorInfo.inspectableProperties() { name = "seesPresses" }
+}
+
+private class SeesPressesNode(var onPress: () -> Unit) : Modifier.Node(), PointerInputModifierNode {
+    override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) {
+        if (pass == PointerEventPass.Initial && pointerEvent.changes.any { it.changedToDownIgnoreConsumed() }) onPress()
+    }
+
+    override fun onCancelPointerInput() = Unit
+
+    override fun sharePointerInputWithSiblings() = true
 }
 
 /** Takes the presses on a panel, so they never reach the scrim behind it. */

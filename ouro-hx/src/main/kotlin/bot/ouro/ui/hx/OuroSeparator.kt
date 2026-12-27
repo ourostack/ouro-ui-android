@@ -35,6 +35,7 @@ fun OuroSeparator(
     orientation: OuroOrientation = OuroOrientation.Horizontal,
     tone: OuroTone? = null,
 ) {
+    if (label != null) OuroNamed("OuroSeparator", label)
     require(tone != OuroTone.Secondary) { "OuroSeparator: tone is Secondary, which a Separator doesn't take. Fix: Primary, Destructive, Success, Warning, or none." }
     require(label == null || orientation == OuroOrientation.Horizontal) { "OuroSeparator: a vertical separator has a label. Fix: drop the label, or make it horizontal." }
     val look = Ouro.look

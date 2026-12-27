@@ -52,6 +52,7 @@ fun OuroCard(
     footer: (@Composable () -> Unit)? = null,
     content: (@Composable () -> Unit)? = null,
 ) {
+    if (title != null) OuroNamed("OuroCard", title)
     val look = Ouro.look
     val c = look.colors
     val outlined = variant == OuroFrame.Outline

@@ -9,12 +9,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -23,7 +19,8 @@ import bot.ouro.ui.actions.OuroConfirm
 
 /**
  * A question that needs a yes before something happens. [confirmLabel] is the action ("Delete"), never "OK". Focus starts
- * on Cancel; Cancel, back and Escape call [onClose], and an outside press never does. While [busy] the confirm button keeps
+ * on Cancel, the first control in the panel; Cancel, back and Escape call [onClose], and an outside press never does. When
+ * it closes, focus goes back to what opened it, or to what took its place when the confirmed action took that away. While [busy] the confirm button keeps
  * its width and can't be pressed again, and Cancel still closes. Use [OuroDialog] for anything that isn't a yes or no.
  */
 @Composable
@@ -89,15 +86,13 @@ internal fun OuroConfirmPanel(
     val look = Ouro.look
     val surface = look.colors.popover
     val shape = RoundedCornerShape(look.radius)
-    val cancel = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { cancel.requestFocus() } }
     OuroPanel(
         "confirm-dialog",
         modifier.background(surface, shape).border(1.dp, look.colors.border, shape).padding(24.dp),
         title, false, description, null, onCancel, surface,
         if (scrolls) rememberScrollState() else null,
         footer = {
-            OuroButton(cancelLabel, onPress = onCancel, modifier = Modifier.focusRequester(cancel).testTag("confirm-dialog.cancel"), tone = OuroTone.Secondary, variant = OuroVariant.Outline)
+            OuroButton(cancelLabel, onPress = onCancel, modifier = Modifier.testTag("confirm-dialog.cancel"), tone = OuroTone.Secondary, variant = OuroVariant.Outline)
             OuroButton(confirmLabel, onPress = onConfirm, modifier = Modifier.testTag("confirm-dialog.confirm"), tone = tone, busy = busy)
         },
     )

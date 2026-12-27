@@ -81,6 +81,9 @@ fun OuroMessageList(
     onLoadOlder: () -> Unit = {},
     onNewMessage: (OuroChatMessage) -> Unit = {},
 ) {
+    OuroNamed("OuroMessageList", label)
+    OuroNamed("OuroMessageList", jumpLabel, "jumpLabel")
+    OuroNamed("OuroMessageList", olderLabel, "olderLabel")
     val look = Ouro.look
     val c = look.colors
     val surface = Ouro.surface

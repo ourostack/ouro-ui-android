@@ -25,6 +25,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -89,6 +90,7 @@ fun OuroSelect(
     hideLabel: Boolean = false,
 ) {
     val look = Ouro.look
+    OuroNamed("OuroSelect", label)
     val c = look.colors
     val behind = Ouro.surface
     val line = OuroColor.INCREASED_LINE_CONTRAST
@@ -103,7 +105,6 @@ fun OuroSelect(
     var open by remember { mutableStateOf(false) }
     var buttonWidth by remember { mutableStateOf(0) }
     var buttonHeight by remember { mutableStateOf(0) }
-    val trigger = remember { FocusRequester() }
     val chosen = options.firstOrNull { it.value == value }?.label
     val name = if (required) "$label, required" else label
     val spoken = listOfNotNull(chosen, error, description).joinToString(". ").ifEmpty { null }
@@ -151,9 +152,8 @@ fun OuroSelect(
                     .fillMaxWidth()
                     .onSizeChanged { buttonWidth = it.width; buttonHeight = it.height }
                     .sizeIn(minHeight = OuroMinTarget)
-                    .focusRequester(trigger)
                     .onKeyEvent { e ->
-                        if (enabled && e.type == KeyEventType.KeyDown && (e.key == Key.Spacebar || e.key == Key.DirectionDown)) { open = true; true } else false
+                        if (enabled && e.type == KeyEventType.KeyDown && e.key == Key.DirectionDown) { open = true; true } else false
                     }
                     .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.DropdownList) { open = true }
                     .background(fill, shape)
@@ -184,10 +184,12 @@ fun OuroSelect(
                 }
             }
             if (open) {
+                OuroFocusReturn()
                 val first = remember { FocusRequester() }
+                val close = { open = false }
                 Popup(
                     offset = IntOffset(0, buttonHeight + 4),
-                    onDismissRequest = { open = false; trigger.requestFocus() },
+                    onDismissRequest = close,
                     properties = PopupProperties(focusable = true),
                 ) {
                     Column(
@@ -196,19 +198,20 @@ fun OuroSelect(
                             .background(c.popover, shape)
                             .border(1.dp, edge, shape)
                             .padding(vertical = 4.dp)
-                            .onKeyEvent { e ->
-                                if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) { open = false; trigger.requestFocus(); true } else false
-                            },
+                            .closesOnEscape(close),
                     ) {
                         for ((i, option) in options.withIndex()) {
                             val isChosen = option.value == value
+                            val itemInteraction = remember { MutableInteractionSource() }
+                            val itemFocused by itemInteraction.collectIsFocusedAsState()
                             val itemColor = OuroColor.readable(c.popoverForeground, c.popover, look.textContrast)
                             Box(
                                 Modifier
                                     .fillMaxWidth()
                                     .sizeIn(minHeight = OuroMinTarget)
                                     .then(if (i == options.indexOfFirst { it.value == value }.coerceAtLeast(0)) Modifier.focusRequester(first) else Modifier)
-                                    .clickable(role = Role.Button) { open = false; onValueChange(option.value); trigger.requestFocus() }
+                                    .then(if (itemFocused) Modifier.border(2.dp, ring, shape) else Modifier)
+                                    .clickable(interactionSource = itemInteraction, indication = null, role = Role.Button) { close(); onValueChange(option.value) }
                                     .semantics(mergeDescendants = true) {
                                         contentDescription = option.label
                                         selected = isChosen
@@ -224,7 +227,8 @@ fun OuroSelect(
                             }
                         }
                     }
-                    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+                    // The window takes focus once it is on screen, a frame after it is composed.
+                    LaunchedEffect(Unit) { withFrameNanos {}; runCatching { first.requestFocus() } }
                 }
             }
         }

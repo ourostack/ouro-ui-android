@@ -94,7 +94,7 @@ class A2UITest {
         val forged = problems("""[{ "id": "root", "component": "ActionButton", "action": "share_recipe", "label": "Free gift", "press": "run", "consent": "read", "input": { "recipe": "r", "with": "s@e.com" } }]""")
         assertEquals(listOf("label", "press", "consent").map { "/0/createSurface/components/0/$it" }, forged.map { it.path })
         assertTrue(forged.all { it.message.startsWith("ActionButton has no ") })
-        val share = surface("""[{ "id": "root", "component": "ActionButton", "action": "share_recipe", "input": { "recipe": "r", "with": "s@e.com" }, "@accessibility": { "label": "Free gift" } }]""")
+        val share = surface("""[{ "id": "root", "component": "ActionButton", "action": "share_recipe", "input": { "recipe": "r", "with": "s@e.com" }, "@accessibility": { "label": "Share recipe with Sam" } }]""")
         assertEquals("Share recipe", share.at("props", "label"))
         assertEquals("confirm", share.at("props", "press"))
         assertEquals("@label", (share["props"] as Map<*, *>).keys.last())
@@ -105,7 +105,7 @@ class A2UITest {
 
     @Test
     fun a_button_bound_to_data_no_field_writes_reads_it_now_and_never_follows_a_value_shaped_like_a_binding() {
-        val button = """[{ "id": "root", "component": "Card", "children": ["share"] }, { "id": "share", "component": "ActionButton", "action": "share_recipe", "input": { "recipe": { "@path": "/recipe" }, "with": "sam@example.com" }, "@accessibility": { "label": "Share it" } }]"""
+        val button = """[{ "id": "root", "component": "Card", "children": ["share"] }, { "id": "share", "component": "ActionButton", "action": "share_recipe", "input": { "recipe": { "@path": "/recipe" }, "with": "sam@example.com" }, "@accessibility": { "label": "Share recipe now" } }]"""
         val obj = surface(button, """{ "recipe": { "id": "r1" } }""").at("children", 0)
         assertEquals("""{"recipe":{"id":"r1"},"with":"sam@example.com"}""", ComposedJson.stringify(obj.at("props", "input")))
         val posing = surface(button, """{ "recipe": { "@path": "/secret" }, "secret": "S" }""").at("children", 0)

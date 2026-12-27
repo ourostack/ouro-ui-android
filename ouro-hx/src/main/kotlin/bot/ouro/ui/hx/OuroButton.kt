@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
@@ -57,7 +58,8 @@ val OuroMinTarget = 48.dp
 
 /**
  * A control a person presses to do one thing. [hint] is what TalkBack says the press does ("double-tap to ...").
- * While [busy] it keeps its width, shows a spinner in place of the words, can't be pressed again, and says it is busy.
+ * While [busy] it keeps its width and its focus, shows a spinner in place of the words, can't be pressed again, and says it
+ * is busy.
  */
 @Composable
 fun OuroButton(
@@ -73,10 +75,12 @@ fun OuroButton(
     icon: (@Composable () -> Unit)? = null,
 ) {
     val look = Ouro.look
+    OuroNamed("OuroButton", label)
     val under = Ouro.surface
     val paint = remember(look, tone, variant, under) { OuroPaint.resolve(look.colors, tone, variant, look.textContrast, under) }
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
+    val down by interaction.collectIsPressedAsState()
+    val pressed = down && !busy
     val hovered by interaction.collectIsHoveredAsState()
     val focused by interaction.collectIsFocusedAsState()
     val pressScale = if (look.reduceMotion) 1f else OuroTokens.Press.scale
@@ -113,7 +117,7 @@ fun OuroButton(
             .clip(shape)
             .then(if (fill != Color.Unspecified) Modifier.background(fill, shape) else Modifier)
             .then(if (edge != null) Modifier.border(edge.first, edge.second, shape) else Modifier)
-            .clickable(interactionSource = interaction, indication = null, enabled = enabled && !busy, role = Role.Button, onClickLabel = hint, onClick = onPress)
+            .clickable(interactionSource = interaction, indication = null, enabled = enabled || busy, role = Role.Button, onClickLabel = hint) { if (!busy) onPress() }
             .semantics {
                 ouroReport = report(
                     "kind" to "button",
@@ -123,7 +127,10 @@ fun OuroButton(
                     "behind" to OuroColor.hex(behind),
                     "pressScale" to pressScale,
                 )
-                if (busy) stateDescription = "Busy"
+                if (busy) {
+                    disabled()
+                    stateDescription = "Busy"
+                }
             }
             .padding(padding),
         contentAlignment = Alignment.Center,

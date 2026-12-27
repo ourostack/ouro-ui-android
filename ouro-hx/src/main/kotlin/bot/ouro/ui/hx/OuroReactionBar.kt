@@ -58,6 +58,9 @@ fun OuroReactionBar(
     showMore: Boolean = false,
     onMore: () -> Unit = {},
 ) {
+    OuroNamed("OuroReactionBar", label)
+    for (r in reactions) OuroNamed("OuroReactionBar", r.name, "reaction")
+    OuroNamed("OuroReactionBar", moreLabel, "moreLabel")
     val look = Ouro.look
     val c = look.colors
     val behind = Ouro.surface

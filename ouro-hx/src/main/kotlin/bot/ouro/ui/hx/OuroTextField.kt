@@ -28,16 +28,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
@@ -66,7 +69,8 @@ enum class OuroTextFieldSize { Md, Lg }
  * (", required" when [required]); a [placeholder] is an example of what to type, never the name. An [error] turns the
  * edge destructive and is read with the field as its state description, then the error and the [description]. [clearable] adds a Clear button while there is text, and [variant] and [size] set how it is drawn. [hideLabel] hides the
  * words but keeps the name. [keyboardType] overrides the type's keyboard, such as [KeyboardType.Number] for a number,
- * and [minLines] above 1 makes a longer answer over several lines.
+ * and [minLines] above 1 makes a longer answer over several lines, where Tab still moves focus on. Clear gives focus back
+ * to the field.
  */
 @Composable
 fun OuroTextField(
@@ -89,8 +93,17 @@ fun OuroTextField(
     clearable: Boolean = false,
 ) {
     val look = Ouro.look
+    OuroNamed("OuroTextField", label)
     val c = look.colors
     val behind = Ouro.surface
+    val input = remember { FocusRequester() }
+    val focus = LocalFocusManager.current
+    val clear = {
+        onValueChange("")
+        // The Clear button goes as the text does, so the field takes the focus it had.
+        runCatching { input.requestFocus() }
+        Unit
+    }
     val labelColor = OuroColor.readable(c.foreground, behind, look.textContrast)
     val textColor = labelColor
     val descriptionColor = OuroColor.readable(c.mutedForeground, behind, look.textContrast)
@@ -144,6 +157,8 @@ fun OuroTextField(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = if (large) 56.dp else OuroMinTarget)
+                .focusRequester(input)
+                .then(if (singleLine) Modifier else Modifier.tabMovesFocus(focus))
                 .semantics {
                     contentDescription = name
                     if (error != null) this.error(error)
@@ -205,11 +220,11 @@ fun OuroTextField(
                         Box(
                             Modifier
                                 .sizeIn(minWidth = OuroMinTarget, minHeight = OuroMinTarget)
-                                .clickable(role = Role.Button) { onValueChange("") }
+                                .clickable(role = Role.Button, onClick = clear)
                                 .clearAndSetSemantics {
                                     contentDescription = "Clear"
                                     role = Role.Button
-                                    onClick { onValueChange(""); true }
+                                    onClick { clear(); true }
                                 }
                                 .padding(horizontal = 12.dp),
                             contentAlignment = Alignment.Center,
