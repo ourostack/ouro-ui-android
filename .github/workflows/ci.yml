@@ -47,8 +47,6 @@ jobs:
         with:
           node-version: 24
       - run: node scripts/provenance.mjs check
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
       - run: node vendor/core/ouro-actions-android.mts check samples/shop/shopping.actions.mts samples/shop/src/main/kotlin/bot/ouro/shop/actions
       # The sample's composed catalog matches its declarations, and the card an agent composed for it passes core's validator.
       - run: node vendor/core/ouro-a2ui-catalog.mts check samples/shop/shopping.actions.mts samples/shop/src/main/assets/shopping.catalog.json
