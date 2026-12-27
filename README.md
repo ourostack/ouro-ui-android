@@ -138,19 +138,38 @@ OuroActions.set.called = { call, error ->
 
 ## Show the app's update
 
-Keep the app's update in one `OuroUpdate` and draw it twice: in Settings, and as a banner on the main screen, which shows only while there is something to do, follow or confirm. Leave out the handler of anything your app can't do.
+Keep the app's update in one place that outlives the screens, and draw it twice: in Settings, and as a banner on the main screen, which shows only while there is something to do, follow or confirm. Leave out the handler of anything your app can't do.
 
 ```kotlin
-val update = OuroUpdate(
-    "Pantry", OuroUpdateState.UpdateAvailable, current = "1.3", version = "1.4",
-    whatsNew = "Shopping lists sort by aisle.",
-    onCheck = updater::check, onDownload = updater::download, onRelaunch = updater::relaunch,
-)
+class Updater(private val scope: CoroutineScope) {   // a scope on the main thread
+    val update = MutableStateFlow(OuroUpdate("Pantry", OuroUpdateState.NotChecked, current = "1.3", onCheck = ::check, onDownload = ::download, onRelaunch = ::relaunch))
+
+    private fun check() {
+        update.update { it.copy(state = OuroUpdateState.Checking, version = null) }
+        scope.launch {
+            try {
+                val new = newestRelease()   // yours: null when there is nothing newer
+                update.update { it.copy(state = if (new == null) OuroUpdateState.Current else OuroUpdateState.UpdateAvailable, version = new?.version, whatsNew = new?.notes) }
+            } catch (e: IOException) {
+                update.update { it.copy(state = OuroUpdateState.Failed, message = "Check your connection.") }
+            }
+        }
+    }
+
+    private fun download() { /* Installing, with progress from 0 to 1, then ReadyToRelaunch or Failed */ }
+    private fun relaunch() { /* schedule the restart and return */ }
+}
+
+val update by updater.update.collectAsState()
 OuroUpdateSurface(update)                                                      // Settings
 OuroUpdateSurface(update, presentation = OuroUpdatePresentation.Prominent)     // main screen
 ```
 
-An agent does the same through your app's own actions: return `update.toJson()` from the one that reads the update, and `update.run("check")`, `run("download")` or `run("relaunch")` from the ones that act. Each result says what happened, or why it can't and what can be done now.
+- **Set `Checking` or `Installing` as soon as the work starts.** The button turns busy and can't start it twice.
+- **After a failure the button is "Try again", which calls `onCheck`,** because the offer may have changed since. Clear `version` when a check starts, so a failed check doesn't read as a failed update. Leave a check nobody asked for as it was when it fails; the banner would tell people about it.
+- **On the first launch of a new version set `Installed`,** and `Current` on the next. The banner's Done button closes it for this screen.
+
+An agent does the same through your app's own actions. Return `updater.update.value.toJson()` from the one that reads the update, and `updater.update.value.run("check")`, `run("download")` or `run("relaunch")` from the ones that act, on the main thread and from the value at that moment. Each result says what happened, or why it can't and what can be done now. "Update the app" is a check, a download and a relaunch, with a read between them until the state changes. Say in your relaunch action's description that what is open closes.
 
 ## Draw what an agent composed
 

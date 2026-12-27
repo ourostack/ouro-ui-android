@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.github.takahirom.roborazzi.captureRoboImage
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -92,7 +93,7 @@ class OuroUpdateSurfaceTest {
         rule.setContent { OuroTheme { OuroUpdateSurface(update) } }
         rule.onAllNodes(pressable).assertCountEquals(0)
         assertEquals(0, update.toJson().getJSONArray("actions").length())
-        assertEquals("Can't relaunch now. Update 1.4 is ready to install. There is nothing to do; read the update again later.", update.run("relaunch"))
+        assertEquals("Can't relaunch now. Update 1.4 is ready to install. This app can't do that itself.", update.run("relaunch"))
     }
 
     @Test
@@ -103,6 +104,15 @@ class OuroUpdateSurfaceTest {
         assertEquals("Can't download now. Update 1.4 failed. What can be done now: check.", at(OuroUpdateState.Failed).run("download"))
         assertTrue(at(OuroUpdateState.Checking).toJson().isNull("progress") && at(OuroUpdateState.Checking).toJson().has("progress"))
         assertNull(at(OuroUpdateState.Installing).action)
+        assertTrue("an old failure's reason isn't told of the next check", !at(OuroUpdateState.Checking).copy(message = "Your connection dropped.").toJson().has("message"))
+    }
+
+    @Test
+    fun progress_an_app_worked_out_wrong_is_clamped_or_unknown() {
+        fun told(p: Float) = at(OuroUpdateState.Installing).copy(progress = p).toJson().get("progress")
+        assertEquals(1.0, told(1.0001f))
+        assertEquals(JSONObject.NULL, told(-300f))
+        assertEquals(JSONObject.NULL, told(Float.NaN))
     }
 
     @Test
@@ -116,20 +126,35 @@ class OuroUpdateSurfaceTest {
         }
     }
 
+    // With the clock held, nothing else tells the composition that the state changed.
+    private fun becomes(state: OuroUpdateState) {
+        update = at(state)
+        Snapshot.sendApplyNotifications()
+        rule.mainClock.advanceTimeBy(1000)
+    }
+
     @Test
     fun a_change_is_spoken_once_and_the_opening_state_is_not() {
         update = at(OuroUpdateState.Current)
         rule.mainClock.autoAdvance = false
-        rule.setContent { OuroTheme { OuroUpdateSurface(update, presentation = OuroUpdatePresentation.Prominent) } }
-        rule.mainClock.advanceTimeBy(500)
+        rule.setContent { OuroTheme { OuroUpdateSurface(update) } }
+        rule.mainClock.advanceTimeBy(1000)
         assertEquals("", said())
-        update = at(OuroUpdateState.UpdateAvailable)
-        // With the clock held, nothing else tells the composition that the state changed.
-        Snapshot.sendApplyNotifications()
-        rule.mainClock.advanceTimeBy(500)
+        becomes(OuroUpdateState.UpdateAvailable)
         assertEquals("Update 1.4 is available.", said())
         rule.mainClock.advanceTimeBy(4000)
         assertEquals("", said())
+    }
+
+    @Test
+    fun a_banner_that_appears_is_spoken() {
+        update = at(OuroUpdateState.Current)
+        rule.mainClock.autoAdvance = false
+        rule.setContent { OuroTheme { OuroUpdateSurface(update, presentation = OuroUpdatePresentation.Prominent) } }
+        rule.mainClock.advanceTimeBy(1000)
+        rule.onAllNodes(spoken).assertCountEquals(0)
+        becomes(OuroUpdateState.UpdateAvailable)
+        assertEquals("Update 1.4 is available.", said())
     }
 
     @Test
@@ -146,8 +171,30 @@ class OuroUpdateSurfaceTest {
         update = at(OuroUpdateState.Checking)
         shown("Checking for updates…").assertExists()
         update = at(OuroUpdateState.Current)
+        shown("Pantry is up to date.").assertExists()
+        rule.onNodeWithText("Done").performClick()
+        shown("Pantry is up to date.").assertDoesNotExist()
+        assertEquals("Done asks the app for nothing", listOf("check"), done)
+    }
+
+    @Test
+    fun a_banner_with_nothing_to_show_takes_no_room_and_gives_its_focus_to_what_follows() {
+        update = at(OuroUpdateState.Current)
+        rule.setContent {
+            OuroTheme {
+                Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                    OuroUpdateSurface(update, Modifier.padding(16.dp), OuroUpdatePresentation.Prominent)
+                    OuroButton("New recipe", {})
+                }
+            }
+        }
+        assertEquals(0f, rule.onNodeWithText("New recipe").fetchSemanticsNode().positionInRoot.y)
+        update = at(OuroUpdateState.Installed)
+        rule.onNodeWithText("Done").performSemanticsAction(SemanticsActions.RequestFocus)
+        rule.onNodeWithText("Done").performSemanticsAction(SemanticsActions.OnClick)
         rule.waitForIdle()
-        rule.onAllNodes(pressable).assertCountEquals(0)
+        rule.onNodeWithText("New recipe").assertIsFocused()
+        assertEquals(0f, rule.onNodeWithText("New recipe").fetchSemanticsNode().positionInRoot.y)
     }
 
     @Test

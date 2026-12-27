@@ -30,15 +30,18 @@ enum class OuroUpdateAction(val wire: String) { Check("check"), Download("downlo
  * neither.
  *
  * @param current the version running now.
- * @param version the version on offer, downloading, ready or just installed.
+ * @param version the version on offer, downloading, ready or just installed. Leave it out until one is found: a failure
+ * without it reads as a failed check.
  * @param channel the release channel's name, such as "Beta".
  * @param checked when the last check was, written for the reader: "Checked 9:41 AM".
- * @param progress how far [OuroUpdateState.Installing] has got, from 0 to 1. Leave it out while unknown.
- * @param message plain words about the state. After a failure, say what went wrong.
+ * @param progress how far [OuroUpdateState.Installing] has got, from 0 to 1. Leave it out while unknown; a negative number
+ * counts as unknown too.
+ * @param message why the update failed or is unavailable. It isn't shown in any other state.
  * @param whatsNew what is new in [version], one change per line.
  * @param onCheck starts a check. It is also the retry after a failure.
  * @param onDownload starts the download.
- * @param onRelaunch restarts the app on the new version. Leave it out when Android restarts the app itself.
+ * @param onRelaunch restarts the app on the new version. Return before the app ends, or an agent never gets its answer.
+ * Leave it out when Android restarts the app itself.
  */
 data class OuroUpdate(
     val appName: String,
@@ -54,9 +57,8 @@ data class OuroUpdate(
     val onDownload: (() -> Unit)? = null,
     val onRelaunch: (() -> Unit)? = null,
 ) {
-    init {
-        require(progress == null || progress in 0f..1f) { "OuroUpdate's progress is $progress. Fix: pass a fraction from 0 to 1, or leave it out while it is unknown." }
-    }
+    internal val fraction: Float? get() = progress?.takeIf { state == OuroUpdateState.Installing && it >= 0f }?.coerceAtMost(1f)
+    internal val why: String? get() = message?.takeIf { state == OuroUpdateState.Failed || state == OuroUpdateState.Unavailable }
 
     /** The one thing that can be done now, or null. */
     val action: OuroUpdateAction?
@@ -78,7 +80,7 @@ data class OuroUpdate(
             OuroUpdateState.ReadyToRelaunch -> if (version == null) "The update is ready to install." else "Update $version is ready to install."
             OuroUpdateState.Installed -> if (version == null) "$appName was updated." else "$appName was updated to $version."
             OuroUpdateState.Unavailable -> "Updates are unavailable."
-            OuroUpdateState.Failed -> if (version == null) "Update failed." else "Update $version failed."
+            OuroUpdateState.Failed -> if (version == null) "Couldn't check for updates." else "Update $version failed."
         }
 
     /**
@@ -88,7 +90,11 @@ data class OuroUpdate(
     fun run(action: String): String {
         val now = this.action
         if (now == null || now.wire != action) {
-            return "Can't $action now. $status " + if (now == null) "There is nothing to do; read the update again later." else "What can be done now: ${now.wire}."
+            return "Can't $action now. $status " + when {
+                now != null -> "What can be done now: ${now.wire}."
+                state == OuroUpdateState.Checking || state == OuroUpdateState.Installing -> "Read the update again to see when that ends."
+                else -> "This app can't do that itself."
+            }
         }
         handler(now)?.invoke()
         return when (now) {
@@ -104,10 +110,10 @@ data class OuroUpdate(
         version?.let { put("version", it) }
         when (state) {
             OuroUpdateState.Checking -> put("progress", JSONObject.NULL)
-            OuroUpdateState.Installing -> put("progress", progress?.toDouble() ?: JSONObject.NULL)
+            OuroUpdateState.Installing -> put("progress", fraction?.toDouble() ?: JSONObject.NULL)
             else -> Unit
         }
-        message?.let { put("message", it) }
+        why?.let { put("message", it) }
         whatsNew?.let { put("whatsNew", JSONObject().apply { version?.let { v -> put("version", v) } }.put("text", it)) }
         put("actions", JSONArray(listOfNotNull(action?.wire)))
     }
