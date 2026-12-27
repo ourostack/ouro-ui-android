@@ -4,7 +4,6 @@ package bot.ouro.ui.hx
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -27,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,17 +38,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusTarget
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.LocalPinnableContainer
 import androidx.compose.ui.semantics.CollectionInfo
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.collectionInfo
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.focused
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -73,9 +76,10 @@ internal const val MessageListVirtualAbove = 20
  * announced once, politely, as "author: text", and passed to [onNewMessage]; the history the list opens with, older
  * messages loaded above it and the person's own messages are never announced. A new message scrolls into view only
  * when the reader was already at the newest one; once they scroll up, a button named [jumpLabel] appears and takes
- * them back; when that button goes while it has keyboard focus, focus goes to the newest message. With [hasOlder], a button named [olderLabel] above the first message calls [onLoadOlder]. With more than
- * 20 messages only those in view are built, and the list still reports its full count. Use [OuroMessage] instead
- * for a single message, and [OuroConversationList] for a list of conversations.
+ * them back; when that button goes while it has keyboard focus, focus goes to the newest message. With [hasOlder], a
+ * button named [olderLabel] above the first message calls [onLoadOlder]. With more than 20 messages only those in view
+ * are built, and the list still reports its full count. Use [OuroMessage] instead for a single message, and
+ * [OuroConversationList] for a list of conversations.
  *
  * ```
  * OuroMessageList("Conversation with Ana", listOf(OuroChatMessage("a", "Ana", "9:41", "See you at noon.")))
@@ -246,12 +250,22 @@ fun OuroMessageList(
     }
 }
 
-/** Takes keyboard focus as it is drawn, shows a [ring] around it, and calls [onLeft] once focus has moved on. */
+/**
+ * Takes keyboard focus as it is drawn, shows a [ring] around it, and calls [onLeft] once focus has moved on. It is a
+ * focusTarget and not focusable, which would scroll a message taller than the list until its last line is at the list's
+ * edge, away from the end.
+ */
 @Composable
 private fun Modifier.landsFocus(ring: Color, corner: Dp, onLeft: () -> Unit): Modifier {
     val requester = remember { FocusRequester() }
     var here by remember { mutableStateOf(false) }
     LaunchedEffect(requester) { requester.requestFocus() }
+    // Scrolled out of view, a lazy list would drop the message and its focus with it.
+    val list = LocalPinnableContainer.current
+    DisposableEffect(list) {
+        val pin = list?.pin()
+        onDispose { pin?.release() }
+    }
     return this
         .drawWithContent {
             drawContent()
@@ -264,5 +278,6 @@ private fun Modifier.landsFocus(ring: Color, corner: Dp, onLeft: () -> Unit): Mo
             if (here && !it.isFocused) onLeft()
             here = it.isFocused
         }
-        .focusable()
+        .focusTarget()
+        .semantics { focused = here }
 }
