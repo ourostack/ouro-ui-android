@@ -28,6 +28,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.ExternalResource
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -38,7 +39,13 @@ import java.io.File
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "w411dp-h6000dp-xxhdpi")
 class ClaimsTest {
-    @get:Rule
+    // Before the activity opens: a window opened as if by a finger has no focus to move.
+    @get:Rule(order = 0)
+    val byKeyboard = object : ExternalResource() {
+        override fun before() = InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+    }
+
+    @get:Rule(order = 1)
     val rule = createComposeRule()
 
     /** The components this kit ships. Core specs more; each joins here when its composable does, with a check per claim. */
@@ -429,8 +436,6 @@ class ClaimsTest {
 
     @Test
     fun every_claim_core_makes_for_the_kits_components_passes_on_android() {
-        // Without this a window opens as if a finger had touched it, and touch has no focus to move.
-        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
         rule.setContent { if (keyboard.drawing) keyboard.Stage() else Gallery(setting, only = only, long = long, reopen = reopen) }
         val specs = File("../vendor/core/components").listFiles { f -> f.name.endsWith(".spec.json") }!!
             .map { JSONObject(it.readText()) }.filter { it.getString("name") in kit }
