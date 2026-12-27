@@ -3,9 +3,12 @@
 // with web's reading (vendor/core/ouro-same-screen.mts; the rule is core's standard/hx/same-screen.md).
 package bot.ouro.shop
 
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.app.UiAutomation
 import android.content.Intent
 import android.graphics.Rect
 import android.view.KeyEvent
+import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -13,11 +16,14 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.Configurator
 import androidx.test.uiautomator.UiDevice
 import org.json.JSONArray
 import org.json.JSONObject
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -30,7 +36,33 @@ class SameScreenTest {
     val rule = createEmptyComposeRule()
 
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
-    private val device = UiDevice.getInstance(instrumentation)
+    private val automation by lazy { instrumentation.getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES) }
+    private val device by lazy {
+        Configurator.getInstance().uiAutomationFlags = UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES
+        UiDevice.getInstance(instrumentation)
+    }
+
+    /**
+     * Compose links its nodes in reading order only while an accessibility service is on, and a test's own connection
+     * doesn't count as one. So the debug build's small service is on for this test, as TalkBack would be on a phone.
+     */
+    @Before
+    fun turnAServiceOn() {
+        device.executeShellCommand("settings put secure enabled_accessibility_services bot.ouro.shop/bot.ouro.shop.speech.SwipeService")
+        device.executeShellCommand("settings put secure accessibility_enabled 1")
+        val manager = instrumentation.targetContext.getSystemService(AccessibilityManager::class.java)
+        repeat(40) {
+            if (manager.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK).isNotEmpty()) return
+            Thread.sleep(250)
+        }
+        error("the debug build's accessibility service never came on")
+    }
+
+    @After
+    fun turnItOff() {
+        device.executeShellCommand("settings delete secure enabled_accessibility_services")
+        Configurator.getInstance().uiAutomationFlags = 0
+    }
 
     /** One node as a screen reader meets it. [stop] is whether Tab can reach it. */
     private data class Node(val role: String, val name: String, val states: List<String>, val value: String, val stop: Boolean, val box: List<Double>)
@@ -91,7 +123,7 @@ class SameScreenTest {
         val density = instrumentation.targetContext.resources.displayMetrics.density
         val frame = rule.onNodeWithTag("journey").fetchSemanticsNode().positionOnScreen
         fun dp(px: Float) = (px / density * 100).roundToInt() / 100.0
-        val root = instrumentation.uiAutomation.rootInActiveWindow ?: return emptyList()
+        val root = automation.rootInActiveWindow ?: return emptyList()
         return inReadingOrder(root).filter { (n, inside) -> !inside && n.isVisibleToUser }.mapNotNull { (n, _) ->
             val role = n.role()
             check(role != null || !(n.isClickable || n.isFocusable)) { "a control with no role core has a name for: $n" }

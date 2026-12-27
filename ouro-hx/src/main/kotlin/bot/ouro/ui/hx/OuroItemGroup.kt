@@ -13,7 +13,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.semantics.CollectionInfo
@@ -117,7 +117,11 @@ fun OuroItemGroup(
                         .fillMaxWidth()
                         .then(
                             if (variant == OuroGroupVariant.Divided && index > 0) {
-                                Modifier.drawBehind { drawRect(line, Offset(0f, 0f), Size(size.width, 1.dp.toPx())) }
+                                // Over the row: an item fills its own surface, which would hide a line drawn behind it.
+                                Modifier.drawWithContent {
+                                    drawContent()
+                                    drawRect(line, Offset(0f, 0f), Size(size.width, 1.dp.toPx()))
+                                }
                             } else {
                                 Modifier
                             },

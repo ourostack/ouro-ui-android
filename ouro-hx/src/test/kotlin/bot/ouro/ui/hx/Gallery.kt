@@ -243,9 +243,9 @@ fun Gallery(setting: Setting, only: String? = null, long: Boolean = false, reope
                 if (only == null || only == "item-group") {
                     Column(Modifier.testTag("gallery-item-group"), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         OuroItemGroup("Recipes", Modifier.testTag("item-group-case-divided-three-rows")) {
-                            item { BasicText(if (long) LONG else "Braised short ribs", style = TextStyle(color = LocalOuroContentColor.current, fontSize = 16.sp)) }
-                            item { BasicText("Lemon orzo", style = TextStyle(color = LocalOuroContentColor.current, fontSize = 16.sp)) }
-                            item { BasicText("Miso soup", style = TextStyle(color = LocalOuroContentColor.current, fontSize = 16.sp)) }
+                            item { OuroItem(if (long) LONG else "Braised short ribs") }
+                            item { OuroItem("Lemon orzo") }
+                            item { OuroItem("Miso soup") }
                         }
                         OuroItemGroup("Recipes", Modifier.testTag("item-group-case-outline"), variant = OuroGroupVariant.Outline, ordered = true) {
                             item { BasicText(if (long) LONG else "Lemon orzo", style = TextStyle(color = LocalOuroContentColor.current, fontSize = 16.sp)) }
