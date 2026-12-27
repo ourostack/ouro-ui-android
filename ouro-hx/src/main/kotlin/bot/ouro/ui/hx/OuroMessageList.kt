@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.ScrollableState
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -26,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,11 +36,25 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusTarget
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.layout.LocalPinnableContainer
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.CollectionInfo
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.collectionInfo
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.focused
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -46,6 +62,7 @@ import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
@@ -62,9 +79,10 @@ internal const val MessageListVirtualAbove = 20
  * announced once, politely, as "author: text", and passed to [onNewMessage]; the history the list opens with, older
  * messages loaded above it and the person's own messages are never announced. A new message scrolls into view only
  * when the reader was already at the newest one; once they scroll up, a button named [jumpLabel] appears and takes
- * them back. With [hasOlder], a button named [olderLabel] above the first message calls [onLoadOlder]. With more than
- * 20 messages only those in view are built, and the list still reports its full count. Use [OuroMessage] instead
- * for a single message, and [OuroConversationList] for a list of conversations.
+ * them back; when that button goes while it has keyboard focus, focus goes to the newest message. With [hasOlder], a
+ * button named [olderLabel] above the first message calls [onLoadOlder]. With more than 20 messages only those in view
+ * are built, and the list still reports its full count. Use [OuroMessage] instead for a single message, and
+ * [OuroConversationList] for a list of conversations.
  *
  * ```
  * OuroMessageList("Conversation with Ana", listOf(OuroChatMessage("a", "Ana", "9:41", "See you at noon.")))
@@ -99,7 +117,13 @@ fun OuroMessageList(
     val scrollable: ScrollableState = if (virtual) lazy else scroll
     val scope = rememberCoroutineScope()
     val toEnd: suspend () -> Unit = {
-        if (virtual) lazy.scrollToItem(maxOf(itemCount - 1, 0)) else scroll.scrollTo(scroll.maxValue)
+        if (virtual) {
+            lazy.scrollToItem(maxOf(itemCount - 1, 0))
+            // That shows the last message's top; one taller than the list goes on below it.
+            lazy.scrollBy(1_000_000f)
+        } else {
+            scroll.scrollTo(scroll.maxValue)
+        }
     }
     // Read while composing the new list, before it is laid out, so it says where the reader was.
     val wasAtBottom = !scrollable.canScrollForward
@@ -168,8 +192,25 @@ fun OuroMessageList(
             }
         }
     }
+    // The jump button goes at the newest message. With keyboard focus on it, it stays until focus has moved to that message,
+    // as on web; with no messages left there is none to move to. A message is no Tab stop, so it takes focus only for this,
+    // until focus moves on.
+    var jumpFocused by remember { mutableStateOf(false) }
+    var landing by remember { mutableStateOf<String?>(null) }
+    val leaving = jumpFocused && !scrollable.canScrollForward
+    LaunchedEffect(leaving) {
+        if (!leaving) return@LaunchedEffect
+        landing = messages.lastOrNull()?.id
+        if (landing == null) jumpFocused = false
+    }
     @Composable
-    fun message(m: OuroChatMessage) = OuroMessage(m.author, m.text, role = if (m.mine) OuroMessageRole.User else OuroMessageRole.Assistant, time = m.time.ifBlank { null })
+    fun message(m: OuroChatMessage) = OuroMessage(
+        m.author,
+        m.text,
+        if (m.id == landing) Modifier.landsFocus(OuroColor.push(c.ring, surface, line), look.radius + 8.dp) { landing = null } else Modifier,
+        role = if (m.mine) OuroMessageRole.User else OuroMessageRole.Assistant,
+        time = m.time.ifBlank { null },
+    )
     BoxWithConstraints(modifier.semantics { isTraversalGroup = true }) {
         val bounded = constraints.hasBoundedHeight
         val gap = Arrangement.spacedBy(8.dp, Alignment.Bottom)
@@ -192,7 +233,7 @@ fun OuroMessageList(
                 for (m in messages) message(m)
             }
         }
-        if (scrollable.canScrollForward) {
+        if (scrollable.canScrollForward || jumpFocused) {
             val interaction = remember { MutableInteractionSource() }
             val focused by interaction.collectIsFocusedAsState()
             Box(
@@ -200,6 +241,7 @@ fun OuroMessageList(
                     .align(Alignment.BottomEnd)
                     .padding(16.dp)
                     .sizeIn(minWidth = OuroMinTarget, minHeight = OuroMinTarget)
+                    .onFocusChanged { jumpFocused = it.isFocused }
                     .clickable(interactionSource = interaction, indication = null, role = Role.Button) { scope.launch { toEnd() } }
                     .semantics(mergeDescendants = true) { contentDescription = jumpLabel },
                 contentAlignment = Alignment.Center,
@@ -216,4 +258,37 @@ fun OuroMessageList(
         }
         Box(Modifier.size(1.dp).semantics { liveRegion = LiveRegionMode.Polite; text = AnnotatedString(announcement) })
     }
+}
+
+/**
+ * Takes keyboard focus as it is drawn, shows a [ring] around it, and calls [onLeft] once focus has moved on. It is a
+ * focusTarget and not focusable, which would scroll a message taller than the list until its last line is at the list's
+ * edge, away from the end.
+ */
+@Composable
+private fun Modifier.landsFocus(ring: Color, corner: Dp, onLeft: () -> Unit): Modifier {
+    val requester = remember { FocusRequester() }
+    var here by remember { mutableStateOf(false) }
+    val modes = LocalInputModeManager.current
+    LaunchedEffect(requester) { requester.requestFocus() }
+    // Scrolled out of view, a lazy list would drop the message and its focus with it.
+    val list = LocalPinnableContainer.current
+    DisposableEffect(list) {
+        val pin = list?.pin()
+        onDispose { pin?.release() }
+    }
+    return this
+        .drawWithContent {
+            drawContent()
+            // Outside the message, in the gap around it, so it covers none of its words.
+            val out = 4.dp.toPx()
+            if (here && modes.inputMode == InputMode.Keyboard) drawRoundRect(ring, Offset(-out, -out), Size(size.width + 2 * out, size.height + 2 * out), CornerRadius(corner.toPx()), Stroke(2.dp.toPx()))
+        }
+        .focusRequester(requester)
+        .onFocusChanged {
+            if (here && !it.isFocused) onLeft()
+            here = it.isFocused
+        }
+        .focusTarget()
+        .semantics { focused = here }
 }

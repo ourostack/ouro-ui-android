@@ -32,6 +32,7 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.withKeyDown
@@ -402,14 +403,37 @@ internal class KeyboardChecks(private val rule: ComposeContentTestRule) {
                 out.expect("Tab reaches Load older messages", tabTo("Load older messages"))
                 press(Key.Enter); out.did("Enter presses it", "older")
                 press(Key.Spacebar); out.did("Space presses it", "older")
-                page { Box(Modifier.height(400.dp)) { OuroMessageList("Team chat", messages) } }
                 fun jump() = window().within().any { it.name() == "Jump to latest" }
-                out.expect("no jump button at the newest message", !jump())
-                val list = window().within().first { it.config.contains(SemanticsActions.ScrollBy) }
-                rule.runOnUiThread { list.config[SemanticsActions.ScrollBy].action!!.invoke(0f, -600f) }
-                rule.waitForIdle()
-                out.expect("Tab reaches Jump to latest", tabTo("Jump to latest"))
-                press(Key.Enter); out.expect("Enter goes to the newest message", !jump())
+                fun scroll(by: Float) {
+                    val list = window().within().first { it.config.contains(SemanticsActions.ScrollBy) }
+                    rule.runOnUiThread { list.config[SemanticsActions.ScrollBy].action!!.invoke(0f, by) }
+                    rule.waitForIdle()
+                }
+                // A long list builds only the messages in view, a short one all of them, and a last message can be taller than the list.
+                val tall = OuroChatMessage("tall", "Ana", "", "A long message. ".repeat(200).trim())
+                for ((which, sent) in listOf("a long list" to messages, "a short list" to messages.take(15), "a tall last message" to messages.take(15) + tall, "a tall last message in a long list" to messages + tall)) {
+                    val newest = "Ana, ${sent.last().text}"
+                    page { Box(Modifier.height(400.dp)) { OuroMessageList("Team chat", sent) } }
+                    // A long list opens at the last message's top.
+                    if (sent.size > MessageListVirtualAbove && sent.last() == tall) scroll(100_000f)
+                    out.expect("$which: no jump button at the newest message", !jump())
+                    for (key in listOf(Key.Enter, Key.Spacebar)) {
+                        scroll(-600f)
+                        out.expect("$which: Tab reaches Jump to latest", tabTo("Jump to latest"))
+                        press(key)
+                        out.expect("$which: $key goes to the newest message", !jump())
+                        out.expect("$which: $key puts focus on the newest message", at() == newest)
+                    }
+                    press(Key.Tab); out.expect("$which: Tab goes on from there", at() == "after")
+                    press(Key.Tab, shift = true); out.expect("$which: a message is no stop of its own", at() == "before")
+                    scroll(-600f); tabTo("Jump to latest"); scroll(100_000f)
+                    out.expect("$which: scrolling to the end with focus on the button puts it on the newest message too", !jump() && at() == newest)
+                    scroll(-600f); focus("before")
+                    val button = window().within().first { it.name() == "Jump to latest" }.boundsInRoot
+                    rule.onNode(SemanticsMatcher("page") { it.id == window().id }).performTouchInput { click(button.center) }
+                    rule.waitForIdle()
+                    out.expect("$which: a tap goes to the newest message and leaves focus where it was", !jump() && at() == "before")
+                }
             }
             "composer" -> {
                 var text by mutableStateOf("Hi")
