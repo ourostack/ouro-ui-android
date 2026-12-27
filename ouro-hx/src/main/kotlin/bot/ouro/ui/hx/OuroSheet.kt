@@ -27,6 +27,8 @@ import androidx.compose.ui.unit.dp
  * focus where it was, comes after the page for the keyboard, closes on Escape inside it, and doesn't close on an outside
  * press unless asked. Put a non-modal sheet last in the Box that fills the screen. When a sheet closes, focus goes back to
  * what opened it, or to what took its place, unless focus had already moved out of the sheet.
+ * As a modal sheet opens, TalkBack says its title and then its [description]; TalkBack's dismiss action closes any sheet as
+ * Escape does.
  * Under Remove animations it arrives with no slide.
  */
 @Composable
@@ -71,7 +73,7 @@ fun OuroSheet(
                     }
                     .dragToDismiss(side) { onClose(OuroCloseReason.Drag) }
                     .consumePresses(),
-                footer, content, scroll,
+                footer, content, scroll, onDismiss = { onClose(OuroCloseReason.Escape) },
             )
         }
     } else {
@@ -88,7 +90,7 @@ fun OuroSheet(
                     val sign = if (side == OuroSide.Bottom || side == OuroSide.Right) 1f else -1f
                     if (vertical) translationY = sign * away else translationX = sign * away
                 },
-                footer, content, rememberScrollState(),
+                footer, content, rememberScrollState(), onDismiss = { onClose(OuroCloseReason.Escape) },
             )
         }
     }
@@ -107,6 +109,7 @@ internal fun OuroSheetPanel(
     footer: (@Composable () -> Unit)? = null,
     content: (@Composable () -> Unit)? = null,
     scroll: ScrollState? = null,
+    onDismiss: () -> Unit = onClose,
 ) {
     val look = Ouro.look
     val c = look.colors
@@ -128,6 +131,6 @@ internal fun OuroSheetPanel(
                 if (handle) drawRoundRect(handleColor, Offset((size.width - 36.dp.toPx()) / 2f, 10.dp.toPx()), Size(36.dp.toPx(), 4.dp.toPx()), CornerRadius(2.dp.toPx()))
             }
             .padding(start = 24.dp, end = 24.dp, bottom = 24.dp, top = if (handle) 28.dp else 24.dp),
-        title, hideTitle, description, closeLabel, onClose, surface, scroll, footer, content,
+        title, hideTitle, description, closeLabel, onClose, onDismiss, surface, scroll, footer, content,
     )
 }

@@ -28,8 +28,9 @@ internal const val DIALOG_BREAKPOINT_DP = 640
 
 /**
  * A panel over the app that asks for one thing. Its [title] names it (a pane title for TalkBack, and a heading unless
- * [hideTitle]); a Close button is always there, named [closeLabel], and the dismiss action closes it too. Back, Escape
- * and (when [closeOnOutsidePress]) a press outside call [onClose] with the reason; the app sets [open] to false.
+ * [hideTitle]), and TalkBack says it and then the [description] as it opens. A Close button is always there, named
+ * [closeLabel]. Close, back, Escape and (when [closeOnOutsidePress]) a press outside call [onClose] with the reason, and
+ * TalkBack's dismiss action calls it with [OuroCloseReason.Escape]; the app sets [open] to false.
  * Under Remove animations it arrives with no scale or fade. Use [OuroConfirmDialog] to ask yes or no, and [OuroSheet]
  * for a panel from an edge.
  */
@@ -76,7 +77,7 @@ fun OuroDialog(
                 scaleX = 0.95f + 0.05f * enter
                 scaleY = 0.95f + 0.05f * enter
             }.consumePresses(),
-            footer, content, scroll,
+            footer, content, scroll, onDismiss = { onClose(OuroCloseReason.Escape) },
         )
     }
 }
@@ -93,6 +94,7 @@ internal fun OuroDialogPanel(
     footer: (@Composable () -> Unit)? = null,
     content: (@Composable () -> Unit)? = null,
     scroll: androidx.compose.foundation.ScrollState? = null,
+    onDismiss: () -> Unit = onClose,
 ) {
     val look = Ouro.look
     val surface = look.colors.popover
@@ -100,6 +102,6 @@ internal fun OuroDialogPanel(
     OuroPanel(
         "dialog",
         modifier.background(surface, shape).border(1.dp, look.colors.border, shape).padding(24.dp),
-        title, hideTitle, description, closeLabel, onClose, surface, scroll, footer, content,
+        title, hideTitle, description, closeLabel, onClose, onDismiss, surface, scroll, footer, content,
     )
 }

@@ -22,6 +22,7 @@ import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.InternalComposeUiApi
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -73,6 +74,7 @@ import bot.ouro.ui.hx.OuroSheet
 import bot.ouro.ui.hx.OuroFrame
 import bot.ouro.ui.hx.OuroItem
 import bot.ouro.ui.hx.OuroSortDirection
+import bot.ouro.ui.hx.OuroTextField
 import bot.ouro.ui.hx.OuroTable
 import bot.ouro.ui.hx.OuroTheme
 import bot.ouro.ui.hx.OuroTone
@@ -115,11 +117,13 @@ class MainActivity : ComponentActivity() {
                 File(filesDir, "photo.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
             }, 3000)
         }
-        // CI moves TalkBack's focus the way a person's swipe does, by asking the view for accessibility focus on a node.
-        if (intent.getStringExtra("screen") == "table" && (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+        // CI moves TalkBack's focus the way a person's swipe does, by asking the view for accessibility focus on a node, and
+        // presses a node the way a double tap does, by asking for its click.
+        if (intent.getStringExtra("screen") in setOf("table", "overlays") && (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
             val receiver = object : BroadcastReceiver() {
                 override fun onReceive(context: Context, received: Intent) {
-                    received.getStringExtra("name")?.let { focusNode(window.decorView, it) }
+                    received.getStringExtra("name")?.let { askNode(window.decorView, it, AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS) }
+                    received.getStringExtra("click")?.let { askNode(window.decorView, it, AccessibilityNodeInfo.ACTION_CLICK) }
                 }
             }
             androidx.core.content.ContextCompat.registerReceiver(this, receiver, IntentFilter("bot.ouro.shop.FOCUS"), androidx.core.content.ContextCompat.RECEIVER_EXPORTED)
@@ -128,16 +132,18 @@ class MainActivity : ComponentActivity() {
 }
 
 @OptIn(InternalComposeUiApi::class)
-private fun focusNode(decor: View, prefix: String) {
+private fun askNode(decor: View, prefix: String, action: Int) {
     fun root(view: View): RootForTest? =
         view as? RootForTest ?: (view as? ViewGroup)?.let { group -> (0 until group.childCount).firstNotNullOfOrNull { root(group.getChildAt(it)) } }
+    fun name(node: SemanticsNode) = node.config.getOrNull(SemanticsProperties.ContentDescription)?.firstOrNull()
+        ?: node.config.getOrNull(SemanticsProperties.Text)?.firstOrNull()?.text?.takeIf { node.config.contains(SemanticsActions.OnClick) }
     fun find(node: SemanticsNode): SemanticsNode? =
-        if (node.config.getOrNull(SemanticsProperties.ContentDescription)?.firstOrNull()?.let { it == prefix || it.startsWith("$prefix,") } == true) node
+        if (name(node)?.let { it == prefix || it.startsWith("$prefix,") } == true) node
         else node.children.firstNotNullOfOrNull { find(it) }
     val host = root(decor) ?: run { android.util.Log.i("OuroFocus", "no root"); return }
     val target = find(host.semanticsOwner.rootSemanticsNode) ?: run { android.util.Log.i("OuroFocus", "no node for $prefix"); return }
-    val done = (host as View).accessibilityNodeProvider?.performAction(target.id, AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)
-    android.util.Log.i("OuroFocus", "$prefix -> ${target.config.getOrNull(SemanticsProperties.ContentDescription)} id=${target.id} done=$done")
+    val done = (host as View).accessibilityNodeProvider?.performAction(target.id, action, null)
+    android.util.Log.i("OuroFocus", "$prefix -> ${name(target)} id=${target.id} done=$done")
 }
 
 /** A sortable grid and a sorted one, for TalkBack to read on CI. */
@@ -158,13 +164,14 @@ private fun Heading(text: String) {
 private fun OverlaysScreen() {
     var open by remember { mutableStateOf<String?>(null) }
     var last by remember { mutableStateOf("Nothing yet") }
+    var title by remember { mutableStateOf("Lemon orzo") }
     Heading("Overlays")
     OuroButton("Edit recipe", onPress = { open = "dialog" }, Modifier.testTag("open-dialog"))
     OuroButton("Save to cookbook", onPress = { open = "sheet" }, Modifier.testTag("open-sheet"))
     OuroButton("Delete recipe", onPress = { open = "confirm" }, Modifier.testTag("open-confirm"), tone = OuroTone.Destructive)
     BasicText(last, Modifier.testTag("overlay-last"), style = TextStyle(color = Ouro.look.colors.mutedForeground, fontSize = 14.sp))
-    OuroDialog(open == "dialog", onClose = { open = null; last = "Dialog closed: $it" }, title = "Edit recipe", description = "Change the title and the notes.", presentation = OuroPresentation.Dialog)
-    OuroSheet(open == "sheet", onClose = { open = null; last = "Sheet closed: $it" }, title = "Save to cookbook")
+    OuroDialog(open == "dialog", onClose = { open = null; last = "Dialog closed: $it" }, title = "Edit recipe", description = "Change the title and the notes.", presentation = OuroPresentation.Dialog) { OuroTextField("Title", title, { title = it }) }
+    OuroSheet(open == "sheet", onClose = { open = null; last = "Sheet closed: $it" }, title = "Save to cookbook", description = "It stays there until you take it out.")
     OuroConfirmDialog(open == "confirm", onConfirm = { open = null; last = "Deleted" }, onClose = { open = null; last = "Kept" }, title = "Delete recipe?", confirmLabel = "Delete", description = "This can't be undone.", tone = OuroTone.Destructive)
 }
 

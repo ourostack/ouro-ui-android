@@ -44,6 +44,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.collapse
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.expand
@@ -69,7 +70,7 @@ data class OuroSelectOption(val value: String, val label: String)
 /**
  * A button that shows the chosen words (or the [placeholder]) and a chevron, and opens a menu of [options] below it.
  * The button is at least 48 dp tall. TalkBack names it by its [label] (", required" when [required]) as a dropdown
- * with the expand action, and reads the chosen words, then the [error], then the [description] as its state. Each option is
+ * that is expanded or collapsed, and reads the chosen words, then the [error], then the [description] as its state. Each option is
  * a menu item that says whether it is selected. Space, Enter or Down opens the menu, the arrows move, Enter chooses
  * and Escape closes it and returns focus to the button. The button takes the accent fill while pressed and never
  * scales. [hideLabel] hides the words but keeps the name. Use [OuroTabs] instead when the choices are views of the
@@ -164,7 +165,8 @@ fun OuroSelect(
                         role = Role.DropdownList
                         if (spoken != null) stateDescription = spoken
                         if (error != null) this.error(error)
-                        expand { if (enabled) open = true; enabled }
+                        // Which of the two a node offers is how TalkBack and agents know whether it is open.
+                        if (open) collapse { open = false; true } else expand { if (enabled) open = true; enabled }
                     },
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,

@@ -38,6 +38,16 @@ swipe() { # <n> <next|previous>
 }
 steps=(next next next next next previous previous)
 for i in "${!steps[@]}"; do swipe "$((i + 1))" "${steps[$i]}"; done
+# what TalkBack says as a dialog opens: one whose text box takes focus, and one it reads from the top
+panel() { # <case> <button> [touch]: by keyboard unless touch, when nothing has focus as the panel opens
+  adb shell am force-stop bot.ouro.shop; sleep 1
+  adb shell am start -W -n bot.ouro.shop/.MainActivity --es screen overlays > /dev/null; sleep 6
+  if [ "${3:-}" != touch ]; then adb shell input keyevent KEYCODE_TAB; sleep 2; fi
+  adb logcat -c
+  adb shell am broadcast -a bot.ouro.shop.FOCUS -p bot.ouro.shop --es click "'$2'" > /dev/null; sleep 6
+  spoken > "$EV/speech-$1.txt"; adb logcat -d | grep -E OuroFocus >> "$EV/focus-calls.txt"
+}
+panel dialog "Edit recipe"; panel confirm "Delete recipe"; panel confirm-touch "Delete recipe" touch; panel sheet "Save to cookbook"
 adb logcat -d | grep -iE "talkback|accessib" | cut -c1-240 > "$EV/tb-log.txt"
 status=0
 if grep -qE "no node|no root" "$EV/focus-calls.txt"; then echo "TalkBack focus hook found no node"; status=1; fi
@@ -48,6 +58,15 @@ check() { # <case> <expected phrase>
 check header "Recipe, Column heading"
 check sorted "Serves, sorted descending"
 check row "Herb salad, 10 min, 2, Row 3"
+# the first two things said are the title and the description, and the description is said once
+checkpanel() { # <case> <title> <description>
+  if [ "$(head -2 "$EV/speech-$1.txt")" = "$2"$'\n'"$3" ] && [ "$(grep -cF "$3" "$EV/speech-$1.txt")" = 1 ]; then echo "TalkBack case $1: PASS expected \"$2\", then \"$3\" once"
+  else echo "TalkBack case $1: FAIL expected \"$2\", then \"$3\" once"; status=1; fi
+}
+checkpanel dialog "Edit recipe" "Change the title and the notes."
+checkpanel confirm "Delete recipe?" "This can't be undone."
+checkpanel confirm-touch "Delete recipe?" "This can't be undone."
+checkpanel sheet "Save to cookbook" "It stays there until you take it out."
 # reading order: header cells, then the rows, newest sort first
 checknav() { # <n> <expected phrase>
   if grep -qF "$2" "$EV/nav-$1.txt"; then echo "TalkBack case swipe-$1 (${steps[$(($1 - 1))]}): PASS expected \"$2\""
@@ -60,7 +79,7 @@ checknav 4 "Herb salad, 10 min, 2, Row 3"
 checknav 5 "Braised short ribs"
 checknav 6 "Herb salad, 10 min, 2, Row 3"
 checknav 7 "Rye bread, 18 h, 8, Row 2"
-for f in header sorted row; do echo "== $f"; cat "$EV/speech-$f.txt"; done
+for f in header sorted row dialog confirm confirm-touch sheet; do echo "== $f"; cat "$EV/speech-$f.txt"; done
 adb logcat -d > "$EV/logcat-full.txt" 2>&1
 adb shell dumpsys input | grep -iE "keyboard|Device [0-9-]+:" | head -30 > "$EV/a11y.txt"; adb shell dumpsys activity service com.android.talkback/com.google.android.marvin.talkback.TalkBackService | head -80 >> "$EV/a11y.txt"; adb shell dumpsys accessibility | head -30 >> "$EV/a11y.txt" 2>&1
 exit $status
