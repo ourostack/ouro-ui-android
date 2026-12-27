@@ -1,33 +1,23 @@
 # Releasing
 
-Releases are tags `vX.Y.Z` on `main`, published as GitHub releases by `.github/workflows/release.yml`.
+Merge to `main`, and the release follows by itself. Nobody tags, picks a version or writes a version pull request.
 
-1. Merge everything for the release through pull requests, and wait for `main`'s CI to pass, `emulator` included.
-   That job is the proof on Android: the X-ray on an Android 17 emulator (what AppFunctions Android indexed, the
-   buttons on screen, an agent's call through the same handler a person presses, the consequential action's
-   confirmation and the person-only refusal), and pictures of each screen. The `build` job proves core's claims for every component and checks the
-   snapshots in light, dark, increased contrast and 200% text.
-2. In a pull request, set `ouro.version` in `gradle.properties` to the new version and write the notes in
-   `docs/releases/vX.Y.Z.md`.
-3. Check the next free tag (`git ls-remote --tags origin`), then tag and push:
+When CI ends on `main`, `.github/workflows/next-release.yml` takes the newest commit whose CI run passed. If something apps get has changed since the last release (the two libraries' sources, or the build files their Maven files are made from), it tags that commit and starts `.github/workflows/release.yml` on the tag. A change to the docs, a test, the sample or the vendored specs alone releases nothing.
 
-   ```sh
-   git tag -a vX.Y.Z -m "vX.Y.Z: <one line>" <commit>
-   git push origin vX.Y.Z
-   ```
+- **The version** comes from the change. Public API that is new or different makes a minor version, and anything else a patch. For a change that breaks apps without changing the API, start the pull request's title with `Breaking:`, which makes a minor version while the kit is 0.x and a major one from 1.0.
+- **The notes** list the titles of the pull requests that reach apps, so write a title an app's author understands. When an app has to do something, add it to the release's notes on GitHub once it is out.
+- **CI is the proof.** Its `emulator` job is the proof on Android: the X-ray on an Android 17 emulator (what AppFunctions Android indexed, the buttons on screen, an agent's call through the same handler a person presses, the consequential action's confirmation and the person-only refusal), and pictures of each screen. The `build` job proves core's claims for every component and checks the snapshots in light, dark, increased contrast and 200% text.
 
-   The release workflow checks the tag matches `ouro.version` and has notes, runs the tests, builds the Maven files
-   for `bot.ouro.ui:ouro-actions` and `bot.ouro.ui:ouro-hx`, and creates the release with them attached. Its `central`
-   job signs those files and publishes them to Maven Central (below). It then
-   publishes every release's Maven files to GitHub Pages as one Maven repository (its own jobs, so a failed deploy reruns
-   alone; to rebuild and deploy the site by hand, run the Release workflow on `main` from the Actions tab):
+The Release workflow runs the tests, builds the Maven files for `bot.ouro.ui:ouro-actions` and `bot.ouro.ui:ouro-hx`, and creates the release with them attached. Its `central` job signs those files and publishes them to Maven Central (below), and its `readme` job then moves the README's install lines through a pull request that merges itself. It also publishes every release's Maven files to GitHub Pages as one Maven repository, in its own jobs, so a failed deploy reruns alone. To rebuild and deploy the site by hand, run the Release workflow on `main` from the Actions tab:
 
-   ```kotlin
-   repositories { maven { url = uri("https://ourostack.github.io/ouro-ui-android/maven") } }
-   dependencies { implementation("bot.ouro.ui:ouro-hx:X.Y.Z") }
-   ```
+```kotlin
+repositories { maven { url = uri("https://ourostack.github.io/ouro-ui-android/maven") } }
+dependencies { implementation("bot.ouro.ui:ouro-hx:X.Y.Z") }
+```
 
-4. Wait for the release workflow to pass. A failure with no open issue is a bug: file it before anything is rerun.
+## When one doesn't go out
+
+An issue titled "An Ouro UI for Android release didn't go out by itself" says why and what to run. It closes when a release goes out. A release that fails before it is published takes its tag back and is tried again when CI next ends on `main`, or within six hours. To look now, run `gh workflow run next-release.yml`.
 
 ## What a release can't prove
 
