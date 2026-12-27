@@ -74,16 +74,27 @@ class SameScreenTest {
 
     private fun AccessibilityNodeInfo.children() = (0 until childCount).mapNotNull { getChild(it) }
 
+    private fun AccessibilityNodeInfo.control(): String? = when (className) {
+        "android.widget.Button" -> "button"
+        "android.widget.CheckBox", "android.widget.Switch" -> "checkbox"
+        "android.widget.EditText" -> "textbox"
+        else -> null
+    }
+
+    /** A control that holds other nodes is a plain View to Android: Compose puts its role on a wordless node inside it. */
+    private fun AccessibilityNodeInfo.roleInside() = children()
+        .firstNotNullOfOrNull { c -> c.control().takeIf { !c.landsOn() && c.text.isNullOrEmpty() && c.contentDescription.isNullOrEmpty() } }
+
     private fun AccessibilityNodeInfo.role(): String? = when {
         isHeading -> "heading"
-        className == "android.widget.Button" -> "button"
-        className == "android.widget.CheckBox" || className == "android.widget.Switch" -> "checkbox"
-        className == "android.widget.EditText" -> "textbox"
+        control() != null -> control()
+        landsOn() && roleInside() != null -> roleInside()
         className == "android.widget.ImageView" -> "image"
         className == "android.widget.ProgressBar" -> "progressbar"
         collectionInfo != null -> "group"
         collectionItemInfo != null -> "listitem"
         !text.isNullOrEmpty() -> "text"
+        landsOn() && !isClickable && !isFocusable && name().isNotEmpty() -> "text"
         else -> null
     }
 
@@ -119,14 +130,15 @@ class SameScreenTest {
         return all.indices.sortedWith(compareBy({ key[it] }, { all[it].depth }, { it })).map { all[it].node to all[it].inside }
     }
 
+    private val density get() = instrumentation.targetContext.resources.displayMetrics.density
+
     private fun read(): List<Node> {
-        val density = instrumentation.targetContext.resources.displayMetrics.density
         val frame = rule.onNodeWithTag("journey").fetchSemanticsNode().positionOnScreen
         fun dp(px: Float) = (px / density * 100).roundToInt() / 100.0
         val root = automation.rootInActiveWindow ?: return emptyList()
         return inReadingOrder(root).filter { (n, inside) -> !inside && n.isVisibleToUser }.mapNotNull { (n, _) ->
             val role = n.role()
-            check(role != null || !(n.isClickable || n.isFocusable)) { "a control with no role core has a name for: $n" }
+            check(role != null || !n.landsOn()) { "a stop with no role core has a name for: $n" }
             if (role == null) return@mapNotNull null
             val b = Rect().also { n.getBoundsInScreen(it) }
             val states = listOfNotNull("checked".takeIf { n.isCheckable && n.isChecked }, "disabled".takeIf { !n.isEnabled }, "focused".takeIf { n.isFocused }, "invalid".takeIf { n.isContentInvalid }, "selected".takeIf { n.isSelected })
@@ -190,7 +202,7 @@ class SameScreenTest {
             true to opened { press("Tab"); walk(press("Enter")) },
         )
         val out = JSONObject()
-        opened { first ->
+        val size = opened { first ->
             for ((i, step) in steps.withIndex()) {
                 val nodes = if (i == 0) first else press(step.getString("key"))
                 val stops = order.getValue(nodes.any { it.role == "button" && it.name == "Untitled recipe" })
@@ -204,11 +216,11 @@ class SameScreenTest {
                     }
                 }))
             }
+            rule.onNodeWithTag("journey").fetchSemanticsNode().size
         }
-        val screen = journey.getJSONObject("screen")
         val reading = JSONObject()
             .put("journey", journey.getString("name")).put("version", journey.getString("version")).put("platform", "android")
-            .put("screen", JSONObject().put("width", screen.getInt("width")).put("height", screen.getInt("height")))
+            .put("screen", JSONObject().put("width", (size.width / density).roundToInt()).put("height", (size.height / density).roundToInt()))
             .put("steps", out)
         val folder = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: error("no additionalTestOutputDir: run this with Gradle's connectedDebugAndroidTest")
         File(folder).mkdirs()

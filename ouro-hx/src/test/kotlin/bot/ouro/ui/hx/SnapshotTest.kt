@@ -32,13 +32,14 @@ class SnapshotTest {
     @Test
     fun components_in_light_dark_increased_contrast_and_large_text() {
         var setting by mutableStateOf(LIGHT)
-        rule.setContent { Gallery(setting, overlays = false) }
-        for (s in listOf(LIGHT, DARK, CONTRAST, CONTRAST_DARK, TEXT_200)) {
+        var kind by mutableStateOf("button")
+        rule.setContent { Gallery(setting, only = kind) }
+        // One component at a time: all of them at 200% run past the window, and what is past it can't be pictured.
+        for (k in listOf("button", "badge", "card", "page-header", "item", "checkbox", "text-field", "select", "switch", "field", "separator", "description-list", "tabs", "tab-bar", "sidebar", "item-group", "swipe-actions", "reorderable", "conversation-list")) for (s in listOf(LIGHT, DARK, CONTRAST, CONTRAST_DARK, TEXT_200)) {
+            kind = k
             setting = s
             rule.waitForIdle()
-            for (kind in listOf("button", "badge", "card", "page-header", "item", "checkbox", "text-field", "select", "switch", "field", "separator", "description-list", "tabs", "tab-bar", "sidebar", "item-group", "swipe-actions", "reorderable", "conversation-list")) {
-                rule.onNodeWithTag("gallery-$kind").captureRoboImage("src/test/snapshots/$kind-${s.id}.png")
-            }
+            rule.onNodeWithTag("gallery-$k").captureRoboImage("src/test/snapshots/$k-${s.id}.png")
         }
     }
 
