@@ -244,7 +244,7 @@ fun OuroConversationList(
             // Not built yet, as in a long list: bring it into view, then focus it.
             if (virtual) scroll.scrollToItem(focus.keys.indexOf(ConversationFocus.row(key)).coerceAtLeast(0))
             withFrameNanos {}
-            if (!OuroFocusPlace.held(view) || focus.at != key) focus.to(key)
+            if (OuroFocusPlace.adrift(view) || focus.at != key) focus.to(key)
         }
     }
     val forward = if (LocalLayoutDirection.current == LayoutDirection.Rtl) Key.DirectionLeft else Key.DirectionRight
@@ -254,7 +254,7 @@ fun OuroConversationList(
             if (s.hasFocus) { if (focus.at == null) focus.at = focus.stop; return@onFocusChanged }
             val next = focus.successor()
             focus.at = next
-            if (next != null) scope.launch { withFrameNanos {}; if (!OuroFocusPlace.held(view)) go(next) }
+            if (next != null) scope.launch { withFrameNanos {}; if (OuroFocusPlace.adrift(view)) go(next) }
         }
         .onKeyEvent { e ->
             if (e.type != KeyEventType.KeyDown) return@onKeyEvent false

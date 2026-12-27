@@ -9,6 +9,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -123,7 +124,7 @@ fun OuroTabs(
             "behind" to OuroColor.hex(behind),
             "pressScale" to pressScale,
         )
-    }
+    }.focusGroup() // A group, so focus moving from tab to tab never reads as leaving the row.
     val item: @Composable (OuroTab, Modifier) -> Unit = { tab, m ->
         val stopHere = Modifier.focusRequester(requesters.getOrPut(tab.value) { FocusRequester() }).focusProperties { canFocus = tab.value == (at?.takeIf { it in enabled } ?: stopNow) }
         OuroTabItem(tab, tab.value == value, vertical, selectedColor, unselectedColor, pressScale, m, stopHere) { onValueChange(tab.value) }

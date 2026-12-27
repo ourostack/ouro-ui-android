@@ -3,6 +3,7 @@
 package bot.ouro.ui.hx
 
 import android.view.View
+import androidx.compose.foundation.focusGroup
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -10,6 +11,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -36,10 +38,15 @@ import androidx.compose.ui.semantics.getOrNull
  * nothing follows.
  */
 internal class OuroFocusPlace private constructor(private val view: View, private val held: Int, private val before: List<Int>) {
-    /** Focuses the control or what took its place, unless something else has focus already. [prefer] says what to try first. */
-    fun restore(prefer: ((SemanticsNode) -> Boolean)? = null) {
+    /**
+     * Focuses the control or what took its place, unless focus was moved somewhere else already. [lost] says that the
+     * control with focus went away, by default when the held one did: Android then focuses the window's first control,
+     * which nobody chose, so that doesn't count as moved. [prefer] says what to try first.
+     */
+    fun restore(prefer: ((SemanticsNode) -> Boolean)? = null, lost: Boolean? = null) {
         val stops = stops(view)
-        if (stops.any(::isFocused)) return
+        val now = stops.indexOfFirst(::isFocused)
+        if (now > 0 || now == 0 && !(lost ?: stops.none { it.id == held })) return
         if (stops.firstOrNull { it.id == held }?.let(::focus) == true) return
         val at = before.firstNotNullOfOrNull { id -> stops.indexOfFirst { it.id == id }.takeIf { it >= 0 } } ?: -1
         val nearest = stops.drop(at + 1) + stops.take(at + 1).asReversed()
@@ -57,6 +64,9 @@ internal class OuroFocusPlace private constructor(private val view: View, privat
 
         /** Focuses the first control in [view]'s window that takes focus. */
         fun first(view: View): Boolean = stops(view).any(::focus)
+
+        /** Whether no control in [view]'s window was given focus: none has it, or only the first, where Android puts it when the one that had it goes. */
+        fun adrift(view: View): Boolean = stops(view).indexOfFirst(::isFocused) <= 0
 
         /** Whether anything in [view]'s window has keyboard focus. */
         fun held(view: View): Boolean = stops(view).any(::isFocused)
@@ -79,16 +89,36 @@ internal class OuroFocusPlace private constructor(private val view: View, privat
     }
 }
 
-/** While it is in the composition, remembers what has focus in this window; when it leaves, gives focus back there or to what took its place. */
+/**
+ * While it is in the composition, remembers what has focus in this window; when it leaves, gives focus back there or to what
+ * took its place. [inside] is for a surface in the page's own window: whether focus was in it when it left.
+ */
 @Composable
-internal fun OuroFocusReturn(prefer: ((SemanticsNode) -> Boolean)? = null) {
+internal fun OuroFocusReturn(prefer: ((SemanticsNode) -> Boolean)? = null, inside: OuroFocusInside? = null) {
     val view = LocalView.current
     val first by rememberUpdatedState(prefer)
     DisposableEffect(view) {
         val place = OuroFocusPlace.of(view)
         // After the frame that takes the surface away, and with it whatever its action removed.
-        onDispose { place?.let { p -> view.post { p.restore(first) } } }
+        onDispose {
+            inside?.left = true
+            place?.let { p -> view.post { p.restore(first, inside?.held) } }
+        }
     }
+}
+
+/** Follows whether focus is inside a surface, and still says so once the surface and what had focus in it are gone. */
+internal class OuroFocusInside(private val view: View) {
+    var held = false
+        private set
+    var left = false
+    private var now = false
+
+    // What leaves loses focus as it goes, so a loss counts only once the surface has outlived it.
+    val modifier = Modifier.onFocusChanged {
+        now = it.hasFocus
+        if (now) held = true else view.post { if (!left) held = now }
+    }.focusGroup()
 }
 
 /** Tab and Shift+Tab move focus on, where a text box of several lines would write a tab. */

@@ -216,12 +216,14 @@ internal fun Modifier.closesOnEscape(onEscape: () -> Unit): Modifier = onPreview
  */
 @Composable
 internal fun OuroBeside(onEscape: () -> Unit, onOutside: (() -> Unit)?, alignment: Alignment, content: @Composable () -> Unit) {
-    OuroFocusReturn()
+    val view = LocalView.current
+    val inside = remember(view) { OuroFocusInside(view) }
+    OuroFocusReturn(inside = inside)
     val window = LocalWindowInfo.current.containerSize
     Layout(
         content = {
             Box(if (onOutside != null) Modifier.seesPresses(onOutside) else Modifier)
-            Box(Modifier.closesOnEscape(onEscape).consumePresses()) { content() }
+            Box(Modifier.then(inside.modifier).closesOnEscape(onEscape).consumePresses()) { content() }
         },
         modifier = Modifier.zIndex(1f),
     ) { (outside, panel), constraints ->
