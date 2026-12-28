@@ -1,5 +1,6 @@
 package bot.ouro.ui.hx
 
+import androidx.compose.runtime.Immutable
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -30,8 +31,7 @@ enum class OuroUpdateAction(val wire: String) { Check("check"), Download("downlo
  * neither.
  *
  * @param current the version running now.
- * @param version the version on offer, downloading, ready or just installed. Leave it out until one is found: a failure
- * without it reads as a failed check.
+ * @param version the version on offer, downloading, ready or just installed. Leave it out until one is found.
  * @param channel the release channel's name, such as "Beta".
  * @param checked when the last check was, written for the reader: "Checked 9:41 AM".
  * @param progress how far [OuroUpdateState.Installing] has got, from 0 to 1. Leave it out while unknown; a negative number
@@ -42,7 +42,10 @@ enum class OuroUpdateAction(val wire: String) { Check("check"), Download("downlo
  * @param onDownload starts the download.
  * @param onRelaunch restarts the app on the new version. Return before the app ends, or an agent never gets its answer.
  * Leave it out when Android restarts the app itself.
+ * @param before the state a [OuroUpdateState.Failed] update came from, which is how [status] knows what failed. [copy]
+ * fills it in, so pass it only when you build a failed update from nothing. It counts for nothing in any other state.
  */
+@Immutable
 data class OuroUpdate(
     val appName: String,
     val state: OuroUpdateState,
@@ -56,7 +59,13 @@ data class OuroUpdate(
     val onCheck: (() -> Unit)? = null,
     val onDownload: (() -> Unit)? = null,
     val onRelaunch: (() -> Unit)? = null,
+    private var before: OuroUpdateState? = null,
 ) {
+    // Each value notes its own state, and copy hands the note on, so a failed copy knows what it was a copy of.
+    init {
+        if (state != OuroUpdateState.Failed) before = state
+    }
+
     internal val fraction: Float? get() = progress?.takeIf { state == OuroUpdateState.Installing && it >= 0f }?.coerceAtMost(1f)
     internal val why: String? get() = message?.takeIf { state == OuroUpdateState.Failed || state == OuroUpdateState.Unavailable }
 
@@ -80,7 +89,11 @@ data class OuroUpdate(
             OuroUpdateState.ReadyToRelaunch -> if (version == null) "The update is ready to install." else "Update $version is ready to install."
             OuroUpdateState.Installed -> if (version == null) "$appName was updated." else "$appName was updated to $version."
             OuroUpdateState.Unavailable -> "Updates are unavailable."
-            OuroUpdateState.Failed -> if (version == null) "Couldn't check for updates." else "Update $version failed."
+            OuroUpdateState.Failed -> when (before) {
+                OuroUpdateState.Checking -> "Couldn't check for updates."
+                OuroUpdateState.Installing, OuroUpdateState.ReadyToRelaunch -> if (version == null) "The update failed." else "Update $version failed."
+                else -> "The update check or install failed."
+            }
         }
 
     /**
@@ -104,8 +117,11 @@ data class OuroUpdate(
         }
     }
 
-    /** The update as data for an agent, in the fields web's `describeUpdate` uses. `progress` is null while unknown. */
-    fun toJson(): JSONObject = JSONObject().put("state", state.wire).put("label", state.label).apply {
+    /**
+     * The update as data for an agent, in the fields web's `describeUpdate` uses, and `status`, the sentence people see.
+     * `progress` is null while unknown.
+     */
+    fun toJson(): JSONObject = JSONObject().put("state", state.wire).put("label", state.label).put("status", status).apply {
         current?.let { put("current", it) }
         version?.let { put("version", it) }
         when (state) {
