@@ -11,7 +11,7 @@ internal fun ouroTextStyle(
     fontSize: TextUnit = TextUnit.Unspecified,
     lineHeight: TextUnit = TextUnit.Unspecified,
     fontWeight: FontWeight? = null,
-    textAlign: TextAlign? = null,
+    textAlign: TextAlign = TextAlign.Unspecified,
 ): TextStyle = TextStyle(
     color = color,
     fontSize = fontSize,
