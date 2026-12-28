@@ -64,6 +64,7 @@ class OuroUpdateSurfaceTest {
         message = "Your connection dropped.".takeIf { state == OuroUpdateState.Failed },
         whatsNew = "Shopping lists sort by aisle.\nScanning is faster.",
         onCheck = { done += "check" }, onDownload = { done += "download" }, onRelaunch = { done += "relaunch" },
+        before = OuroUpdateState.Installing,
     )
 
     private val pressable = hasClickAction()
@@ -106,6 +107,41 @@ class OuroUpdateSurfaceTest {
         assertTrue(at(OuroUpdateState.Checking).toJson().isNull("progress") && at(OuroUpdateState.Checking).toJson().has("progress"))
         assertNull(at(OuroUpdateState.Installing).action)
         assertTrue("an old failure's reason isn't told of the next check", !at(OuroUpdateState.Checking).copy(message = "Your connection dropped.").toJson().has("message"))
+    }
+
+    @Test
+    fun a_failure_names_the_step_it_came_from_whether_or_not_there_is_a_version() {
+        fun fails(from: OuroUpdateState, version: String?) = at(from).copy(version = version).copy(state = OuroUpdateState.Failed, message = "No network.")
+        val lines = listOf(
+            Triple(OuroUpdateState.Checking, null, "Couldn't check for updates."),
+            Triple(OuroUpdateState.Checking, "1.4", "Couldn't check for updates."),
+            Triple(OuroUpdateState.Installing, "1.4", "Update 1.4 failed."),
+            Triple(OuroUpdateState.Installing, null, "The update failed."),
+            Triple(OuroUpdateState.ReadyToRelaunch, "1.4", "Update 1.4 failed."),
+            Triple(OuroUpdateState.Current, "1.4", "The update check or install failed."),
+        )
+        rule.setContent { OuroTheme { OuroUpdateSurface(update) } }
+        assertEquals(lines, lines.map { (from, version) -> Triple(from, version, fails(from, version).status) })
+        for ((from, version, line) in lines) {
+            update = fails(from, version)
+            shown(line).assertExists()
+            assertEquals(line, update.toJson().getString("status"))
+            assertEquals("Can't download now. $line What can be done now: check.", update.run("download"))
+        }
+    }
+
+    @Test
+    fun a_second_failure_names_its_own_step_and_a_new_reason_keeps_it() {
+        val check = at(OuroUpdateState.Checking).copy(state = OuroUpdateState.Failed)
+        assertEquals("Couldn't check for updates.", check.copy(message = "No network.").status)
+        val install = check.copy(state = OuroUpdateState.Checking).copy(state = OuroUpdateState.UpdateAvailable).copy(state = OuroUpdateState.Installing)
+        assertEquals("Update 1.4 failed.", install.copy(state = OuroUpdateState.Failed).status)
+    }
+
+    @Test
+    fun a_failure_built_from_nothing_names_both_steps_unless_told_which() {
+        assertEquals("The update check or install failed.", OuroUpdate("Pantry", OuroUpdateState.Failed, version = "1.4").status)
+        assertEquals("Couldn't check for updates.", OuroUpdate("Pantry", OuroUpdateState.Failed, version = "1.4", before = OuroUpdateState.Checking).status)
     }
 
     @Test
