@@ -64,6 +64,7 @@ class OuroUpdateSurfaceTest {
         message = "Your connection dropped.".takeIf { state == OuroUpdateState.Failed },
         whatsNew = "Shopping lists sort by aisle.\nScanning is faster.",
         onCheck = { done += "check" }, onDownload = { done += "download" }, onRelaunch = { done += "relaunch" },
+        before = OuroUpdateState.Installing,
     )
 
     private val pressable = hasClickAction()
@@ -124,6 +125,7 @@ class OuroUpdateSurfaceTest {
         for ((from, version, line) in lines) {
             update = fails(from, version)
             shown(line).assertExists()
+            assertEquals(line, update.toJson().getString("status"))
             assertEquals("Can't download now. $line What can be done now: check.", update.run("download"))
         }
     }
@@ -134,6 +136,12 @@ class OuroUpdateSurfaceTest {
         assertEquals("Couldn't check for updates.", check.copy(message = "No network.").status)
         val install = check.copy(state = OuroUpdateState.Checking).copy(state = OuroUpdateState.UpdateAvailable).copy(state = OuroUpdateState.Installing)
         assertEquals("Update 1.4 failed.", install.copy(state = OuroUpdateState.Failed).status)
+    }
+
+    @Test
+    fun a_failure_built_from_nothing_names_both_steps_unless_told_which() {
+        assertEquals("The update check or install failed.", OuroUpdate("Pantry", OuroUpdateState.Failed, version = "1.4").status)
+        assertEquals("Couldn't check for updates.", OuroUpdate("Pantry", OuroUpdateState.Failed, version = "1.4", before = OuroUpdateState.Checking).status)
     }
 
     @Test

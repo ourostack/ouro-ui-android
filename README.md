@@ -166,7 +166,8 @@ OuroUpdateSurface(update, presentation = OuroUpdatePresentation.Prominent)     /
 ```
 
 - **Set `Checking` or `Installing` as soon as the work starts.** The button turns busy and can't start it twice.
-- **After a failure the button is "Try again", which calls `onCheck`,** because the offer may have changed since. Clear `version` when a check starts, so a failed check doesn't read as a failed update. Leave a check nobody asked for as it was when it fails; the banner would tell people about it.
+- **After a failure the button is "Try again", which calls `onCheck`,** because the offer may have changed since. Leave a check nobody asked for as it was when it fails; the banner would tell people about it.
+- **Go to `Failed` with `copy`, as `check` does above.** The copy remembers whether you were checking or installing, so the line says which failed. If you build a new `OuroUpdate` for each state instead, pass `before = OuroUpdateState.Checking` or `before = OuroUpdateState.Installing` with `Failed`; without it the line says "The update check or install failed."
 - **On the first launch of a new version set `Installed`,** and `Current` on the next. The banner's Done button closes it for this screen.
 
 An agent does the same through your app's own actions. Return `updater.update.value.toJson()` from the one that reads the update, and `updater.update.value.run("check")`, `run("download")` or `run("relaunch")` from the ones that act, on the main thread and from the value at that moment. Each result says what happened, or why it can't and what can be done now. "Update the app" is a check, a download and a relaunch, with a read between them until the state changes. Say in your relaunch action's description that what is open closes.
