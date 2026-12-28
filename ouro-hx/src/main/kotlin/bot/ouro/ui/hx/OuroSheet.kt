@@ -89,7 +89,7 @@ fun OuroSheet(
                     val away = (1f - enter) * (if (vertical) size.height else size.width)
                     val sign = if (side == OuroSide.Bottom || side == OuroSide.Right) 1f else -1f
                     if (vertical) translationY = sign * away else translationX = sign * away
-                },
+                }.dragToDismiss(side) { onClose(OuroCloseReason.Drag) },
                 footer, content, rememberScrollState(), onDismiss = { onClose(OuroCloseReason.Escape) },
             )
         }
