@@ -1,0 +1,38 @@
+name: Dependencies
+
+# GitHub can't read a Gradle build's dependencies by itself, so this tells it what the published libraries ship with. GitHub
+# then lists them in the bill of materials it exports, and warns about known vulnerabilities in them.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "**/*.gradle.kts"
+      - gradle/**
+      - .github/workflows/dependencies.yml
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+
+jobs:
+  submit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/dependency-submission@v6
+        env:
+          # What an app that adds the libraries gets, without the build's plugins, the tests and the sample. Gradle itself is
+          # always listed, as a development dependency.
+          DEPENDENCY_GRAPH_INCLUDE_PROJECTS: ":ouro-(actions|hx)"
+          DEPENDENCY_GRAPH_INCLUDE_CONFIGURATIONS: releaseRuntimeClasspath
+        with:
+          cache-disabled: true
