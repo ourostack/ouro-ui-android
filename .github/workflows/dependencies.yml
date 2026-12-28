@@ -30,7 +30,8 @@ jobs:
           java-version: 21
       - uses: gradle/actions/dependency-submission@v6
         env:
-          # What an app that adds the libraries gets, without the build's own tools, the tests and the sample.
+          # What an app that adds the libraries gets, without the build's plugins, the tests and the sample. Gradle itself is
+          # always listed, as a development dependency.
           DEPENDENCY_GRAPH_INCLUDE_PROJECTS: ":ouro-(actions|hx)"
           DEPENDENCY_GRAPH_INCLUDE_CONFIGURATIONS: releaseRuntimeClasspath
         with:
