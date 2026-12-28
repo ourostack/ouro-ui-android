@@ -28,6 +28,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -35,6 +36,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -63,6 +68,7 @@ import bot.ouro.ui.hx.ouroTextStyle as TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
@@ -296,14 +302,43 @@ internal fun Modifier.dragToDismiss(side: OuroSide, onDismiss: () -> Unit): Modi
     var extent by remember { mutableFloatStateOf(1f) }
     val vertical = side == OuroSide.Top || side == OuroSide.Bottom
     val sign = if (side == OuroSide.Bottom || side == OuroSide.Right) 1f else -1f
+    val dismiss by rememberUpdatedState(onDismiss)
+    fun settle() {
+        val close = offset > extent / 3f
+        offset = 0f
+        if (close) dismiss()
+    }
+    // Let the body scroll first; only its unused drag moves the sheet. Once moving, it owns the return to rest.
+    val connection = remember(side) {
+        object : NestedScrollConnection {
+            fun move(available: Offset): Offset {
+                if (!vertical) return Offset.Zero
+                val before = offset
+                offset = (offset + sign * available.y).coerceAtLeast(0f)
+                return Offset(0f, sign * (offset - before))
+            }
+
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset =
+                if (source == NestedScrollSource.UserInput && offset > 0f) move(available) else Offset.Zero
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
+                if (source == NestedScrollSource.UserInput) move(available) else Offset.Zero
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (offset == 0f) return Velocity.Zero
+                settle()
+                return Velocity(0f, available.y)
+            }
+        }
+    }
     val state = rememberDraggableState { delta -> offset = (offset + sign * delta).coerceAtLeast(0f) }
     return this
         .onSizeChanged { extent = (if (vertical) it.height else it.width).toFloat().coerceAtLeast(1f) }
+        .nestedScroll(connection)
         .graphicsLayer {
             if (vertical) translationY = sign * offset else translationX = sign * offset
         }
         .draggable(state, if (vertical) Orientation.Vertical else Orientation.Horizontal, onDragStopped = {
-            if (offset > extent / 3f) onDismiss()
-            offset = 0f
+            settle()
         })
 }
