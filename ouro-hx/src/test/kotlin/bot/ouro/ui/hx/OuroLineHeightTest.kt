@@ -27,8 +27,10 @@ class OuroLineHeightTest {
                 OuroCard(title = "Title", description = "First line\nSecond line")
             }
         }
-        assertEquals(24f, rule.onNodeWithText("Title", useUnmergedTree = true).getUnclippedBoundsInRoot().height.value, 0.5f)
-        assertEquals(40f, rule.onNodeWithText("First line\nSecond line", useUnmergedTree = true).getUnclippedBoundsInRoot().height.value, 0.5f)
+        val title = rule.onNodeWithText("Title", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val description = rule.onNodeWithText("First line\nSecond line", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertEquals(24f, (title.bottom - title.top).value, 0.5f)
+        assertEquals(40f, (description.bottom - description.top).value, 0.5f)
     }
 
     @Test
