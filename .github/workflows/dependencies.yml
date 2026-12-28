@@ -4,7 +4,7 @@ name: Dependencies
 # then lists them in the bill of materials it exports, and warns about known vulnerabilities in them.
 on:
   push:
-    branches: [main, slugger-mini/bill-of-materials]
+    branches: [main]
     paths:
       - "**/*.gradle.kts"
       - gradle/**
