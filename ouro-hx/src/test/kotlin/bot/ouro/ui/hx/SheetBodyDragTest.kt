@@ -17,17 +17,23 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.assertExists
+import androidx.compose.ui.test.cancel
+import androidx.compose.ui.test.down
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.moveTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.up
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.junit.rules.TestWatcher
+import org.junit.runner.Description
 import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.annotation.Config
 
@@ -42,6 +48,11 @@ class SheetBodyDragTest(private val side: OuroSide, private val modal: Boolean) 
 
     @get:Rule
     val rule = createComposeRule()
+    @get:Rule
+    val result = object : TestWatcher() {
+        override fun succeeded(description: Description) { println("behaviour sheet/drag-scrollable-body: pass") }
+        override fun failed(failure: Throwable, description: Description) { println("behaviour sheet/drag-scrollable-body: FAIL") }
+    }
     private val closed = mutableListOf<OuroCloseReason>()
     private val sheet get() = rule.onNodeWithTag("sheet")
     private val vertical get() = side == OuroSide.Top || side == OuroSide.Bottom
@@ -92,17 +103,11 @@ class SheetBodyDragTest(private val side: OuroSide, private val modal: Boolean) 
 
     @Test
     fun body_drag_at_scroll_edge_dismisses_once() {
-        try {
-            draw()
-            atDismissEdge()
-            drag(0.5f)
-            sheet.assertDoesNotExist()
-            assertEquals(listOf(OuroCloseReason.Drag), closed)
-            println("behaviour sheet/drag-scrollable-body: pass")
-        } catch (failure: Throwable) {
-            println("behaviour sheet/drag-scrollable-body: FAIL")
-            throw failure
-        }
+        draw()
+        atDismissEdge()
+        drag(0.5f)
+        sheet.assertDoesNotExist()
+        assertEquals(listOf(OuroCloseReason.Drag), closed)
     }
 
     @Test
@@ -131,6 +136,61 @@ class SheetBodyDragTest(private val side: OuroSide, private val modal: Boolean) 
     }
 
     @Test
+    fun one_body_drag_scrolls_to_the_edge_then_dismisses() {
+        if (!vertical) return
+        draw()
+        val extent = sheet.fetchSemanticsNode().boundsInRoot.height
+        scrollTo(if (side == OuroSide.Bottom) extent * 0.05f else scrollMax() - extent * 0.05f)
+        drag(0.6f)
+        sheet.assertDoesNotExist()
+        assertEquals(listOf(OuroCloseReason.Drag), closed)
+    }
+
+    @Test
+    fun reversing_a_body_drag_returns_the_sheet_to_rest() {
+        draw()
+        atDismissEdge()
+        val before = sheet.fetchSemanticsNode().boundsInRoot
+        sheet.performTouchInput {
+            val sign = if (side == OuroSide.Bottom || side == OuroSide.Right) 1f else -1f
+            val start = if (vertical) Offset(width / 2f, height * if (sign > 0) 0.3f else 0.75f)
+                else Offset(width * if (sign > 0) 0.25f else 0.75f, height / 2f)
+            val delta = if (vertical) Offset(0f, sign * height * 0.45f) else Offset(sign * width * 0.45f, 0f)
+            down(start)
+            moveTo(start + delta, delayMillis = 300)
+            moveTo(start, delayMillis = 300)
+            up()
+        }
+        rule.waitForIdle()
+        sheet.assertExists()
+        assertTrue(closed.isEmpty())
+        assertEquals(before, sheet.fetchSemanticsNode().boundsInRoot)
+    }
+
+    @Test
+    fun cancelling_a_body_drag_past_the_threshold_does_not_dismiss() {
+        draw()
+        atDismissEdge()
+        val before = sheet.fetchSemanticsNode().boundsInRoot
+        sheet.performTouchInput {
+            val sign = if (side == OuroSide.Bottom || side == OuroSide.Right) 1f else -1f
+            val start = if (vertical) Offset(width / 2f, height * if (sign > 0) 0.3f else 0.75f)
+                else Offset(width * if (sign > 0) 0.25f else 0.75f, height / 2f)
+            val delta = if (vertical) Offset(0f, sign * height * 0.5f) else Offset(sign * width * 0.5f, 0f)
+            down(start)
+            moveTo(start + delta, delayMillis = 300)
+            cancel()
+        }
+        rule.waitForIdle()
+        sheet.assertExists()
+        assertTrue(closed.isEmpty())
+        assertEquals(before, sheet.fetchSemanticsNode().boundsInRoot)
+        drag(0.5f)
+        sheet.assertDoesNotExist()
+        assertEquals(listOf(OuroCloseReason.Drag), closed)
+    }
+
+    @Test
     fun body_drag_away_from_edge_scrolls_without_dismissing() {
         draw()
         atDismissEdge()
@@ -146,6 +206,20 @@ class SheetBodyDragTest(private val side: OuroSide, private val modal: Boolean) 
         draw()
         scrollTo(scrollMax() / 2f)
         drag(0.5f, padding = true)
+        sheet.assertDoesNotExist()
+        assertEquals(listOf(OuroCloseReason.Drag), closed)
+    }
+
+    @Test
+    fun bottom_handle_still_dismisses_a_scrolled_sheet() {
+        if (side != OuroSide.Bottom) return
+        draw()
+        scrollTo(scrollMax() / 2f)
+        sheet.performTouchInput {
+            val start = Offset(width / 2f, height * 0.03f)
+            swipe(start, start + Offset(0f, height * 0.5f), durationMillis = 600)
+        }
+        rule.waitForIdle()
         sheet.assertDoesNotExist()
         assertEquals(listOf(OuroCloseReason.Drag), closed)
     }

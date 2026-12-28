@@ -9,6 +9,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -27,6 +29,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -300,11 +303,12 @@ internal fun Modifier.consumePresses(): Modifier = pointerInput(Unit) { detectTa
 internal fun Modifier.dragToDismiss(side: OuroSide, onDismiss: () -> Unit): Modifier {
     var offset by remember { mutableFloatStateOf(0f) }
     var extent by remember { mutableFloatStateOf(1f) }
+    var released by remember { mutableStateOf(false) }
     val vertical = side == OuroSide.Top || side == OuroSide.Bottom
     val sign = if (side == OuroSide.Bottom || side == OuroSide.Right) 1f else -1f
     val dismiss by rememberUpdatedState(onDismiss)
     fun settle() {
-        val close = offset > extent / 3f
+        val close = released && offset > extent / 3f
         offset = 0f
         if (close) dismiss()
     }
@@ -334,6 +338,16 @@ internal fun Modifier.dragToDismiss(side: OuroSide, onDismiss: () -> Unit): Modi
     val state = rememberDraggableState { delta -> offset = (offset + sign * delta).coerceAtLeast(0f) }
     return this
         .onSizeChanged { extent = (if (vertical) it.height else it.width).toFloat().coerceAtLeast(1f) }
+        .pointerInput(side) {
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                released = false
+                do {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    released = event.changes.all { !it.pressed }
+                } while (!released)
+            }
+        }
         .nestedScroll(connection)
         .graphicsLayer {
             if (vertical) translationY = sign * offset else translationX = sign * offset
