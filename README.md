@@ -90,7 +90,7 @@ OuroTheme(OuroThemeName.Pearl, dark = isSystemInDarkTheme()) {
 
 ## Tell a WebView about the fold
 
-After the release containing this bridge is published, add that release of `ouro-hx`. For a WebView with JavaScript
+Use a release of `ouro-hx` newer than 0.16.6. For a WebView with JavaScript
 enabled, create one `OuroFoldWebView` for the activity and WebView on the main thread.
 Forward both callbacks from your existing `WebViewClient`, and close the bridge before destroying the WebView:
 
