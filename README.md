@@ -88,6 +88,51 @@ OuroTheme(OuroThemeName.Pearl, dark = isSystemInDarkTheme()) {
 }
 ```
 
+## Tell a WebView about the fold
+
+After the release containing this bridge is published, add that release of `ouro-hx`. For a WebView with JavaScript
+enabled, create one `OuroFoldWebView` for the activity and WebView on the main thread.
+Forward both callbacks from your existing `WebViewClient`, and close the bridge before destroying the WebView:
+
+```kotlin
+import bot.ouro.ui.hx.OuroFoldWebView
+import android.webkit.WebView
+import android.webkit.WebViewClient
+
+// In the activity, after creating webView:
+webView.settings.javaScriptEnabled = true
+val fold = OuroFoldWebView(this, webView)
+webView.webViewClient = object : WebViewClient() {
+    override fun onPageFinished(view: WebView, url: String) {
+        super.onPageFinished(view, url)
+        fold.onPageFinished()
+    }
+
+    override fun onScaleChanged(view: WebView, oldScale: Float, newScale: Float) {
+        super.onScaleChanged(view, oldScale, newScale)
+        fold.onScaleChanged()
+    }
+}
+// When the activity no longer uses the WebView:
+fold.close()
+webView.destroy()
+```
+
+Keep your existing client and its other callbacks; the bridge does not install or replace it. Call `onPageFinished`
+for every page, including back navigation, and `onScaleChanged` for zoom. Enable JavaScript only for content your app
+trusts: the report is visible to the page. The page needs
+`<meta name="viewport" content="width=device-width, initial-scale=1">`.
+
+The bridge sets `window.ouroFoldInput` and dispatches `ouro-fold-input` with the same value as `event.detail` when
+WindowManager reports a change, the WebView moves or resizes, or the forwarded callbacks run. Frames are fold bounds
+relative to the page viewport in CSS pixels. A fold outside the WebView is omitted; with no folding feature the report
+is `{ hinge: { kind: "none" }, regions: [] }`. Android does not report an angle: a feature uses `fullyOpen` as a
+placeholder, not a measured hinge posture, and `isActive` is WindowManager's `isSeparating`.
+
+The current web `useFoldHostInput` listens for events but does not yet read the retained `window.ouroFoldInput` when it
+mounts. A page that subscribes after the last event must read that property itself until the web hook is fixed.
+CI exercises the bridge on its emulator with simulated WindowManager features, not a physical foldable.
+
 AppFunctions need AGP 9.1 or later too. Google lists Android 16 (API 36) and later. On CI's API 36 emulator image Android indexed none of the sample's AppFunctions, so CI checks them on Android 17 (API 37). To give agents your actions, declare them once as `shopping.actions.mts` does, then run core's generator into your app's sources. Take `ouro-actions.mts` and `ouro-actions-android.mts` from a [core release](https://github.com/ourostack/ouro-ui-core/releases) into one folder and run `node ouro-actions-android.mts generate <actions.mts> <dir>` (Node 22.18 or later). Declare the generated `<Set>AppFunctionService` in your manifest, as `samples/shop/src/main/AndroidManifest.xml` does.
 
 ## Ask the person before a consequential call
