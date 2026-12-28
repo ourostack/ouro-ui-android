@@ -30,7 +30,7 @@ import androidx.compose.ui.semantics.collectionItemInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.TextStyle
+import bot.ouro.ui.hx.ouroTextStyle as TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.constrainWidth
@@ -110,7 +110,7 @@ fun OuroItemGroup(
                     "behind" to OuroColor.hex(behind),
                 )
             },
-            style = TextStyle(color = emptyColor, fontSize = 14.sp, lineHeight = 20.sp, lineHeightStyle = OuroFullLines),
+            style = TextStyle(color = emptyColor, fontSize = 14.sp, lineHeight = 20.sp),
         )
         return
     }
@@ -136,7 +136,7 @@ fun OuroItemGroup(
             BasicText(
                 label,
                 Modifier.insetInLayout { if (!outlined && pressable.intValue > 0) OuroPressInset else 0.dp }.clearAndSetSemantics {},
-                style = TextStyle(color = labelColor, fontSize = 14.sp, lineHeight = 20.sp, lineHeightStyle = OuroFullLines, fontWeight = FontWeight.Medium),
+                style = TextStyle(color = labelColor, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium),
             )
         }
         Column(

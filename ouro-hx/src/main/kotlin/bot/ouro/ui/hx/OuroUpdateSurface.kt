@@ -38,7 +38,7 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.TextStyle
+import bot.ouro.ui.hx.ouroTextStyle as TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -122,7 +122,7 @@ private fun Surface(update: OuroUpdate, banner: Boolean, onDone: () -> Unit) {
     val words = OuroColor.readable(c.foreground, surface, look.textContrast)
     val quiet = OuroColor.readable(c.mutedForeground, surface, look.textContrast)
     val dot = OuroColor.readable(tone, surface, 3.0)
-    val small = TextStyle(color = quiet, fontSize = 14.sp, lineHeight = 20.sp, lineHeightStyle = OuroFullLines)
+    val small = TextStyle(color = quiet, fontSize = 14.sp, lineHeight = 20.sp)
     val firstLine = with(LocalDensity.current) { 22.sp.toDp() }
     val shape = RoundedCornerShape(look.radius)
     CompositionLocalProvider(LocalOuroSurface provides surface) {
@@ -140,7 +140,7 @@ private fun Surface(update: OuroUpdate, banner: Boolean, onDone: () -> Unit) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Box(Modifier.height(firstLine), contentAlignment = Alignment.Center) { Box(Modifier.size(8.dp).background(dot, CircleShape)) }
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            BasicText(update.status, style = TextStyle(color = words, fontSize = 16.sp, lineHeight = 22.sp, lineHeightStyle = OuroFullLines, fontWeight = FontWeight.Medium))
+                            BasicText(update.status, style = TextStyle(color = words, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium))
                             update.why?.let { BasicText(it, style = small.copy(color = if (state == OuroUpdateState.Failed) words else quiet)) }
                             update.fraction?.let { Progress(it, quiet, c.border) }
                             val facts = if (banner) emptyList() else listOfNotNull(update.current?.let { "Version $it" }, update.channel?.let { "$it channel" }, update.checked)
