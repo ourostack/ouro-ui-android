@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -50,6 +51,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.CollectionInfo
@@ -370,7 +372,10 @@ private fun ConversationRow(
             contentAlignment = Alignment.CenterStart,
         ) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.Top) {
-                if (chat.unread) Box(Modifier.padding(top = 6.dp, end = 8.dp).size(8.dp).background(c.primary, CircleShape))
+                if (chat.unread) {
+                    val firstLine = with(LocalDensity.current) { 22.sp.toDp() }
+                    Box(Modifier.padding(end = 8.dp).height(firstLine), contentAlignment = Alignment.Center) { Box(Modifier.size(8.dp).background(c.primary, CircleShape)) }
+                }
                 Column(Modifier.weight(1f)) {
                     Row(Modifier.fillMaxWidth()) {
                         BasicText(
