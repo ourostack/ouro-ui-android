@@ -18,6 +18,8 @@ class HostDecisions {
     private var activeType: String? = null
     private var runningMillis = 0L
     private var lockHeld = false
+    private var lockWaiting = false
+    private var foreground = true
     private var generation = 0
     private var wakeAt: Long? = null
     private var phone = false
@@ -34,6 +36,7 @@ class HostDecisions {
                 phone = input.string("platform") == "phone"
                 require(!input.has("inBack") || !input.get("inBack").asBoolean) { "background starts are not implemented" }
                 if (input.string("lock") == "busy") {
+                    lockWaiting = true
                     effects += effect("lock", "action", "wait")
                     input.getAsJsonObject("errand")?.let { effects += effect("inbox", "action", "append", "entry", it) }
                     effects += effect("fallback", "reason", "store-in-use")
@@ -43,10 +46,34 @@ class HostDecisions {
                     start(input, effects)
                 }
             }
-            "lock-acquired" -> start(input, effects)
+            "lock-acquired" -> {
+                check(lockWaiting && generation == 0) { "lock reacquisition is not implemented" }
+                lockWaiting = false
+                start(input, effects)
+            }
             "message" -> {
-                queue.add(input.getAsJsonObject("message").deepCopy())
+                check(!stopped) { "messages after fallback or closing are not implemented" }
+                val message = input.getAsJsonObject("message")
+                if (message.string("type") == "life") {
+                    when (message.string("state")) {
+                        "background" -> foreground = false
+                        "foreground" -> foreground = true
+                        "closing" -> {
+                            check(lockWaiting && generation == 0 && queue.isEmpty()) { "closing is not implemented" }
+                            effects += effect("lock", "action", "release")
+                            lockWaiting = false
+                            stopped = true
+                            return effects
+                        }
+                    }
+                }
+                queue.add(message.deepCopy())
                 sendNext(effects)
+            }
+            "carry-on" -> {
+                check(lockWaiting && generation == 0) { "takeover is not implemented" }
+                foreground = true
+                effects += effect("ask-takeover")
             }
             "reply" -> {
                 if (input.get("generation").asInt != generation) return effects
@@ -200,6 +227,9 @@ class HostDecisions {
 
     private fun sendNext(effects: MutableList<JsonObject>) {
         if (lockHeld && !active && queue.isNotEmpty()) {
+            check(foreground || queue.first().string("type") != "life" || queue.first().string("state") != "background") {
+                "background lock release is not implemented"
+            }
             active = true
             runningMillis = 0
             val message = queue.remove()

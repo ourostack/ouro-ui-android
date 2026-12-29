@@ -29,8 +29,10 @@ class HostCasesTest {
         "sleep-is-not-silence",
         "large-timestamps",
         "reloads-are-not-bad-starts",
+        "carry-on-here",
         "second-bad-start-on-a-phone",
         "stopped-after-a-minute",
+        "closing-without-the-lock",
     )
 
     @Test
