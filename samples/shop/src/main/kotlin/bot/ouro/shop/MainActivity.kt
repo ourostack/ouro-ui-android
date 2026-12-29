@@ -71,6 +71,8 @@ import bot.ouro.ui.hx.OuroCard
 import bot.ouro.ui.hx.OuroConfirmDialog
 import bot.ouro.ui.hx.OuroDialog
 import bot.ouro.ui.hx.OuroPresentation
+import bot.ouro.ui.hx.OuroRing
+import bot.ouro.ui.hx.OuroRingOption
 import bot.ouro.ui.hx.OuroSheet
 import bot.ouro.ui.hx.OuroFrame
 import bot.ouro.ui.hx.OuroItem
@@ -125,11 +127,15 @@ class MainActivity : ComponentActivity() {
         }
         // CI moves TalkBack's focus the way a person's swipe does, by asking the view for accessibility focus on a node, and
         // presses a node the way a double tap does, by asking for its click.
-        if (intent.getStringExtra("screen") in setOf("table", "overlays", "photos") && (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+        if (intent.getStringExtra("screen") in setOf("table", "overlays", "gallery", "photos") && (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
             val receiver = object : BroadcastReceiver() {
                 override fun onReceive(context: Context, received: Intent) {
                     received.getStringExtra("name")?.let { askNode(window.decorView, it, AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS) }
                     received.getStringExtra("click")?.let { askNode(window.decorView, it, AccessibilityNodeInfo.ACTION_CLICK) }
+                    received.getStringExtra("adjust")?.let {
+                        val action = if (it == "next") AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+                        askNode(window.decorView, "Size", action)
+                    }
                 }
             }
             androidx.core.content.ContextCompat.registerReceiver(this, receiver, IntentFilter("bot.ouro.shop.FOCUS"), androidx.core.content.ContextCompat.RECEIVER_EXPORTED)
@@ -203,7 +209,14 @@ private fun ShopScreen() {
 @Composable
 private fun Gallery() {
     val look = Ouro.look
+    var size by remember { mutableStateOf("m") }
     Heading("Ouro HX: ${look.name.id}${if (look.dark) ", dark" else ""}${if (look.increasedContrast) ", increased contrast" else ""}")
+    OuroRing(
+        "Size",
+        size,
+        onValueChange = { size = it },
+        options = listOf("XS", "S", "M", "L", "XL", "2XL", "3XL").map { OuroRingOption(it.lowercase(), it) },
+    )
     for (v in OuroVariant.entries) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (t in OuroTone.entries) OuroButton(t.name, onPress = {}, tone = t, variant = v)
     }

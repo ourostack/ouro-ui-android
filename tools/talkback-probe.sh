@@ -48,6 +48,15 @@ panel() { # <case> <button> [touch]: by keyboard unless touch, when nothing has 
   spoken > "$EV/speech-$1.txt"; adb logcat -d | grep -E OuroFocus >> "$EV/focus-calls.txt"
 }
 panel dialog "Edit recipe"; panel confirm "Delete recipe"; panel confirm-touch "Delete recipe" touch; panel sheet "Save to cookbook"
+adb shell am force-stop bot.ouro.shop; sleep 1
+adb shell am start -W -n bot.ouro.shop/.MainActivity --es screen gallery > /dev/null; sleep 6
+focus turn-turn "Size"
+adjust() { # <case> <next|previous>
+  adb logcat -c
+  adb shell am broadcast -a bot.ouro.shop.FOCUS -p bot.ouro.shop --es adjust "$2" > /dev/null; sleep 4
+  spoken > "$EV/speech-turn-$1.txt"; adb logcat -d | grep -E OuroFocus >> "$EV/focus-calls.txt"
+}
+adjust next next; adjust next-again next; adjust previous previous
 # a screen an app draws from its tree: its button, and where the app moves the focus when a press takes that button away
 adb shell am force-stop bot.ouro.shop; sleep 1
 adb shell am start -W -n bot.ouro.shop/.MainActivity --es screen photos > /dev/null; sleep 6
@@ -76,6 +85,14 @@ checkpanel dialog "Edit recipe" "Change the title and the notes." "Editing, Lemo
 checkpanel confirm "Delete recipe?" "This can't be undone."
 checkpanel confirm-touch "Delete recipe?" "This can't be undone."
 checkpanel sheet "Save to cookbook" "It stays there until you take it out."
+checkturn() { # <case> <expected selection>
+  if [ "$(grep -cF "$2" "$EV/speech-turn-$1.txt")" = 1 ]; then echo "TalkBack Turn case $1: PASS expected \"$2\" once"
+  else echo "TalkBack Turn case $1: FAIL expected \"$2\" once"; status=1; fi
+}
+checkturn turn "M, 3 of 7"
+checkturn next "L, 4 of 7"
+checkturn next-again "XL, 5 of 7"
+checkturn previous "L, 4 of 7"
 # reading order: header cells, then the rows, newest sort first
 checknav() { # <n> <expected phrase>
   if grep -qF "$2" "$EV/nav-$1.txt"; then echo "TalkBack case swipe-$1 (${steps[$(($1 - 1))]}): PASS expected \"$2\""

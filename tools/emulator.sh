@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Runs inside android-emulator-runner on CI: the X-ray on the emulator, then pictures of each screen as a person sees
-# it, and what Android itself lists for the app's AppFunctions. Everything goes to $EV.
+# Runs inside android-emulator-runner on CI: the X-ray on the emulator, pictures of each screen, a short film of the ring turning,
+# and what Android itself lists for the app's AppFunctions. Everything goes to $EV.
 set -uo pipefail
 EV="${EV:-evidence}"
 mkdir -p "$EV"
@@ -67,7 +67,18 @@ shot composed-light --es screen composed --ez dark false --ez contrast false
 shot composed-dark --es screen composed --ez dark true --ez contrast false
 shot list-light --es screen list --ez dark false --ez contrast false
 shot a2ui-light --es screen a2ui --ez dark false --ez contrast false
-adb shell am force-stop bot.ouro.shop
+adb shell settings put system font_scale 2.0
+shot gallery-large-text --es screen gallery --ez dark false --ez contrast false
+adb shell settings put system font_scale 1.0
+# RingFilmTest saves what the app drew on each frame, as real touches turned the ring: screenrecord can't film the test image.
+film=$(find samples/shop/build/outputs/connected_android_test_additional_output -name ring-film.txt | head -1)
+command -v ffmpeg > /dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null; }
+if [ -n "$film" ] && ffmpeg -hide_banner -loglevel error -y -f concat -safe 0 -i "$film" -vf "fps=60,pad=ceil(iw/2)*2:ceil(ih/2)*2" -c:v libx264 -pix_fmt yuv420p "$EV/ring.mp4"; then
+  cp "$film" "$EV/ring-film.txt"
+else
+  echo "::error::there is no film of the ring turning on the CI emulator"
+  code=1
+fi
 adb logcat -d | grep -iE "appfunction|appsearch.*(index|app_?fun)" | tail -300 > "$EV/logcat-appfunctions.txt" || true
 adb logcat -b crash -d > "$EV/logcat-crash.txt" 2>&1 || true
 exit $code
