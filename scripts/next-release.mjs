@@ -154,7 +154,7 @@ export function decide({ newest, main, green, now, tags = [], releaseRun = () =>
 /** The README with every version it installs or verifies moved. Text with none fails, so a reworded README can't go stale unseen. */
 export function installLines(text, version) {
   let count = 0;
-  const moved = text.replace(/(bot\.ouro\.ui:ouro-hx:|ouro-hx-)\d+\.\d+\.\d+(?="|\.aar)/g, (_, before) => {
+  const moved = text.replace(/(bot\.ouro\.ui:ouro-(?:hx|app):|ouro-hx-)\d+\.\d+\.\d+(?="|\.aar)/g, (_, before) => {
     count += 1;
     return `${before}${version}`;
   });

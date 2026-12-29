@@ -49,40 +49,104 @@ OuroScreen(
 
 `OuroApp` runs one app's shared code on Android. That code, its *brain*, takes a message and answers with a screen and the jobs it wants done; it knows nothing about Android. `OuroApp` draws the screen, does the jobs (requests, files, settings, keys), and brings links, pushes and back presses, so an app on several platforms writes its rules once. The rules are core's [app host](https://github.com/ourostack/ouro-ui-core/blob/main/standard/hx/app-host.md). It is a preview: names and messages can change in any release until an app has shipped with it on iPhone, Android and the web.
 
-Add `bot.ouro.ui:ouro-app`, make the app once in your `Application`, and show it:
+Add it, make the app once in your `Application`, and show it. This one counts walks, and saves the count:
 
 ```kotlin
-class ListApp : Application() {
-    val list by lazy { OuroApp(this, parts = listParts) { ListBrain() } }
+// build.gradle.kts. It brings ouro-hx with it.
+dependencies { implementation("bot.ouro.ui:ouro-app:0.19.0") }
+```
+
+```kotlin
+import android.app.Application
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.ui.Modifier
+import bot.ouro.ui.app.OuroApp
+import bot.ouro.ui.app.OuroAppPart
+import bot.ouro.ui.app.OuroAppScreen
+import bot.ouro.ui.app.OuroBrain
+import bot.ouro.ui.hx.OuroPageHeader
+import bot.ouro.ui.hx.OuroTheme
+import bot.ouro.ui.hx.composed.ComposedJson
+import bot.ouro.ui.hx.tokens.OuroThemeName
+
+class WalksApp : Application() {
+    val walks by lazy { OuroApp(this, parts = walksParts) { WalksBrain() } }
 }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { OuroTheme(OuroThemeName.Pearl, dark = isSystemInDarkTheme()) { OuroAppScreen((application as ListApp).list) } }
+        setContent { OuroTheme(OuroThemeName.Pearl, dark = isSystemInDarkTheme()) { OuroAppScreen((application as WalksApp).walks) } }
     }
 }
 
-class ListBrain : OuroBrain {
-    private var name: String? = null
+// A part of the app's own: what the brain may put in it, and how Android draws it.
+val walksParts = mapOf(
+    "App.Page" to OuroAppPart(
+        mapOf(
+            "description" to "The page.",
+            "props" to mapOf(
+                "title" to mapOf("description" to "What it is called.", "required" to true, "type" to mapOf("kind" to "string")),
+                "children" to mapOf("description" to "What is on it.", "type" to mapOf("kind" to "children")),
+            ),
+        ),
+    ) {
+        Column(Modifier.safeDrawingPadding()) {
+            OuroPageHeader(props["title"] as String)
+            children()
+        }
+    },
+)
+
+// The rules. Nothing below knows about Android.
+class WalksBrain : OuroBrain {
+    private var walks: Long? = null
+    private var words = ""
 
     override suspend fun reply(message: String): String {
         val m = ComposedJson.parse(message) as Map<*, *>
-        var jobs = emptyList<Any?>()
+        val jobs = mutableListOf<Any?>()
         when (m["type"]) {
-            "start" -> jobs = listOf(mapOf("id" to "read", "kind" to "setting-read", "input" to mapOf("key" to "name")))
-            "answer" -> name = (m["result"] as Map<*, *>)["value"] as? String ?: "friend"
+            "start" -> jobs += job("read", "setting-read", mapOf("key" to "walks"))
+            "answer" -> if (m["id"] == "read") {
+                val result = m["result"] as Map<*, *>
+                if (result["ok"] == true) walks = result["value"] as Long
+                // Only "missing" means nothing was saved. After any other error, starting from none would save over it.
+                else if (result["error"] == "missing") walks = 0
+                else words = "Your walks can't be opened right now."
+            }
+            "event" -> if (m["id"] == "add") walks?.let {
+                walks = it + 1
+                jobs += job("save-${it + 1}", "setting-write", mapOf("key" to "walks", "value" to it + 1))
+            }
         }
-        val words = name ?: return ComposedJson.stringify(mapOf("v" to 1, "jobs" to jobs))
-        return ComposedJson.stringify(mapOf("v" to 1, "jobs" to jobs, "tree" to mapOf(
-            "id" to "hello", "component" to "Text", "props" to mapOf("text" to "Hello $words"), "children" to emptyList<Any?>(),
-        )))
+        walks?.let { words = "Walks so far: $it" }
+        val tree = node(
+            "page", "App.Page", mapOf("title" to "Walks"),
+            node("count", "Text", mapOf("text" to words)),
+            node("add", "Screen.Button", mapOf("label" to "Add a walk", "disabled" to (walks == null))),
+        )
+        // Until the walks are read there is nothing to show, so Android keeps its launch screen up.
+        return ComposedJson.stringify(mapOf("v" to 1L, "jobs" to jobs) + if (words.isEmpty()) emptyMap() else mapOf("tree" to tree))
     }
+
+    private fun job(id: String, kind: String, input: Any?) = mapOf("id" to id, "kind" to kind, "input" to input)
+
+    private fun node(id: String, component: String, props: Map<String, Any?>, vararg children: Any?) =
+        mapOf("id" to id, "component" to component, "props" to props, "children" to children.toList())
 }
 ```
 
-[`samples/list`](samples/list/src/main/kotlin/bot/ouro/list) is a whole app: it adds, asks before it deletes, saves, and opens again as it was. Its rules are one file with no Android in it. A brain in another language, such as JavaScript in an engine you bundle, is an `OuroBrain` that passes the message on. One that throws, or takes longer than ten seconds, is stopped, and the person is told.
+[`samples/list`](samples/list/src/main/kotlin/bot/ouro/list) is a whole app: it adds what a person types, asks before it deletes, tries a failed save again, and opens as it was left. Its rules are one file with no Android in it. A brain in another language, such as JavaScript in an engine you bundle, is an `OuroBrain` that passes the message on. One that throws, or takes longer than ten seconds, is stopped, and the person is told.
+
+**Your own parts.** A prop's `kind` is `string`, `strings`, `boolean`, `enum`, `level`, `terms` or `children`; a list of things is a part for each, as `children`. A part tells the brain what a person did with `send("choose")`, or `send("choose", mapOf("name" to name))` when the event declares that value: `"events" to mapOf("choose" to mapOf("description" to "They chose one.", "value" to mapOf("name" to mapOf("description" to "Which.", "type" to "string"))))`. For a text field, copy `App.Add` from the list, which loses no letter to a slow reply.
 
 **What the brain hears.** Every message has `v` (1), `type` and `now` (milliseconds):
 
@@ -90,7 +154,7 @@ class ListBrain : OuroBrain {
 |---|---|
 | `start` | First. `link` if one opened the app, `device`, `seed` (random, for making ids), and `capabilities`: the job kinds this host does |
 | `event` | The person used a part: `id`, `event`, and `value` if the part sent one |
-| `answer` | A job ended: its `id`, and `result`, which is `{ok: true, value}` or `{ok: false, error}` |
+| `answer` | A job ended: its `id`, and `result`, which is `{ok: true, value}` or `{ok: false, error}`, with `error` one of the words below |
 | `device` | Something changed. `change` says what, and `value` to what: `link`, `push`, `back`, `timeZone`, `language`, `network`, `textSize`, `reducedMotion` |
 | `errand` | Something kept while no brain could take it: `id`, and `value`, which is `{link}` or `{push}` when it was one. It comes again until a reply lists the id in `errandsDone` |
 | `wake` | The time the brain asked for with `wakeAt` |
@@ -112,9 +176,9 @@ A job fails with `missing`, `damaged`, `locked`, `offline`, `refused`, `timed-ou
 
 **What an app adds:**
 
-- **A link that opens the app** needs only its `intent-filter`. `OuroAppScreen` gives it to the brain. For another intent, such as something shared to the app or a tapped notification's data, pass `errand = { intent -> … }`.
-- **A push, a widget's button or a sync that is due:** `app.push(value)`, with the app open or not. It ends once the work that began is done, so a `CoroutineWorker` for an hourly sync is `list.push("sync"); Result.success()`. From a process of your app that can't run a brain, use `OuroApp.leaveErrand(context, value)`.
-- **One of Android's own screens,** such as the photo picker, is a job of yours: `jobs = mapOf("App.pick-photo" to { ask(ActivityResultContracts.PickVisualMedia(), PickVisualMediaRequest()) … })`. A turned phone doesn't lose the answer. Throw `OuroJobFailed(OuroJobFailure.Cancelled)` when the person picks nothing.
+- **A link that opens the app** needs its `intent-filter`, and `android:launchMode="singleTask"` for an open window to take it. `OuroAppScreen` gives it to the brain. An `https` link opens the browser instead until your site [says the app is yours](https://developer.android.com/training/app-links). For another intent, such as something shared to the app or a tapped notification's data, pass `errand = { intent -> … }`.
+- **A push, a widget's button or a sync that is due:** `app.push(value)`, with the app open or not. The brain hears it as `device` with `change: "push"`. In the back it ends once every job that began is done, those of later replies too, so a `CoroutineWorker` for an hourly sync is `walks.push("sync"); Result.success()`. Android gives a widget's or a notification's button only seconds, so have it start a worker that pushes. From a process of your app that can't run a brain, use `OuroApp.leaveErrand(context, value)`.
+- **One of Android's own screens,** such as the photo picker, is a job of yours: `jobs = mapOf("App.pick-photo" to { copyOf(ask(ActivityResultContracts.PickVisualMedia(), PickVisualMediaRequest()) ?: throw OuroJobFailed(OuroJobFailure.Cancelled)) })`. `copyOf` is yours: it copies the photo into the app, because Android's leave to read it ends with the process, and gives back what the brain should know, such as the copy's name. The answer survives a turned phone, but not Android ending the app while the person chooses.
 - **Accounts:** give each its own `store`, and `close()` the one a person signs out of after taking its screen away.
 - **Faults:** pass `onProblem` to your error report. A debug build shows the newest on screen.
 
@@ -122,7 +186,7 @@ A job fails with `missing`, `damaged`, `locked`, `offline`, `refused`, `timed-ou
 
 **What to know before you use it:**
 
-- **Back goes to the brain first.** The app leaves when the reply has no new `tree`, `jobs`, `focus` or `say`. Android's back preview doesn't show while a screen of yours is up.
+- **Back goes to the brain first.** The app leaves when the reply asks for nothing: no `jobs`, `focus` or `say`, and no `tree` or the same one again. Android's back preview doesn't show while a screen of yours is up.
 - **A stopped brain starts again in a new process,** once the person has left the app. An app with a service running keeps the stopped page until that ends.
 - **A crash within seconds of a link or a push can lose it.** After that it is kept.
 - **Keys don't move to a new phone.** Files and settings are in Android's backup unless your app turns it off; keys never are.
@@ -182,7 +246,7 @@ In `OuroSheet`, a vertical drag inside overflowing content scrolls first. At the
 
 ## Use it
 
-Each release is published, signed, to [Maven Central](https://central.sonatype.com/namespace/bot.ouro.ui) as `bot.ouro.ui:ouro-hx` and `bot.ouro.ui:ouro-actions`, from v0.12.1 on, and `bot.ouro.ui:ouro-app`, from v0.18.0 on, so an app adds no repository of ours. Your app needs compileSdk 37 or later, even for the components alone. Releases from before v0.12.1 stay on the kit's own Maven repository on GitHub Pages (`https://ourostack.github.io/ouro-ui-android/maven`); add that repository only to use one of them.
+Each release is published, signed, to [Maven Central](https://central.sonatype.com/namespace/bot.ouro.ui) as `bot.ouro.ui:ouro-hx` and `bot.ouro.ui:ouro-actions`, from v0.12.1 on, and `bot.ouro.ui:ouro-app`, from v0.19.0 on, so an app adds no repository of ours. Your app needs compileSdk 37 or later, even for the components alone. Releases from before v0.12.1 stay on the kit's own Maven repository on GitHub Pages (`https://ourostack.github.io/ouro-ui-android/maven`); add that repository only to use one of them.
 
 ```kotlin
 // settings.gradle.kts

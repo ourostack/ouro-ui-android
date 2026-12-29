@@ -34,7 +34,7 @@ dependencies {
     androidTestImplementation(libs.androidx.test.uiautomator)
 }
 
-tasks.withType<Test>().configureEach { inputs.file("../vendor/core/app-host.cases.json") }
+tasks.withType<Test>().configureEach { inputs.files("../vendor/core/app-host.cases.json", "../README.md") }
 
 publishing {
     publications {
