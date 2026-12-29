@@ -18,6 +18,7 @@ android {
 dependencies {
     api(project(":ouro-hx"))
     testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
 }
 
 tasks.withType<Test>().configureEach { inputs.file("../vendor/core/app-host.cases.json") }

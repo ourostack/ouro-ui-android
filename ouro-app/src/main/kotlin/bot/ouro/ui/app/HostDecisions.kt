@@ -54,6 +54,9 @@ internal class HostDecisions(private val screen: ScreenRules) {
     private val entries = mutableListOf<InboxEntry>()
     val inbox: List<InboxEntry> get() = entries.toList()
 
+    /** Whether a message is with the brain, so its ten seconds are running. */
+    val isAsking get() = active != null
+
     private var backWork = false
     private var nextStart: Json? = null
     private var openedWith: OpenedWith? = null
