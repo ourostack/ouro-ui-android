@@ -85,6 +85,7 @@ class ListTest {
             Thread.sleep(700)
         }
         runBlocking { app.list.close() }
+        Thread.sleep(1_200)
         open().use {
             find(By.desc("Delete Milk"))
             see("Egg")
@@ -169,7 +170,7 @@ class ListTest {
         return picture
     }
 
-    /** Frames named by the millisecond they were drawn at. */
+    /** Frames named by the millisecond they were drawn at. One is black while the app has no window. */
     private inner class Film(private val folder: File?) {
         @Volatile private var rolling = false
         private var camera: Thread? = null
@@ -181,9 +182,8 @@ class ListTest {
             camera = thread(name = "film") {
                 while (rolling) {
                     val at = (System.nanoTime() - from) / 1_000_000
-                    draw(0.5f)?.let { frame ->
-                        File(folder, "%06d.jpg".format(at)).outputStream().use { frame.compress(Bitmap.CompressFormat.JPEG, 90, it) }
-                    }
+                    val frame = draw(0.5f) ?: Bitmap.createBitmap(phone.displayWidth / 2, phone.displayHeight / 2, Bitmap.Config.ARGB_8888)
+                    File(folder, "%06d.jpg".format(at)).outputStream().use { frame.compress(Bitmap.CompressFormat.JPEG, 90, it) }
                     Thread.sleep(40)
                 }
             }

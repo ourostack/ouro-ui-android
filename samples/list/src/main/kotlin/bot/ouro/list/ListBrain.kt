@@ -140,7 +140,7 @@ class ListBrain : OuroBrain {
             node("add", "App.Add", mapOf("label" to "Add to the list", "text" to words, "edit" to "$edit")),
             text("not-saved", "Your last change isn't saved yet. This keeps trying.").takeIf { saveAgainAt != null },
             text("nothing", "Nothing on it yet.").takeIf { rows.isEmpty() },
-            *rows.toTypedArray(),
+            node("things", "App.Things", emptyMap(), *rows.toTypedArray()).takeIf { rows.isNotEmpty() },
             deleting?.let { node("confirm-${it.id}", "App.Confirm", mapOf("title" to "Delete ${it.name}?", "label" to "Delete")) },
         )
     }

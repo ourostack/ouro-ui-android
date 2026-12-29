@@ -26,9 +26,11 @@ import androidx.compose.ui.unit.dp
 import bot.ouro.ui.app.OuroAppPart
 import bot.ouro.ui.hx.OuroButton
 import bot.ouro.ui.hx.OuroConfirmDialog
+import bot.ouro.ui.hx.OuroDensity
 import bot.ouro.ui.hx.OuroItem
 import bot.ouro.ui.hx.OuroPageHeader
 import bot.ouro.ui.hx.OuroScreenPart
+import bot.ouro.ui.hx.OuroSeparator
 import bot.ouro.ui.hx.OuroSize
 import bot.ouro.ui.hx.OuroTextField
 import bot.ouro.ui.hx.OuroTone
@@ -57,6 +59,12 @@ val listParts = mapOf(
             "events" to mapOf("change" to event("They typed.", typed), "add" to event("They added it.", typed)),
         ),
     ) { Add() },
+    "App.Things" to OuroAppPart(
+        mapOf(
+            "description" to "The things on the list, one under the other.",
+            "props" to mapOf("children" to mapOf("description" to "An App.Thing for each.", "type" to mapOf("kind" to "children"))),
+        ),
+    ) { Column { children() } },
     "App.Thing" to OuroAppPart(
         mapOf(
             "description" to "One thing on the list.",
@@ -121,12 +129,15 @@ private fun OuroScreenPart.Add() {
 @Composable
 private fun OuroScreenPart.Thing() {
     val name = props["name"] as String
-    OuroItem(name, actions = {
-        OuroButton(
-            "Delete", onPress = { send("delete") }, Modifier.semantics { contentDescription = "Delete $name" },
-            tone = OuroTone.Destructive, variant = OuroVariant.Plain, size = OuroSize.Sm,
-        )
-    })
+    Column {
+        OuroItem(name, size = OuroDensity.Sm, actions = {
+            OuroButton(
+                "Delete", onPress = { send("delete") }, Modifier.semantics { contentDescription = "Delete $name" },
+                tone = OuroTone.Destructive, variant = OuroVariant.Plain, size = OuroSize.Sm,
+            )
+        })
+        OuroSeparator()
+    }
 }
 
 @Composable
