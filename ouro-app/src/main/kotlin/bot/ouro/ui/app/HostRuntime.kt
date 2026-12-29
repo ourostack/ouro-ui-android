@@ -97,9 +97,8 @@ internal class HostRuntime(
     // Only the loop touches these.
     private var opened = false
 
-    /** The first link to come before the host opened, until it opens. */
-    private var link: Link? = null
-    private var linkCame = false
+    /** The links that came before the host opened, until it opens. */
+    private val early = ArrayList<Link>()
     private var watching: Closeable? = null
     private var watchingDevice: Closeable? = null
     private var told: Json = emptyMap()
@@ -161,8 +160,7 @@ internal class HostRuntime(
             if (opened) return@post call("link", value)
             val came = Link(value)
             places[came.id] = HostStore.placeFor(device.now())
-            if (closing || linkCame) writeLink(came) else link = came
-            linkCame = true
+            if (closing) writeLink(came) else early += came
         }
         if (!taken) runCatching { keep(mapOf("link" to value)) }.onFailure(::tellOfLink)
     }
@@ -277,9 +275,18 @@ internal class HostRuntime(
 
     /** The system can end this process without the host ever having opened. */
     private fun keepLinks() {
-        link?.let(::writeLink)
-        link = null
+        // One that was written and is gone was answered by another process.
+        early.filter { it.id !in ownEntries }.forEach(::writeLink)
         writeUnwritten()
+    }
+
+    /**
+     * The person opened this app with these, so they don't wait as an errand does for a start to prove good. One that
+     * another process has answered is left out, and one that a brain stopped with stays an errand.
+     */
+    private fun stillToGive(state: StoreState): List<Link> {
+        val kept = state.inbox.associateBy { it.id }
+        return early.filter { it.id !in ownEntries || kept[it.id]?.let { entry -> entry.tries == null } == true }
     }
 
     private fun tellOfLink(why: Throwable) = tell("a link couldn't be kept: $why", why)
@@ -340,13 +347,19 @@ internal class HostRuntime(
         watchingDevice = device.watchChanges(::deviceChanged)
         told = device.describe()
         val now = device.now()
-        val first = link
-        link = null
         if (locked) {
-            step(HostInput.Open(HostPlatform.Phone, now, readStore(), start(now, first?.value), keepAs = first?.id, inBack = inBack))
+            val state = readStore()
+            val links = stillToGive(state)
+            early.clear()
+            val first = links.firstOrNull()
+            val ids = links.map { it.id }.toSet()
+            step(HostInput.Open(HostPlatform.Phone, now, state.copy(inbox = state.inbox.filter { it.id !in ids }), start(now, first?.value), keepAs = first?.id, inBack = inBack))
+            for (link in links.drop(1)) call("link", link.value, link.id)
         } else {
             busyTold = true
-            step(HostInput.Open(HostPlatform.Phone, now, null, start(now, null), errand = first?.entry, inBack = inBack))
+            keepLinks()
+            early.clear()
+            step(HostInput.Open(HostPlatform.Phone, now, null, start(now, null), inBack = inBack))
         }
     }
 
