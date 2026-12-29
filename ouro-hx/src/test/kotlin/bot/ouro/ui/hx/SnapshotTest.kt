@@ -97,6 +97,17 @@ class SnapshotTest {
     }
 
     @Test
+    fun app_screen_in_light_dark_contrast_and_large_text() {
+        var setting by mutableStateOf(LIGHT)
+        rule.setContent { Gallery(setting, only = "screen", long = setting.fontScale >= 2f) }
+        for (s in listOf(LIGHT, DARK, CONTRAST, CONTRAST_DARK, TEXT_200)) {
+            setting = s
+            rule.waitForIdle()
+            rule.onNodeWithTag("gallery-screen").captureRoboImage("src/test/snapshots/screen-${s.id}.png")
+        }
+    }
+
+    @Test
     fun every_theme() {
         var setting by mutableStateOf(LIGHT)
         rule.setContent { Gallery(setting, overlays = false) }

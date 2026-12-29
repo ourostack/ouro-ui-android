@@ -110,6 +110,7 @@ class MainActivity : ComponentActivity() {
                         "agent" -> AgentScreen()
                         "table" -> TableScreen()
                         "overlays" -> OverlaysScreen()
+                        "photos" -> PhotosScreen()
                         // A person-only button hands the person to the app's own screen for it: the list, with Place order.
                         "composed" -> ComposedScreen(onHandoff = { screen = "shop" })
                         "a2ui" -> ComposedScreen(onHandoff = { screen = "shop" }, a2ui = true)
@@ -126,7 +127,7 @@ class MainActivity : ComponentActivity() {
         }
         // CI moves TalkBack's focus the way a person's swipe does, by asking the view for accessibility focus on a node, and
         // presses a node the way a double tap does, by asking for its click.
-        if (intent.getStringExtra("screen") in setOf("table", "overlays", "gallery") && (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+        if (intent.getStringExtra("screen") in setOf("table", "overlays", "gallery", "photos") && (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
             val receiver = object : BroadcastReceiver() {
                 override fun onReceive(context: Context, received: Intent) {
                     received.getStringExtra("name")?.let { askNode(window.decorView, it, AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS) }

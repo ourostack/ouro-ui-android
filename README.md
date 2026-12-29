@@ -12,6 +12,39 @@ Ouro UI's native kit for Android: core's components in Jetpack Compose for peopl
 
 The plan is core's [native-kits decision](https://github.com/ourostack/ouro-ui-core/blob/main/docs/decisions/2026-11-14-native-kits.md) and its [Android record](https://github.com/ourostack/ouro-ui-core/blob/main/docs/decisions/2026-11-14-android-kit.md). There is one Compose kit, component specs are vendored from core by hash, and only the rendering is written here.
 
+## Draw your app's own screens (preview)
+
+`OuroScreen` draws a whole screen from the tree your app's code sends, with the parts an agent's card has except its form fields, a button (`Screen.Button`), and parts of your own. The rules are core's [screen components](https://github.com/ourostack/ouro-ui-core/blob/main/docs/decisions/2026-12-29-screen-components.md). It is a preview: names and events can change in any release until an app has shipped with it on iPhone, Android and the web.
+
+Declare your own parts, draw each one, and answer what the person does:
+
+```kotlin
+val catalog = OuroScreenRules.screenCatalog(
+    mapOf(
+        "App.Recipe" to mapOf(
+            "description" to "A recipe, with a button that adds what it needs to the list.",
+            "namedBy" to "title",
+            "props" to mapOf("title" to mapOf("description" to "The recipe's name.", "required" to true, "type" to mapOf("kind" to "string"))),
+            "events" to mapOf("add" to mapOf("description" to "A person added the ingredients.")),
+        ),
+    ),
+)
+
+OuroScreen(
+    catalog,
+    tree,
+    parts = mapOf("App.Recipe" to {
+        OuroCard(title = props["title"] as String) { OuroButton("Add ingredients", onPress = { send("add") }) }
+    }),
+    onEvent = { event -> tree = answer(event.id, event.name, event.value) },
+)
+```
+
+- **Events come one at a time.** The next one is checked after `onEvent` returns, against the newest tree and the one the person saw. A second tap on a button you have just disabled does nothing, and with `"exact" to true` a tap on "Delete 3 photos" never deletes five.
+- **A tree with problems isn't drawn.** The last good one stays, and `onProblems` says what is wrong. Its buttons still work.
+- **Pass an `OuroScreenState` to move the focus** to a button or a part of yours (`state.focus("save")`; a part of yours says what takes it with `Modifier.focusRequester(focus)`) or to tell a part that something it sent wasn't taken (`state.refuse("title")`), which raises the part's `refused` so a field can put the person's words back.
+- **An agent's card can't use these parts.** A catalog for agents that names one is refused.
+
 ## Agent cards
 
 An agent can put a card on a person's screen: a recipe, a shopping list, a form with buttons. Android draws two formats with one surface, `OuroComposedSurface`, and both are limited to your catalog: every button is one of your declared actions, with its label, consent class and confirm sheet taken from the catalog, never from the agent.
@@ -87,12 +120,12 @@ dependencyResolutionManagement {
     }
 }
 // build.gradle.kts
-dependencies { implementation("bot.ouro.ui:ouro-hx:0.17.6") }
+dependencies { implementation("bot.ouro.ui:ouro-hx:0.18.0") }
 ```
 
 Each file on Maven Central carries a signature from the release key in [docs/signing-key.asc](docs/signing-key.asc) (fingerprint `1FAE E44D 0235 4B8B 7AC2  72B7 1801 CC31 80C7 0262`).
 
-From v0.5.0 on, [the release workflow](.github/workflows/release.yml) gives each file it attaches a GitHub build attestation, so you can check that a library was built from its tag: `gh attestation verify ouro-hx-0.17.6.aar --repo ourostack/ouro-ui-android`.
+From v0.5.0 on, [the release workflow](.github/workflows/release.yml) gives each file it attaches a GitHub build attestation, so you can check that a library was built from its tag: `gh attestation verify ouro-hx-0.18.0.aar --repo ourostack/ouro-ui-android`.
 
 ```kotlin
 OuroTheme(OuroThemeName.Pearl, dark = isSystemInDarkTheme()) {
