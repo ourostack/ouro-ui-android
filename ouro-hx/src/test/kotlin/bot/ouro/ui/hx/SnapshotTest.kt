@@ -33,14 +33,17 @@ class SnapshotTest {
     fun components_in_light_dark_increased_contrast_and_large_text() {
         var setting by mutableStateOf(LIGHT)
         var kind by mutableStateOf("button")
+        val wrong = mutableListOf<Throwable>()
         rule.setContent { Gallery(setting, only = kind) }
         // One component at a time: all of them at 200% run past the window, and what is past it can't be pictured.
         for (k in listOf("button", "badge", "card", "page-header", "item", "checkbox", "text-field", "select", "switch", "field", "separator", "description-list", "tabs", "tab-bar", "sidebar", "item-group", "swipe-actions", "reorderable", "conversation-list", "ring")) for (s in listOf(LIGHT, DARK, CONTRAST, CONTRAST_DARK, TEXT_200)) {
             kind = k
             setting = s
             rule.waitForIdle()
-            rule.onNodeWithTag("gallery-$k").captureRoboImage("src/test/snapshots/$k-${s.id}.png")
+            // Every picture is taken before any fails, so one run shows all that changed.
+            runCatching { rule.onNodeWithTag("gallery-$k").captureRoboImage("src/test/snapshots/$k-${s.id}.png") }.onFailure { wrong += it }
         }
+        wrong.firstOrNull()?.let { first -> throw first.apply { wrong.drop(1).forEach(::addSuppressed) } }
     }
 
     @Test
