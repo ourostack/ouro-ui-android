@@ -3,8 +3,11 @@ package bot.ouro.ui.hx
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 import java.io.File
 
+@RunWith(RobolectricTestRunner::class)
 class OuroTurnTest {
     private val cases = JSONObject(File("../vendor/core/turn.cases.json").readText())
 

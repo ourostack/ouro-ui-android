@@ -50,7 +50,7 @@ panel() { # <case> <button> [touch]: by keyboard unless touch, when nothing has 
 panel dialog "Edit recipe"; panel confirm "Delete recipe"; panel confirm-touch "Delete recipe" touch; panel sheet "Save to cookbook"
 adb shell am force-stop bot.ouro.shop; sleep 1
 adb shell am start -W -n bot.ouro.shop/.MainActivity --es screen gallery > /dev/null; sleep 6
-focus turn "Size"
+focus turn-turn "Size"
 adjust() { # <case> <next|previous>
   adb logcat -c
   adb shell am broadcast -a bot.ouro.shop.FOCUS -p bot.ouro.shop --es adjust "$2" > /dev/null; sleep 4

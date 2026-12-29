@@ -22,7 +22,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -97,6 +96,21 @@ class RingFilmTest {
     /** Long enough for any coast and spring to end. */
     private fun rest() = Thread.sleep(2_500)
 
+    /** Saves the frames, and a list ffmpeg reads with how long each one was on the screen. */
+    private fun save(film: Film) {
+        instrumentation.runOnMainSync { film.stop() }
+        val folder = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: error("no additionalTestOutputDir: run this with Gradle's connectedDebugAndroidTest")
+        File(folder).mkdirs()
+        val list = StringBuilder()
+        film.frames.forEachIndexed { i, frame ->
+            val name = "ring-%04d.jpg".format(i)
+            File(folder, name).writeBytes(frame.picture)
+            val lasts = ((film.frames.getOrNull(i + 1)?.at ?: (frame.at + 500)) - frame.at) / 1000.0
+            list.append("file '$name'\nduration $lasts\n")
+        }
+        File(folder, "ring-film.txt").writeText(list.toString())
+    }
+
     @Test
     fun a_ring_turns_under_a_tap_a_drag_a_flick_a_key_and_a_screen_reader() {
         val gallery = Intent(ApplicationProvider.getApplicationContext(), MainActivity::class.java).putExtra("screen", "gallery").putExtra("dark", false)
@@ -126,37 +140,31 @@ class RingFilmTest {
                 instrumentation.runOnMainSync { count = film.frames.drop(start).map { it.picture.contentHashCode() }.distinct().size }
                 return count
             }
-            Thread.sleep(500)
+            // A failed check still leaves its film to look at.
+            try {
+                Thread.sleep(500)
 
-            var start = seen()
-            on(2 * share).let { device.click(it.x, it.y) }
-            wait("XL from a tap") { chosen() == "XL, 5 of 7" }
-            rest()
-            assertTrue("a tap turned the ring in ${pictures(start)} pictures, which is a jump", pictures(start) >= 8)
+                var start = seen()
+                on(2 * share).let { device.click(it.x, it.y) }
+                wait("XL from a tap") { chosen() == "XL, 5 of 7" }
+                rest()
+                assertTrue("a tap turned the ring in ${pictures(start)} pictures, which is a jump", pictures(start) >= 8)
 
-            // Clockwise by one share, slowly enough that letting go is no flick: the thing before comes to the top.
-            device.swipe(arc(0.0, share, 12), 12)
-            wait("L from a drag") { chosen() == "L, 4 of 7" }
-            rest()
-            assertEquals("L, 4 of 7", chosen())
+                // Clockwise by one share, slowly enough that letting go is no flick: the thing before comes to the top.
+                device.swipe(arc(0.0, share, 12), 12)
+                wait("L from a drag") { chosen() == "L, 4 of 7" }
+                rest()
+                assertEquals("L, 4 of 7", chosen())
 
-            device.swipe(arc(-40.0, 40.0, 4), 2)
-            start = seen()
-            rest()
-            assertNotEquals("a flick chose nothing else", "L, 4 of 7", chosen())
-            assertTrue("a flicked ring stopped dead: ${pictures(start)} pictures after the finger left", pictures(start) >= 8)
-
-            scenario.onActivity { film.stop() }
-            val folder = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: error("no additionalTestOutputDir: run this with Gradle's connectedDebugAndroidTest")
-            File(folder).mkdirs()
-            val list = StringBuilder()
-            film.frames.forEachIndexed { i, frame ->
-                val name = "ring-%04d.jpg".format(i)
-                File(folder, name).writeBytes(frame.picture)
-                val lasts = ((film.frames.getOrNull(i + 1)?.at ?: (frame.at + 500)) - frame.at) / 1000.0
-                list.append("file '$name'\nduration $lasts\n")
+                // A coast can go all the way round to where it began, so this looks at what it passes and not where it stops.
+                device.swipe(arc(-45.0, 45.0, 12), 3)
+                start = seen()
+                wait("something else from a flick") { chosen() != "L, 4 of 7" }
+                rest()
+                assertTrue("a flicked ring stopped dead: ${pictures(start)} pictures after the finger left", pictures(start) >= 8)
+            } finally {
+                save(film)
             }
-            File(folder, "ring-film.txt").writeText(list.toString())
 
             val sizes = listOf("XS", "S", "M", "L", "XL", "2XL", "3XL")
             fun after(said: String?): String {
