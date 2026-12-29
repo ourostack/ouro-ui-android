@@ -29,6 +29,11 @@ class HostDecisions {
     private var stopped = false
     private var openingLink: com.google.gson.JsonElement? = null
 
+    internal fun observableState(): JsonObject = JsonObject().apply {
+        addProperty("lock", if (lockHeld) "held" else if (lockWaiting) "waiting" else "released")
+        if (wakeAt == null) add("wakeAt", com.google.gson.JsonNull.INSTANCE) else addProperty("wakeAt", wakeAt)
+    }
+
     fun accept(input: JsonObject): List<JsonObject> {
         val effects = mutableListOf<JsonObject>()
         when (input.string("type")) {

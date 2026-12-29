@@ -11,5 +11,6 @@ dependencies {
 kotlin { jvmToolchain(17) }
 
 tasks.test {
+    inputs.file("../vendor/core/app-host.cases.json")
     testLogging.showStandardStreams = true
 }
