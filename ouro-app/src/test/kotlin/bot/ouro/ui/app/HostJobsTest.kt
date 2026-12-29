@@ -97,11 +97,11 @@ class HostJobsTest {
         assertTrue("action" !in jobs().capabilities && "action" in jobs.capabilities && "Mine" in jobs.capabilities)
     }
 
-    @Test fun `jobs on one file keep their order`() {
+    @Test fun `jobs on one file keep their order, and so do their answers`() {
         val jobs = jobs()
         for (i in 1..40) jobs.ask("file-write", mapOf("path" to "a", "bytes" to Base64.encode("$i".repeat(i * 500).toByteArray())), "w$i")
         jobs.ask("file-read", mapOf("path" to "a"), "read")
-        repeat(40) { next() }
+        assertEquals((1..40).map { "w$it" }, List(40) { next().first })
         assertEquals("read" to ok(Base64.encode("40".repeat(20_000).toByteArray())), next())
     }
 

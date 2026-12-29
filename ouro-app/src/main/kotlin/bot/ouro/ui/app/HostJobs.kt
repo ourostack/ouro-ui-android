@@ -79,8 +79,9 @@ internal class HostJobs(
             }
             val answer = answerTo(kind, job["input"], item)
             timer.cancel()
-            item.over.complete(Unit)
+            // Answered before the next one on this file starts, so the brain hears them in order too.
             if (isActive) result(id, generation, answer)
+            item.over.complete(Unit)
         }
         item.work = work
         if (turn != null) turns[turn] = before + item.over
