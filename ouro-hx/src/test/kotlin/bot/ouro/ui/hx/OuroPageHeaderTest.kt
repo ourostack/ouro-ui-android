@@ -82,4 +82,10 @@ class OuroPageHeaderTest {
         assertLevel("Cook", "Recipes")
         assertTrue(at("3 things").top >= at("Recipes").bottom)
     }
+
+    @Test
+    fun two_things_an_app_adds_are_stacked() {
+        show { OuroPageHeader("Recipes", content = { OuroBadge("3 things"); OuroBadge("Shared") }, actions = { OuroButton("Cook", onPress = {}) }) }
+        assertTrue(at("Shared").top >= at("3 things").bottom)
+    }
 }
