@@ -62,6 +62,14 @@
       "from": "dist/hx/replay.cases.json",
       "sha256": "3d898fc557b7178bd7d366f05b88142156577e39461ad86f6492c1e36efd62f8"
     },
+    "vendor/core/ouro-app-host.mts": {
+      "from": "dist/hx/ouro-app-host.mts",
+      "sha256": "ecf8d12e48c0da7693680664e53acaf993cf6773230103d0dbcad13076e99f45"
+    },
+    "vendor/core/app-host.cases.json": {
+      "from": "dist/hx/app-host.cases.json",
+      "sha256": "cffbbfd057e7b88e3195a24da7fa06176ec5a27571461564078a26dc7dc6b5f0"
+    },
     "vendor/core/ouro-same-screen.mts": {
       "from": "dist/hx/ouro-same-screen.mts",
       "sha256": "ff5fe6df2083b22b4d284602829f4962f77b02a36a326a1b235969b4d7c609ce"

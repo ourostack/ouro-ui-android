@@ -1,0 +1,288 @@
+package bot.ouro.ui.app
+
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.lifecycle.Lifecycle
+import bot.ouro.ui.actions.OuroPressOrigin
+import bot.ouro.ui.hx.ScreenPartRenderer
+import bot.ouro.ui.hx.composed.ComposedJson
+import java.io.File
+import java.net.URLEncoder
+import java.util.UUID
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * A preview: an app whose rules are shared code. It runs the [brain], gives it what happens, does its jobs and keeps its
+ * store safe. [OuroAppScreen] shows it. Make one for each [store] in your `Application`.
+ *
+ * One store has one brain, however many screens, windows or [OuroApp]s name it; the first one's settings count until [close].
+ *
+ * @param store names the files, settings and keys this app keeps. An app with accounts gives each its own.
+ * @param parts the parts only this app has, by name, such as `App.Wheel`.
+ * @param jobs what the brain can ask for beyond core's jobs, by kind, such as `App.pick-photo`. One that can't be done
+ * throws [OuroJobFailed]. Each has 30 seconds, not counting [OuroAppJobScope.ask].
+ * @param actions runs a declared action the brain asks for, given its id, its input and how the person's press arrived;
+ * that is null when no press asked for it.
+ * @param onProblem is told each fault, from any thread. Pass it to your error report.
+ */
+class OuroApp(
+    context: Context,
+    store: String = "main",
+    parts: Map<String, OuroAppPart> = emptyMap(),
+    jobs: Map<String, suspend OuroAppJobScope.(input: Any?) -> Any?> = emptyMap(),
+    actions: (suspend (id: String, input: Any?, origin: OuroPressOrigin?) -> Any?)? = null,
+    onProblem: (OuroAppProblem) -> Unit = {},
+    brain: () -> OuroBrain,
+) {
+    internal class Setup(
+        val parts: Map<String, OuroAppPart>,
+        val jobs: Map<String, suspend OuroAppJobScope.(Any?) -> Any?>,
+        val actions: (suspend (String, Any?, OuroPressOrigin?) -> Any?)?,
+        val onProblem: (OuroAppProblem) -> Unit,
+        val brain: () -> OuroBrain,
+    ) {
+        val rules = AppScreenRules(parts.mapValues { it.value.shape })
+        val renderers = parts.mapValues { it.value.content }
+    }
+
+    init {
+        val wrong = (parts.keys + jobs.keys).filterNot { it.startsWith("App.") && it.length > 4 }
+        require(wrong.isEmpty()) { "${wrong.joinToString()}: an app's own parts and jobs are named App.… Fix: put App. in front." }
+    }
+
+    internal val setup = Setup(parts, jobs, actions, onProblem, brain)
+    internal val host = StoreHost.of(context, store)
+
+    /**
+     * Gives the brain something from outside the app's screen, such as a push notification's data, a press on a widget or
+     * a sync that is due, whether or not the app is open. [value] is what JSON can hold.
+     *
+     * Ends with true once the brain has answered and, with the app in the back, the work that began is done as well.
+     * Ends with false when it is kept for the next brain instead, because another process of this app has the store or the
+     * brain stopped. Throws when the phone has no room to keep it. Cancelling it, as a `CoroutineWorker` does when Android
+     * stops it, loses nothing: what the brain hadn't answered is kept.
+     */
+    suspend fun push(value: Any?): Boolean = host.running(setup).push(plain(value))
+
+    /**
+     * Ends the brain and lets go of the store, once its last saves have landed: when a person signs out, say. The next use
+     * starts it again, and an [OuroAppScreen] still on screen is one, so take that away first.
+     */
+    suspend fun close() = host.close()
+
+    companion object {
+        /**
+         * Leaves [value] for the brain from a process of this app that can't run one. Nothing starts: an open app gets it
+         * at once, and any other when it next runs. In the app's own process, use [push].
+         */
+        suspend fun leaveErrand(context: Context, value: Any?, store: String = "main") = withContext(Dispatchers.IO) {
+            StoreHost.openStore(context.applicationContext, store).append(InboxEntry(UUID.randomUUID().toString(), plain(value)), System.currentTimeMillis())
+        }
+    }
+}
+
+/** Something that went wrong, for an error report. [cause] is the shared code's or a job's own exception, when there is one. */
+class OuroAppProblem(message: String, cause: Throwable? = null) : Exception(message, cause)
+
+/** Why a job wasn't done, by core's names. The brain hears [wire]. */
+enum class OuroJobFailure(val wire: String) {
+    Missing("missing"),
+    Damaged("damaged"),
+
+    /** It is there, and can't be read right now. */
+    Locked("locked"),
+    Offline("offline"),
+    Refused("refused"),
+    TimedOut("timed-out"),
+    Cancelled("cancelled"),
+    Unsupported("unsupported"),
+}
+
+/** Thrown by an app's own job, or its action, that can't be done. */
+class OuroJobFailed(val reason: OuroJobFailure, cause: Throwable? = null) : Exception(reason.wire, cause)
+
+/** What an app's own job can do besides its work. */
+class OuroAppJobScope internal constructor(private val host: StoreHost, private val asking: MutableStateFlow<Int>) {
+    /**
+     * Asks the person with one of Android's own screens, such as `PickVisualMedia` or `RequestPermission`, and gives their
+     * answer. The job's time stands still meanwhile, and a turned phone doesn't lose the answer. It is refused when the app
+     * isn't on screen, and cancelled when the window it asked from closes.
+     */
+    suspend fun <I, O> ask(contract: ActivityResultContract<I, O>, input: I): O {
+        asking.update { it + 1 }
+        try {
+            return withContext(Dispatchers.Main) { host.ask(contract, input) }
+        } finally {
+            asking.update { it - 1 }
+        }
+    }
+}
+
+/** A part only this app has: [shape] says what the brain may put in it, and [content] draws it. */
+class OuroAppPart(
+    /** The part as core writes one: `description`, `props`, and `events` if it has any. */
+    val shape: Map<String, Any?>,
+    val content: ScreenPartRenderer,
+)
+
+/** The one host of a store in this process. */
+internal class StoreHost private constructor(private val context: Context, private val store: String) {
+    private val current = MutableStateFlow<HostRuntime?>(null)
+    val runtime: StateFlow<HostRuntime?> = current
+
+    /** The newest fault, which debug builds show. */
+    val problem = MutableStateFlow<OuroAppProblem?>(null)
+    val showsProblems = context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
+
+    /** Starts what a screen begins and doesn't wait for. */
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /** The windows a job can ask the person from, by an id that a turned phone keeps. One that will be back has no activity meanwhile. */
+    private val open = MutableStateFlow<Map<String, ComponentActivity?>>(emptyMap())
+    private var ending: Deferred<Unit>? = null
+
+    // Only the main thread changes these.
+    @Volatile private var windows = 0
+    private var newest: String? = null
+    private val main = Handler(Looper.getMainLooper())
+    private val left = Runnable { if (windows == 0) current.value?.background() }
+
+    @Synchronized
+    fun running(setup: OuroApp.Setup): HostRuntime = current.value ?: make(setup).also {
+        current.value = it
+        if (windows > 0) it.foreground()
+    }
+
+    /** For a screen that is still up after [close]. */
+    fun startAgain(setup: OuroApp.Setup) { if (windows > 0) running(setup) }
+
+    suspend fun close() {
+        val stopped = synchronized(this) {
+            current.value?.let {
+                it.close()
+                ending = it.stopped
+                current.value = null
+                problem.value = null
+            }
+            ending
+        }
+        stopped?.await()
+    }
+
+    fun windowStarted(setup: OuroApp.Setup, id: String, from: ComponentActivity) {
+        main.removeCallbacks(left)
+        windows++
+        newest = id
+        open.update { it + (id to from) }
+        running(setup).foreground()
+    }
+
+    /** A phone being turned stops one window just before it starts the next, which isn't leaving. */
+    fun windowStopped() {
+        windows--
+        main.removeCallbacks(left)
+        if (windows == 0) main.postDelayed(left, TURNING_MS)
+    }
+
+    fun windowGone(id: String, comesBack: Boolean) = open.update { if (comesBack) it + (id to null) else it - id }
+
+    /** Called on the main thread. */
+    suspend fun <I, O> ask(contract: ActivityResultContract<I, O>, input: I): O {
+        val inFront = open.value.filterValues { it?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == true }.keys
+        val from = newest?.takeIf { it in inFront } ?: inFront.lastOrNull() ?: throw OuroJobFailed(OuroJobFailure.Refused)
+        val key = "bot.ouro.ui.app.${UUID.randomUUID()}"
+        val answer = CompletableDeferred<O>()
+        var asked = false
+        // Android keeps an open question by its key, so the screen a turned phone makes can take the answer.
+        return coroutineScope {
+            val listening = launch {
+                open.map { if (from in it) Window(it[from]) else null }.distinctUntilChanged().collectLatest { window ->
+                    if (window == null) answer.completeExceptionally(OuroJobFailed(OuroJobFailure.Cancelled))
+                    val on = window?.activity ?: return@collectLatest
+                    val launcher = on.activityResultRegistry.register(key, contract) { answer.complete(it) }
+                    try {
+                        if (!asked) {
+                            asked = true
+                            launcher.launch(input)
+                        }
+                        awaitCancellation()
+                    } finally {
+                        launcher.unregister()
+                    }
+                }
+            }
+            answer.await().also { listening.cancel() }
+        }
+    }
+
+    private data class Window(val activity: ComponentActivity?)
+
+    private fun make(setup: OuroApp.Setup): HostRuntime {
+        val files = openStore(context, store)
+        val jobs = setup.jobs.mapValues { (_, run) ->
+            AppJob { input, asking -> named { plain(OuroAppJobScope(this, asking).run(input)) } }
+        }
+        val action = setup.actions?.let { run ->
+            val act: suspend (String, Any?, String?) -> Any? = { id, input, origin -> named { plain(run(id, input, OuroPressOrigin.of(origin))) } }
+            act
+        }
+        return HostRuntime(
+            files, AndroidDevice(context), setup.brain, setup.rules, Dispatchers.IO,
+            problem = { what, cause -> tell(setup, what, cause) },
+            after = ending,
+        ) { host, scope ->
+            HostJobs(scope, Dispatchers.IO, files, HttpRequests(), action, jobs, emptyMap(), host::tell, host::jobResult, host::jobTimeout)
+        }
+    }
+
+    private fun tell(setup: OuroApp.Setup, what: String, cause: Throwable?) {
+        val found = OuroAppProblem(what, cause)
+        Log.w("OuroApp", what, cause)
+        if (showsProblems) problem.value = found
+        setup.onProblem(found)
+    }
+
+    private inline fun named(run: () -> Any?): Any? = try {
+        run()
+    } catch (failure: OuroJobFailed) {
+        throw JobFailed(failure.reason.wire, failure)
+    }
+
+    companion object {
+        private const val TURNING_MS = 700L
+        private val hosts = HashMap<String, StoreHost>()
+
+        fun of(context: Context, store: String): StoreHost = synchronized(hosts) {
+            hosts.getOrPut(store) { StoreHost(context.applicationContext, store) }
+        }
+
+        fun openStore(app: Context, store: String): HostStore {
+            require(store.isNotBlank()) { "A store needs a name. Fix: leave it out, or give the account's id." }
+            val name = URLEncoder.encode(store, "UTF-8")
+            val folder = "ouro-app/s-$name"
+            val installed = app.packageManager.getPackageInfo(app.packageName, 0).lastUpdateTime
+            return HostStore(File(app.filesDir, folder), File(app.noBackupFilesDir, folder), KeystoreVault(name), "$installed", ::syncFolder)
+        }
+    }
+}
+
+/** [value] as JSON holds it, so a brain hears the same whichever way it comes. */
+internal fun plain(value: Any?): Any? = ComposedJson.parse(ComposedJson.stringify(value))

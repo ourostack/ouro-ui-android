@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <activity
+            android:name="bot.ouro.ui.app.TestActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+        <activity
+            android:name="bot.ouro.ui.app.AnswerActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+        <!-- A second process of the same app. -->
+        <provider
+            android:name="bot.ouro.ui.app.OtherProcess"
+            android:authorities="bot.ouro.ui.app.test.other"
+            android:exported="false"
+            android:process=":other" />
+    </application>
+</manifest>

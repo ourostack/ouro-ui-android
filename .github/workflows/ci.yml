@@ -67,6 +67,8 @@ jobs:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
+      - name: App host decision cases
+        run: ./gradlew --no-daemon :ouro-app:testDebugUnitTest
       - name: Unit tests, claims and snapshots
         id: test
         run: |
@@ -81,7 +83,7 @@ jobs:
         run: cat ouro-hx/build/ouro/claims.md | tee -a "$GITHUB_STEP_SUMMARY" || echo "no claims report" >> "$GITHUB_STEP_SUMMARY"
       - name: Failed tests, in full
         if: ${{ failure() }}
-        run: grep -h -A4 '<failure' ouro-hx/build/test-results/*/*.xml | cut -c1-1500 || true
+        run: grep -h -A4 '<failure' ouro-app/build/test-results/*/*.xml ouro-hx/build/test-results/*/*.xml | cut -c1-1500 || true
       - name: Core's conformance cases, per case
         if: ${{ !cancelled() }}
         run: node tools/case-results.mjs ouro-hx/build/test-results/*/TEST-bot.ouro.ui.hx.*CaseTest.xml | tee -a "$GITHUB_STEP_SUMMARY"
@@ -202,7 +204,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Build the app and its tests before the emulator starts
         run: |
-          ./gradlew --no-daemon :samples:shop:assembleDebug :samples:shop:assembleDebugAndroidTest
+          ./gradlew --no-daemon :samples:shop:assembleDebug :samples:shop:assembleDebugAndroidTest :samples:list:assembleDebug :samples:list:assembleDebugAndroidTest :ouro-app:assembleDebugAndroidTest
           mkdir -p "$EV"
           unzip -l samples/shop/build/outputs/apk/debug/shop-debug.apk | grep -iE "app_function|\.xsd" | tee "$EV/apk-appfunction-files.txt"
       - uses: reactivecircus/android-emulator-runner@v2

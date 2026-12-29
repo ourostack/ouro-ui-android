@@ -1,0 +1,510 @@
+package bot.ouro.ui.app
+
+import bot.ouro.ui.hx.composed.ComposedJson
+import java.io.Closeable
+import java.io.File
+import java.io.IOException
+import java.lang.ref.WeakReference
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+/** A phone whose clock can be moved on. */
+internal class TestDevice : HostDevice {
+    @Volatile private var ahead = 0L
+    @Volatile var language = "en"
+    val ends = AtomicInteger()
+
+    fun pass(ms: Long) { ahead += ms }
+    override fun now() = 1_800_000_000_000 + awake()
+    override fun awake() = System.nanoTime() / 1_000_000 + ahead
+    override fun describe(): Json = mapOf("timeZone" to "UTC", "language" to language, "network" to "online", "textSize" to 1.0, "reducedMotion" to false)
+    override fun watch(folder: File, changed: () -> Unit): Closeable {
+        val watcher = thread(isDaemon = true) {
+            var before = emptySet<String>()
+            try {
+                while (true) {
+                    val now = folder.list().orEmpty().toSet()
+                    if ((now - before).isNotEmpty()) changed()
+                    before = now
+                    Thread.sleep(10)
+                }
+            } catch (_: InterruptedException) {
+            }
+        }
+        return Closeable { watcher.interrupt() }
+    }
+    override fun endProcess() { ends.incrementAndGet() }
+}
+
+internal fun text(id: String, words: String): Json = mapOf("id" to id, "component" to "Text", "props" to mapOf("text" to words), "children" to emptyList<Any?>())
+internal fun reply(vararg fields: Pair<String, Any?>): Json = mapOf("v" to 1L) + fields
+
+class HostRuntimeTest {
+    @get:Rule val folder = TemporaryFolder()
+    private val device = TestDevice()
+    private val problems = CopyOnWriteArrayList<String>()
+    private val hosts = CopyOnWriteArrayList<HostRuntime>()
+
+    /** Every message any brain here was given. */
+    private val heard = CopyOnWriteArrayList<Json>()
+
+    @After fun closeAll() = runBlocking {
+        for (host in hosts) host.close()
+        withTimeout(20_000) { for (host in hosts) host.stopped.await() }
+    }
+
+    private fun host(phone: TestDevice = device, after: HostRuntime? = null, action: (suspend (String, Any?, String?) -> Any?)? = null, brain: suspend (Json) -> Json): HostRuntime {
+        val store = storeIn(folder.root)
+        return HostRuntime(
+            store, phone,
+            { OuroBrain { message ->
+                val given = HostMessages.obj(ComposedJson.parse(message))!!
+                heard += given
+                ComposedJson.stringify(brain(given))
+            } },
+            AppScreenRules(), Dispatchers.IO, { what, _ -> problems += what }, after?.stopped,
+        ) { host, scope ->
+            HostJobs(scope, Dispatchers.IO, store, HttpRequests(), action, emptyMap(), emptyMap(), { what, cause -> host.tell(what, cause) }, host::jobResult, host::jobTimeout)
+        }.also { hosts += it }
+    }
+
+    private fun soon(what: String, isSo: () -> Boolean) {
+        val end = System.nanoTime() + 15_000_000_000
+        while (!isSo()) {
+            check(System.nanoTime() < end) { "never: $what. It heard ${heard.map { it["type"] }}; problems $problems" }
+            Thread.sleep(5)
+        }
+    }
+    private fun HostRuntime.shows(words: String) = soon("shows $words") { screen.value == HostScreen.Tree(text("t", words)) }
+    private fun HostRuntime.fallsBack(why: FallbackReason) = soon("shows $why") { (screen.value as? HostScreen.Fallback)?.reason == why }
+    private fun heard(type: String) = heard.filter { it["type"] == type }
+    private fun save(id: String, words: String) = mapOf("id" to id, "kind" to "setting-write", "input" to mapOf("key" to "words", "value" to words))
+    private fun setting(): Any? = storeIn(folder.root).readSetting("words")
+
+    @Test fun `it starts, draws, saves and closes, and opens again as it was`() = runBlocking {
+        val app: suspend (Json) -> Json = { m ->
+            when {
+                m["type"] == "start" -> reply("jobs" to listOf(mapOf("id" to "read", "kind" to "setting-read", "input" to mapOf("key" to "words"))))
+                m["type"] == "answer" && m["id"] == "read" -> {
+                    val found = HostMessages.obj(m["result"])!!
+                    if (found["ok"] == true) reply("tree" to text("t", found["value"] as String))
+                    else reply("tree" to text("t", "new"), "jobs" to listOf(save("save", "kept")))
+                }
+                else -> reply()
+            }
+        }
+        val first = host(brain = app)
+        first.openLink("app:one")
+        first.foreground()
+        first.shows("new")
+        soon("saved") { heard("answer").any { it["id"] == "save" } }
+        first.close()
+        withTimeout(10_000) { first.stopped.await() }
+        assertEquals("app:one", heard("start").single()["link"])
+        assertEquals("closing", heard("life").last()["state"])
+
+        val second = host(brain = app)
+        second.foreground()
+        second.shows("kept")
+        assertEquals(emptyList<String>(), problems)
+    }
+
+    @Test fun `a brain that throws gives the fallback page, and its process ends once nobody looks`() {
+        val host = host { error("broken") }
+        host.foreground()
+        host.fallsBack(FallbackReason.BrainStopped)
+        device.pass(60_000)
+        host.deviceChanged()
+        Thread.sleep(50)
+        assertEquals(0, device.ends.get())
+        host.background()
+        soon("ends") { device.ends.get() > 0 }
+        assertTrue(problems.any { "broken" in it })
+    }
+
+    @Test fun `a brain that hangs is stopped after ten seconds of running`() {
+        val hung = CountDownLatch(1)
+        val host = host { hung.await(); reply() }
+        host.foreground()
+        soon("asked") { heard.isNotEmpty() }
+        // One long sleep of the process isn't the brain's time.
+        device.pass(60_000)
+        host.deviceChanged()
+        Thread.sleep(50)
+        assertEquals(HostScreen.Nothing, host.screen.value)
+        repeat(6) { device.pass(2_000); host.deviceChanged(); Thread.sleep(30) }
+        host.fallsBack(FallbackReason.BrainStopped)
+        hung.countDown()
+        Thread.sleep(50)
+        assertEquals(FallbackReason.BrainStopped, (host.screen.value as HostScreen.Fallback).reason)
+    }
+
+    @Test fun `a reply that isn't one is reported, not drawn`() {
+        val host = host { m -> if (m["type"] == "start") reply("tree" to text("t", "good")) else reply("tree" to mapOf("id" to "t")) }
+        host.foreground()
+        host.shows("good")
+        device.language = "fr"
+        host.deviceChanged()
+        soon("reported") { problems.isNotEmpty() }
+        assertEquals("fr", heard("device").single()["value"])
+        assertEquals(HostScreen.Tree(text("t", "good")), host.screen.value)
+    }
+
+    @Test fun `an errand stays in the inbox until its save has landed`() {
+        storeIn(folder.root).append(InboxEntry("e", "add milk"), 1)
+        val host = host { m ->
+            if (m["type"] == "errand") reply("jobs" to listOf(save("s", "milk")), "errandsDone" to listOf("e")) else reply()
+        }
+        host.foreground()
+        soon("inbox is empty") { storeIn(folder.root).entries {}.isEmpty() }
+        assertEquals("milk", setting())
+        assertEquals("add milk", heard("errand").single()["value"])
+    }
+
+    @Test fun `an errand another process leaves arrives while the app is open`() {
+        val host = host { m -> if (m["type"] == "errand") reply("errandsDone" to listOf(m["id"])) else reply("tree" to text("t", "open")) }
+        host.foreground()
+        host.shows("open")
+        storeIn(folder.root).append(InboxEntry("later", "hello"), device.now())
+        soon("arrives") { heard("errand").isNotEmpty() }
+        soon("inbox is empty") { storeIn(folder.root).entries {}.isEmpty() }
+    }
+
+    @Test fun `two hosts on one store, and only one works until the other asks`() {
+        val first = host { m -> reply("tree" to text("t", "first")).takeIf { m["type"] == "start" } ?: reply() }
+        first.foreground()
+        first.shows("first")
+        val secondPhone = TestDevice()
+        val second = host(secondPhone) { m -> reply("tree" to text("t", "second")).takeIf { m["type"] == "start" } ?: reply() }
+        second.openLink("app:there")
+        second.foreground()
+        second.fallsBack(FallbackReason.StoreInUse)
+        assertTrue((second.screen.value as HostScreen.Fallback).canCarryOn)
+        assertEquals(1, heard("start").size)
+        // What it was opened with isn't lost: the one that has the store is told.
+        soon("the first hears the link") { heard("errand").any { it["value"] == mapOf("link" to "app:there") } }
+        second.carryOn()
+        second.shows("second")
+        first.fallsBack(FallbackReason.StoreInUse)
+        assertEquals(2, heard("start").size)
+    }
+
+    @Test fun `an app that never stops saving still hands the store over`() {
+        var saves = 0
+        val first = host { m ->
+            if (m["type"] == "start" || (m["type"] == "answer" && HostMessages.obj(m["result"])!!["ok"] == true)) reply("jobs" to listOf(save("save-${++saves}", "first"))) else reply()
+        }
+        first.foreground()
+        soon("saves") { saves > 3 }
+        val second = host(TestDevice()) { m -> reply("tree" to text("t", "second")).takeIf { m["type"] == "start" } ?: reply() }
+        second.foreground()
+        second.fallsBack(FallbackReason.StoreInUse)
+        second.carryOn()
+        soon("told to stop") { heard("life").any { it["state"] == "background" } }
+        device.pass(2_000)
+        second.shows("second")
+        first.fallsBack(FallbackReason.StoreInUse)
+        val then = saves
+        Thread.sleep(100)
+        assertEquals(then, saves)
+    }
+
+    @Test fun `a link that comes to the page of an app in use elsewhere is kept when the person leaves it`() {
+        val first = host { reply() }
+        first.foreground()
+        soon("it runs") { heard("start").size == 1 }
+        val other = storeIn(folder.root)
+        other.askToCarryOn()
+        first.fallsBack(FallbackReason.StoreInUse)
+        soon("the other has it") { other.tryLock() }
+        first.openLink("app:late")
+        first.background()
+        soon("kept") { device.pass(8_000); other.entries {}.singleOrNull()?.value == mapOf("link" to "app:late") }
+        other.unlock()
+    }
+
+    @Test fun `it lets the store go soon after it goes to the back, and takes it again in front`() {
+        val host = host { m -> if (m["type"] == "start") reply("tree" to text("t", "open")) else reply() }
+        host.foreground()
+        host.shows("open")
+        host.background()
+        soon("told it is in the back") { heard("life").any { it["state"] == "background" } }
+        device.pass(8_000)
+        host.deviceChanged()
+        val other = storeIn(folder.root)
+        soon("lets go") { other.tryLock() }
+        other.unlock()
+        host.foreground()
+        soon("in front again") { heard("life").any { it["state"] == "foreground" } }
+        assertFalse(storeIn(folder.root).tryLock())
+        assertEquals(1, heard("start").size)
+    }
+
+    @Test fun `back leaves the app only when the brain has no use for it`() {
+        val left = AtomicInteger()
+        val host = host { m ->
+            if (m["type"] == "start") reply("tree" to text("t", "page"))
+            else reply("tree" to text("t", "list"))
+        }
+        val listening = CoroutineScope(Dispatchers.Default).launch { host.signals.collect { if (it == HostSignal.Leave) left.incrementAndGet() } }
+        soon("listening") { host.signals.subscriptionCount.value > 0 }
+        host.foreground()
+        host.shows("page")
+        host.back()
+        host.shows("list")
+        assertEquals(0, left.get())
+        host.back()
+        soon("leaves") { left.get() == 1 }
+        listening.cancel()
+    }
+
+    @Test fun `work in the back does an errand with no screen, then ends`() = runBlocking {
+        storeIn(folder.root).append(InboxEntry("e", "sync"), 1)
+        val host = host { m -> if (m["type"] == "errand") reply("jobs" to listOf(save("s", "synced")), "errandsDone" to listOf("e")) else reply() }
+        assertTrue(withTimeout(15_000) { host.push("wake") })
+        assertEquals("synced", setting())
+        assertTrue(storeIn(folder.root).entries {}.isEmpty())
+        val other = storeIn(folder.root)
+        assertTrue(other.tryLock())
+        other.unlock()
+    }
+
+    @Test fun `ending work in the back early lets the store go and keeps the errand`() = runBlocking {
+        storeIn(folder.root).append(InboxEntry("e", "sync"), 1)
+        val host = host { m -> if (m["type"] == "errand") awaitCancellation() else reply() }
+        val work = launch(Dispatchers.Default) { host.push("wake") }
+        soon("busy with it") { heard("errand").isNotEmpty() }
+        work.cancel()
+        val other = storeIn(folder.root)
+        soon("lets go") { other.tryLock() }
+        assertEquals("sync", other.entries {}.single().value)
+        other.unlock()
+    }
+
+    @Test fun `a push reaches a brain that has let go in the back, with what changed on the phone first`() = runBlocking {
+        val host = host { m ->
+            when {
+                m["type"] == "start" -> reply("tree" to text("t", "open"))
+                m["change"] == "push" -> reply("jobs" to listOf(mapOf("id" to "r", "kind" to "random", "input" to mapOf("count" to 4L))))
+                m["type"] == "answer" && m["id"] == "r" -> reply("jobs" to listOf(save("s", "synced")))
+                else -> reply()
+            }
+        }
+        host.foreground()
+        host.shows("open")
+        host.background()
+        soon("told it is in the back") { heard("life").any { it["state"] == "background" } }
+        device.pass(8_000)
+        host.deviceChanged()
+        val other = storeIn(folder.root)
+        soon("lets go") { other.tryLock() }
+        other.unlock()
+        device.language = "fr"
+        assertTrue(withTimeout(15_000) { host.push("sync") })
+        // The work it began has ended too: the save came two replies later.
+        assertEquals("synced", setting())
+        assertEquals(listOf("language", "push"), heard("device").map { it["change"] })
+        assertEquals(1, heard("start").size)
+    }
+
+    @Test fun `a push is kept while another process has the store`() = runBlocking {
+        val other = storeIn(folder.root)
+        assertTrue(other.tryLock())
+        assertFalse(withTimeout(15_000) { host { reply() }.push("later") })
+        assertEquals(mapOf("push" to "later"), other.entries {}.single().value)
+        other.unlock()
+    }
+
+    @Test fun `a push that can't be kept either says so`() {
+        val other = storeIn(folder.root)
+        assertTrue(other.tryLock())
+        val host = host { reply() }
+        // As good as a full phone: an entry is written here first.
+        assertTrue(File(folder.root, "control/arriving").deleteRecursively())
+        assertThrows(IOException::class.java) { runBlocking { withTimeout(15_000) { host.push("later") } } }
+        other.unlock()
+    }
+
+    @Test fun `a push whose sender leaves while another process has the store is kept, with the app in front too`() = runBlocking {
+        val other = storeIn(folder.root)
+        assertTrue(other.tryLock())
+        val host = host { reply() }
+        host.foreground()
+        host.fallsBack(FallbackReason.StoreInUse)
+        val sender = launch(start = CoroutineStart.UNDISPATCHED) { host.push("later") }
+        sender.cancelAndJoin()
+        soon("kept") { other.entries {}.singleOrNull()?.value == mapOf("push" to "later") }
+        assertTrue(heard.isEmpty())
+        other.unlock()
+        soon("the brain hears it") { heard("errand").isNotEmpty() }
+        Thread.sleep(100)
+        assertEquals(1, heard("errand").size + heard("device").size)
+    }
+
+    @Test fun `a link that waits while another process has the store is kept when the person leaves`() {
+        val other = storeIn(folder.root)
+        assertTrue(other.tryLock())
+        val host = host { reply() }
+        host.foreground()
+        host.fallsBack(FallbackReason.StoreInUse)
+        host.openLink("app:second")
+        host.background()
+        Thread.sleep(50)
+        device.pass(8_000)
+        soon("kept") { other.entries {}.singleOrNull()?.value == mapOf("link" to "app:second") }
+        // It has stopped asking for the store as well.
+        other.unlock()
+        Thread.sleep(400)
+        assertTrue(other.tryLock())
+        other.unlock()
+    }
+
+    @Test fun `closing ends while another process has the store`() = runBlocking {
+        val host = host { m -> if (m["type"] == "start") reply("tree" to text("t", "open")) else reply() }
+        host.foreground()
+        host.shows("open")
+        host.background()
+        soon("told it is in the back") { heard("life").any { it["state"] == "background" } }
+        device.pass(8_000)
+        host.deviceChanged()
+        val other = storeIn(folder.root)
+        soon("lets go") { other.tryLock() }
+        host.close()
+        withTimeout(10_000) { host.stopped.await() }
+        other.unlock()
+    }
+
+    @Test fun `a wake that is due already comes, however often it is asked for`() {
+        val host = host { m ->
+            if (m["type"] == "wake" && heard("wake").size == 3) reply("tree" to text("t", "three")) else reply("wakeAt" to m["now"])
+        }
+        host.foreground()
+        host.shows("three")
+        Thread.sleep(100)
+        assertEquals(3, heard("wake").size)
+    }
+
+    @Test fun `what comes once a host has closed is kept for the next`() = runBlocking {
+        val host = host { reply() }
+        host.close()
+        withTimeout(10_000) { host.stopped.await() }
+        assertFalse(host.push("late"))
+        host.openLink("app:late")
+        assertEquals(setOf(mapOf("push" to "late"), mapOf("link" to "app:late")), storeIn(folder.root).entries {}.map { it.value }.toSet())
+    }
+
+    @Test fun `a push that stops the brain is kept`() = runBlocking {
+        val host = host { m -> if (m["change"] == "push") error("broken") else reply() }
+        assertFalse(withTimeout(15_000) { host.push("bad") })
+        assertEquals(mapOf("push" to "bad"), storeIn(folder.root).entries {}.single().value)
+    }
+
+    @Test fun `back stays when the brain has something to do for it`() {
+        val left = AtomicInteger()
+        val host = host { m ->
+            when {
+                m["type"] == "start" -> reply("tree" to text("t", "page"))
+                m["change"] == "back" -> reply("jobs" to listOf(save("s", "draft")))
+                m["type"] == "answer" -> reply("tree" to text("t", "list"))
+                else -> reply()
+            }
+        }
+        val listening = CoroutineScope(Dispatchers.Default).launch { host.signals.collect { if (it == HostSignal.Leave) left.incrementAndGet() } }
+        soon("listening") { host.signals.subscriptionCount.value > 0 }
+        host.foreground()
+        host.shows("page")
+        host.back()
+        host.shows("list")
+        assertEquals(0, left.get())
+        listening.cancel()
+    }
+
+    @Test fun `an action hears how the press that asked for it arrived`() {
+        val origins = CopyOnWriteArrayList<String?>()
+        val button = mapOf("id" to "b", "component" to "Screen.Button", "props" to mapOf("label" to "Add"), "children" to emptyList<Any?>())
+        fun act(id: String) = mapOf("id" to id, "kind" to "action", "input" to mapOf("name" to "add", "input" to null))
+        val host = host(action = { _, _, origin -> origins += origin.toString(); null }) { m ->
+            when (m["type"]) {
+                "start" -> reply("tree" to button, "jobs" to listOf(act("own")))
+                "event" -> reply("jobs" to listOf(act("pressed")))
+                else -> reply()
+            }
+        }
+        host.foreground()
+        soon("shows the button") { host.screen.value is HostScreen.Tree }
+        soon("does its own") { origins.size == 1 }
+        host.event("b", "press", null, "assistive-technology", button)
+        soon("does the press") { origins.size == 2 }
+        assertEquals(listOf("null", "assistive-technology"), origins.toList())
+    }
+
+    @Test fun `a new host waits for the one before it`() {
+        val first = host { m -> if (m["type"] == "start") reply("tree" to text("t", "first")) else { Thread.sleep(300); reply() } }
+        first.foreground()
+        first.shows("first")
+        first.close()
+        val second = host(after = first) { reply("tree" to text("t", "second")) }
+        val seen = CopyOnWriteArrayList<HostScreen>()
+        val watching = CoroutineScope(Dispatchers.Default).launch { second.screen.collect { seen += it } }
+        second.foreground()
+        second.shows("second")
+        assertTrue("$seen", seen.none { it is HostScreen.Fallback })
+        watching.cancel()
+    }
+
+    @Test fun `fifty hosts opened and closed with work under way leave nothing behind`() {
+        val left = (1..50).map { round ->
+            val host = host { m ->
+                when (m["type"]) {
+                    "start" -> reply("tree" to text("t", "$round"), "jobs" to (1..5).map { save("s$it", "$round.$it") } +
+                        mapOf("id" to "r", "kind" to "random", "input" to mapOf("count" to 1_000_000L)))
+                    else -> reply()
+                }
+            }
+            host.foreground()
+            host.shows("$round")
+            host.close()
+            runBlocking { withTimeout(20_000) { host.stopped.await() } }
+            hosts -= host
+            WeakReference(host)
+        }
+        assertEquals("50.5", setting())
+        soon("the hosts are gone from memory") { System.gc(); left.count { it.get() != null } <= 1 }
+        soon("the brains' threads are gone") { Thread.getAllStackTraces().keys.none { it.name == "ouro-brain" } }
+        assertNull(problems.firstOrNull())
+    }
+
+    @Test fun `a screen replaced two hundred times leaves only the last in memory`() {
+        val turn = AtomicInteger()
+        val host = host { m -> reply("tree" to text("t", if (m["type"] == "start") "0" else "${turn.incrementAndGet()}")) }
+        host.foreground()
+        host.shows("0")
+        val seen = mutableListOf<WeakReference<HostScreen>>()
+        repeat(200) { i ->
+            device.language = "l$i"
+            host.deviceChanged()
+            host.shows("${i + 1}")
+            seen += WeakReference(host.screen.value)
+        }
+        soon("old screens are gone") { System.gc(); seen.count { it.get() != null } <= 2 }
+    }
+}

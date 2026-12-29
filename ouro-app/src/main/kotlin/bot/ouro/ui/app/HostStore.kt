@@ -1,0 +1,284 @@
+package bot.ouro.ui.app
+
+import bot.ouro.ui.hx.composed.ComposedJson
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.io.RandomAccessFile
+import java.nio.channels.FileLock
+import java.security.GeneralSecurityException
+import java.security.MessageDigest
+import java.util.UUID
+
+/** Why a job didn't happen, by the names core gives the reasons. */
+internal class JobFailed(val reason: String, cause: Throwable? = null) : Exception(reason, cause)
+
+/** Seals what a brain keeps under a key, so the bytes on disk are no use without the phone's own key. */
+internal interface KeyVault {
+    fun seal(name: String, bytes: ByteArray): ByteArray
+
+    /** Throws [JobFailed]: `damaged` when these bytes can't be opened, `locked` when the phone won't open them now. */
+    fun open(name: String, sealed: ByteArray): ByteArray
+}
+
+/** A save's one chance to change the store. Once it is stopped it never does. Guarded by the store. */
+internal class Save {
+    internal var stopped = false
+}
+
+/**
+ * One store: files, settings and keys, and beside them its lock, its revision, the count of starts and the inbox.
+ *
+ * Everything written is written whole somewhere else first, then moved into place. The revision moves just before the save
+ * it counts: a process that ends between the two leaves a revision that is ahead, which only makes another brain read again.
+ *
+ * [data] may be in the app's backup. [control] must not be: a lock, a count or a sealed key means nothing on another phone.
+ */
+internal class HostStore(
+    private val data: File,
+    private val control: File,
+    private val vault: KeyVault,
+    /** Changes when the app is updated, which gives an errand that stopped two brains another try. */
+    private val appVersion: String,
+    /** Makes a finished move outlast a power cut. */
+    private val syncFolder: (File) -> Unit = {},
+) {
+    private val files = File(data, "files")
+    private val settings = File(data, "settings")
+    private val keys = File(control, "keys")
+    private val making = File(control, "making")
+    private val arriving = File(control, "arriving")
+    private val state = File(control, "state.json")
+
+    /** Where other processes leave errands, and ask to carry on. A host watches it. */
+    val inbox = File(control, "inbox")
+
+    private var revision = 0L
+    private var starts = 0
+    private var channel: RandomAccessFile? = null
+    private var lock: FileLock? = null
+
+    init {
+        for (folder in listOf(files, settings, keys, making, arriving, inbox)) folder.mkdirs()
+    }
+
+    // ---- The lock
+
+    val holdsLock get() = synchronized(this) { lock != null }
+
+    /** Takes the lock if nobody has it. A file lock belongs to a whole process, so hosts in this one are kept apart by name. */
+    @Synchronized
+    fun tryLock(): Boolean {
+        if (lock != null) return true
+        val name = control.canonicalPath
+        synchronized(heldHere) { if (!heldHere.add(name)) return false }
+        var opened: RandomAccessFile? = null
+        try {
+            opened = RandomAccessFile(File(control, "lock"), "rw")
+            lock = opened.channel.tryLock()
+            if (lock != null) channel = opened
+        } finally {
+            if (lock == null) {
+                opened?.close()
+                synchronized(heldHere) { heldHere.remove(name) }
+            }
+        }
+        return lock != null
+    }
+
+    @Synchronized
+    fun unlock() {
+        if (lock == null) return
+        // Closing the file lets the lock go as well.
+        runCatching { lock?.release() }
+        runCatching { channel?.close() }
+        lock = null
+        channel = null
+        synchronized(heldHere) { heldHere.remove(control.canonicalPath) }
+    }
+
+    /** What the store says now. Needs the lock. */
+    @Synchronized
+    fun read(problem: (String) -> Unit): StoreState {
+        val saved = runCatching { HostMessages.obj(ComposedJson.parse(state.readText())) }.getOrNull().orEmpty()
+        revision = saved["revision"] as? Long ?: 0
+        starts = (saved["starts"] as? Long ?: 0).toInt()
+        // Left by a process that ended while it was preparing a save.
+        making.listFiles()?.forEach { it.delete() }
+        arriving.listFiles { file -> file.lastModified() < System.currentTimeMillis() - 3_600_000 }?.forEach { it.delete() }
+        inbox.listFiles { file -> file.name.startsWith(ASK) }?.forEach { it.delete() }
+        return StoreState(revision, starts, entries(problem))
+    }
+
+    @Synchronized
+    fun saveStarts(count: Int) {
+        saveState(revision, count)
+        starts = count
+    }
+
+    private fun saveState(revision: Long, starts: Int) =
+        move(prepare(making, ComposedJson.stringify(mapOf("revision" to revision, "starts" to starts.toLong())).toByteArray(), sync = false), state)
+
+    // ---- Files, settings and keys
+
+    fun readFile(path: String): ByteArray = readWhole(fileAt(path))
+
+    fun writeFile(path: String, bytes: ByteArray, save: Save) = write(fileAt(path), bytes, save)
+
+    fun deleteFile(path: String, save: Save) {
+        val file = fileAt(path)
+        land(save) {
+            if (!file.exists()) throw JobFailed("missing")
+            if (!file.delete()) throw JobFailed("refused")
+            syncFolder(files)
+        }
+    }
+
+    fun readSetting(key: String): Any? {
+        val text = readWhole(File(settings, "${nameFor(key)}.json")).toString(Charsets.UTF_8)
+        val saved = runCatching { HostMessages.obj(ComposedJson.parse(text)) }.getOrNull()
+        if (saved == null || !saved.containsKey("value")) throw JobFailed("damaged")
+        return saved["value"]
+    }
+
+    fun writeSetting(key: String, value: Any?, save: Save) =
+        write(File(settings, "${nameFor(key)}.json"), ComposedJson.stringify(mapOf("key" to key, "value" to value)).toByteArray(), save)
+
+    fun readKey(key: String): ByteArray = vault.open(key, readWhole(File(keys, nameFor(key))))
+
+    fun writeKey(key: String, bytes: ByteArray, save: Save) = write(File(keys, nameFor(key)), vault.seal(key, bytes), save)
+
+    private fun readWhole(file: File): ByteArray {
+        if (!file.exists()) throw JobFailed("missing")
+        return file.readBytes()
+    }
+
+    private fun write(target: File, bytes: ByteArray, save: Save) {
+        val made = prepare(making, bytes, sync = true)
+        try {
+            land(save) {
+                move(made, target)
+            }
+        } finally {
+            made.delete()
+        }
+    }
+
+    /** A save's last step, and the only one that changes the store. */
+    @Synchronized
+    private fun land(save: Save, change: () -> Unit) {
+        if (save.stopped) throw JobFailed("cancelled")
+        if (lock == null) throw JobFailed("locked")
+        val before = revision
+        saveState(before + 1, starts)
+        try {
+            change()
+            revision = before + 1
+        } catch (failure: Exception) {
+            saveState(before, starts)
+            throw failure
+        }
+    }
+
+    /** After this the save has either landed already or never will. */
+    @Synchronized
+    fun stop(save: Save) { save.stopped = true }
+
+    /** To core a path is only a name, so `/a`, `a` and `a/b` are three files, and none of them can lead out of this folder. */
+    private fun fileAt(path: String) = File(files, nameFor(path))
+
+    // ---- The inbox
+
+    /** Leaves an entry. This needs no lock, because each entry is a file of its own. */
+    fun append(entry: InboxEntry, now: Long) {
+        val name = "%020d-%06d-%s%s".format(java.util.Locale.ROOT, now, nextEntry(), nameFor(entry.id), ENTRY)
+        move(prepare(arriving, written(entry), sync = true), File(inbox, name))
+        syncFolder(inbox)
+    }
+
+    /** Saves an entry's new count of tries. */
+    fun count(entry: InboxEntry) {
+        val file = fileOf(entry) ?: return
+        move(prepare(arriving, written(entry), sync = true), file)
+    }
+
+    fun delete(entry: InboxEntry) {
+        fileOf(entry)?.delete()
+        syncFolder(inbox)
+    }
+
+    /** Every entry, in the order they came. */
+    fun entries(problem: (String) -> Unit): List<InboxEntry> = entryFiles().mapNotNull { file ->
+        val saved = runCatching { HostMessages.obj(ComposedJson.parse(file.readText())) }.getOrNull()
+        val id = saved?.get("id") as? String
+        when {
+            id != null && saved.containsKey("value") ->
+                InboxEntry(id, saved["value"], (saved["tries"] as? Long)?.toInt()?.takeIf { saved["app"] == appVersion })
+            // Another process gave it to its brain between the list and the read.
+            !file.exists() -> null
+            else -> { problem("an inbox entry can't be read"); null }
+        }
+    }
+
+    /** Asks the host that has the lock to let it go. */
+    fun askToCarryOn() = move(prepare(arriving, ByteArray(0), sync = false), File(inbox, "$ASK${UUID.randomUUID()}"))
+
+    /** Whether another process asks to carry on there. The question is taken away, so it is heard once. */
+    fun takeAsk(): Boolean = inbox.listFiles { file -> file.name.startsWith(ASK) }.orEmpty().count { it.delete() } > 0
+
+    private fun entryFiles() = inbox.listFiles { file -> file.name.endsWith(ENTRY) }.orEmpty().sortedBy { it.name }
+    private fun fileOf(entry: InboxEntry) = nameFor(entry.id).let { name -> entryFiles().find { it.name.endsWith("-$name$ENTRY") } }
+    private fun written(entry: InboxEntry): ByteArray {
+        val fields = linkedMapOf("id" to entry.id, "value" to entry.value)
+        if (entry.tries != null) {
+            fields["tries"] = entry.tries.toLong()
+            fields["app"] = appVersion
+        }
+        return ComposedJson.stringify(fields).toByteArray()
+    }
+
+    // ---- Small steps
+
+    private fun prepare(folder: File, bytes: ByteArray, sync: Boolean): File {
+        val file = File(folder, UUID.randomUUID().toString())
+        try {
+            FileOutputStream(file).use { out ->
+                out.write(bytes)
+                if (sync) out.fd.sync()
+            }
+        } catch (failure: IOException) {
+            file.delete()
+            throw failure
+        }
+        return file
+    }
+
+    private fun move(from: File, to: File) {
+        if (!from.renameTo(to)) {
+            from.delete()
+            throw JobFailed("refused")
+        }
+        if (to != state) syncFolder(to.parentFile!!)
+    }
+
+    companion object {
+        private const val ENTRY = ".errand"
+        private const val ASK = "carry-on-"
+        private val heldHere = HashSet<String>()
+        private var entriesMade = 0
+
+        private fun nextEntry() = synchronized(heldHere) { ++entriesMade % 1_000_000 }
+
+        /** A file name for any text at all. */
+        private fun nameFor(text: String) =
+            MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(java.util.Locale.ROOT, it) }
+
+        /** The reason core gives for what went wrong with the phone's storage or its keys. */
+        fun reasonFor(failure: Throwable, reading: Boolean): String = when (failure) {
+            is JobFailed -> failure.reason
+            is GeneralSecurityException -> "locked"
+            is IOException -> if (reading) "damaged" else "refused"
+            else -> "refused"
+        }
+    }
+}

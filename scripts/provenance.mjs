@@ -8,7 +8,7 @@
 //                                                and the tag still points at the recorded commit (fetched from GitHub)
 //   node scripts/provenance.mjs update vX.Y.Z    take every file from that core release and record it
 //
-// update downloads the release's dist zip with `gh`; check needs only the network and git. Both read core's source
+// update downloads the release's dist zip; check needs only the network and git. Both read core's source
 // files from one git fetch of the tag.
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
@@ -40,6 +40,8 @@ const MAP = {
   "vendor/core/same-tree.cases.json": "dist/hx/same-tree.cases.json",
   "vendor/core/ouro-replay.mts": "dist/hx/ouro-replay.mts",
   "vendor/core/replay.cases.json": "dist/hx/replay.cases.json",
+  "vendor/core/ouro-app-host.mts": "dist/hx/ouro-app-host.mts",
+  "vendor/core/app-host.cases.json": "dist/hx/app-host.cases.json",
   "vendor/core/ouro-same-screen.mts": "dist/hx/ouro-same-screen.mts",
   "vendor/core/journeys/": "standard/hx/journeys/",
   "vendor/core/components/component.schema.json": "dist/hx/components/component.schema.json",
@@ -112,7 +114,10 @@ if (cmd === "update" && /^v\d+\.\d+\.\d+$/.test(tag ?? "")) {
   const core = await coreAt(tag);
   const { commit } = core;
   const dir = mkdtempSync(join(tmpdir(), "ouro-core-"));
-  execFileSync("gh", ["release", "download", tag, "-R", CORE, "-p", `ouro-ui-core-${tag}-dist.zip`, "-D", dir], { stdio: "inherit" });
+  const zip = `ouro-ui-core-${tag}-dist.zip`;
+  const response = await get(`https://github.com/${CORE}/releases/download/${tag}/${zip}`);
+  if (!response.ok) throw new Error(`release download failed: ${response.status}`);
+  writeFileSync(join(dir, zip), Buffer.from(await response.arrayBuffer()));
   execFileSync("unzip", ["-q", join(dir, `ouro-ui-core-${tag}-dist.zip`), "-d", join(dir, "dist")], { stdio: "inherit" });
   const files = {};
   const take = (here, from) => {

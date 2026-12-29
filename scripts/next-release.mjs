@@ -13,9 +13,9 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-/** What an app gets from a release: the two libraries' sources, and the build files their Maven files are made from. */
-const SOURCES = ["ouro-actions/src/main", "ouro-hx/src/main"];
-const SHIPPED = [...SOURCES, "ouro-actions/build.gradle.kts", "ouro-hx/build.gradle.kts", "build.gradle.kts", "settings.gradle.kts", "gradle/libs.versions.toml"];
+/** What an app gets from a release: the three libraries' sources, and the build files their Maven files are made from. */
+const SOURCES = ["ouro-actions/src/main", "ouro-hx/src/main", "ouro-app/src/main"];
+const SHIPPED = [...SOURCES, "ouro-actions/build.gradle.kts", "ouro-hx/build.gradle.kts", "ouro-app/build.gradle.kts", "build.gradle.kts", "settings.gradle.kts", "gradle/libs.versions.toml"];
 /** How long merged work may wait before an issue says so. A judgment: CI takes about 12 minutes and a release about 20. */
 const OVERDUE_HOURS = 3;
 
@@ -154,7 +154,7 @@ export function decide({ newest, main, green, now, tags = [], releaseRun = () =>
 /** The README with every version it installs or verifies moved. Text with none fails, so a reworded README can't go stale unseen. */
 export function installLines(text, version) {
   let count = 0;
-  const moved = text.replace(/(bot\.ouro\.ui:ouro-hx:|ouro-hx-)\d+\.\d+\.\d+(?="|\.aar)/g, (_, before) => {
+  const moved = text.replace(/(bot\.ouro\.ui:ouro-(?:hx|app):|ouro-hx-)\d+\.\d+\.\d+(?="|\.aar)/g, (_, before) => {
     count += 1;
     return `${before}${version}`;
   });
