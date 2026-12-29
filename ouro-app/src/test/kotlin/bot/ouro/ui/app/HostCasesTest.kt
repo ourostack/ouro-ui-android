@@ -20,8 +20,13 @@ class HostCasesTest {
         "wake-cleared-while-waiting",
         "brain-refuses-the-version",
         "host-refuses-the-version",
+        "silent-brain-on-a-phone",
+        "bad-starts-across-launches",
         "sleep-is-not-silence",
         "large-timestamps",
+        "reloads-are-not-bad-starts",
+        "second-bad-start-on-a-phone",
+        "stopped-after-a-minute",
     )
 
     @Test

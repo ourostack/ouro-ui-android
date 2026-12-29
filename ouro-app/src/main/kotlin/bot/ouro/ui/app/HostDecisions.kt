@@ -20,12 +20,18 @@ class HostDecisions {
     private var lockHeld = false
     private var generation = 0
     private var wakeAt: Long? = null
+    private var phone = false
+    private var unprovedStarts = 0
+    private var startedAt = 0L
+    private var startAnswered = false
+    private var stopped = false
+    private var openingLink = false
 
     fun accept(input: JsonObject): List<JsonObject> {
         val effects = mutableListOf<JsonObject>()
         when (input.string("type")) {
             "open" -> {
-                require(input.string("platform") == "web") { "phone starts are not implemented" }
+                phone = input.string("platform") == "phone"
                 require(!input.has("inBack") || !input.get("inBack").asBoolean) { "background starts are not implemented" }
                 if (input.string("lock") == "busy") {
                     effects += effect("lock", "action", "wait")
@@ -44,6 +50,7 @@ class HostDecisions {
             }
             "reply" -> {
                 if (input.get("generation").asInt != generation) return effects
+                if (stopped) return effects
                 check(active) { "reply without an active message is not implemented" }
                 val reply = input.getAsJsonObject("reply")
                 if (activeType == "start" && (reply.has("unsupportedVersion") || (reply.has("v") && reply.get("v").asInt != 1))) {
@@ -53,11 +60,17 @@ class HostDecisions {
                     lockHeld = false
                     effects += effect("drop-brain")
                     effects += effect("fallback", "reason", "version")
+                    if (phone) effects += numberEffect("persist-starts", "count", 0)
                     effects += effect("lock", "action", "release")
+                    stopped = true
                     return effects
                 }
                 require(reply.keySet().all { it in setOf("v", "jobs", "cancel", "wakeAt") }) { "reply part is not implemented" }
                 require(reply.get("v").asInt == 1) { "version fallback is not implemented" }
+                if (activeType == "start") {
+                    startAnswered = true
+                    openingLink = false
+                }
                 active = false
                 activeType = null
                 queue.removeIf { it.string("type") == "wake" }
@@ -122,10 +135,16 @@ class HostDecisions {
             "clock" -> {
                 if (active) {
                     val ran = input.get("ran").asBigDecimal.longValueExact()
-                    require(ran >= 0 && ran < 10_000 - runningMillis) { "stopped brain is not implemented" }
+                    require(ran >= 0) { "running time must not be negative" }
+                    if (ran >= 10_000 - runningMillis) {
+                        proveStart(input.get("now").asBigDecimal.longValueExact(), effects)
+                        stopPhone(effects)
+                        return effects
+                    }
                     runningMillis += ran
                 }
                 val now = input.get("now").asBigDecimal.longValueExact()
+                proveStart(now, effects)
                 if (wakeAt?.let { now >= it } == true) {
                     wakeAt = null
                     queue.add(JsonObject().apply {
@@ -137,6 +156,11 @@ class HostDecisions {
                     sendNext(effects)
                 }
             }
+            "brain-fault" -> {
+                if (input.get("generation").asInt != generation || stopped) return effects
+                proveStart(input.get("now").asBigDecimal.longValueExact(), effects)
+                stopPhone(effects)
+            }
             else -> throw UnsupportedOperationException("${input.string("type")} is not implemented")
         }
         return effects
@@ -145,8 +169,22 @@ class HostDecisions {
     private fun start(input: JsonObject, effects: MutableList<JsonObject>) {
         val store = input.getAsJsonObject("store")
         require(store.getAsJsonArray("inbox").isEmpty) { "inbox delivery is not implemented" }
-        require(store.get("unprovedStarts").asInt == 0) { "bad starts are not implemented" }
+        unprovedStarts = if (phone) store.get("unprovedStarts").asInt else 0
+        if (unprovedStarts >= 2) {
+            effects += effect("fallback", "reason", "bad-starts")
+            effects += numberEffect("persist-starts", "count", 0)
+            effects += effect("lock", "action", "release")
+            stopped = true
+            return
+        }
+        if (phone) {
+            unprovedStarts++
+            effects += numberEffect("persist-starts", "count", unprovedStarts)
+        }
         capabilities = input.getAsJsonObject("start").getAsJsonArray("capabilities").map { it.asString }.toSet()
+        openingLink = !input.getAsJsonObject("start").get("link").isJsonNull
+        startedAt = input.get("now").asBigDecimal.longValueExact()
+        startAnswered = false
         lockHeld = true
         generation++
         active = true
@@ -176,6 +214,30 @@ class HostDecisions {
             add("result", result.deepCopy())
         })
     }
+
+    private fun proveStart(now: Long, effects: MutableList<JsonObject>) {
+        if (startAnswered && unprovedStarts > 0 &&
+            now.toBigInteger().subtract(startedAt.toBigInteger()) >= 60_000.toBigInteger()
+        ) {
+            unprovedStarts = 0
+            if (phone) effects += numberEffect("persist-starts", "count", 0)
+        }
+    }
+
+    private fun stopPhone(effects: MutableList<JsonObject>) {
+        check(phone && queue.isEmpty() && jobs.values.none { it.state != JobState.DELIVERED } && !openingLink) {
+            "stopped brain with waiting work is not implemented"
+        }
+        effects += effect("drop-brain")
+        effects += effect("fallback", "reason", if (unprovedStarts >= 2) "bad-starts" else "brain-stopped")
+        if (unprovedStarts >= 2) effects += numberEffect("persist-starts", "count", 0)
+        effects += effect("lock", "action", "release")
+        active = false
+        activeType = null
+        lockHeld = false
+        wakeAt = null
+        stopped = true
+    }
 }
 
 private fun JsonObject.string(name: String): String = get(name).asString
@@ -183,6 +245,11 @@ private fun JsonObject.string(name: String): String = get(name).asString
 private fun error(reason: String): JsonObject = JsonObject().apply {
     addProperty("ok", false)
     addProperty("error", reason)
+}
+
+private fun numberEffect(type: String, name: String, value: Int): JsonObject = JsonObject().apply {
+    addProperty("type", type)
+    addProperty(name, value)
 }
 
 private fun effect(type: String, vararg fields: Any): JsonObject = JsonObject().apply {
