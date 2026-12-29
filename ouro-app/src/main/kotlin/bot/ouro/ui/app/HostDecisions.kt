@@ -258,11 +258,14 @@ internal class HostDecisions(private val screen: ScreenRules) {
     private fun keepCall(call: Json, id: String, tries: Int = 0) = keep(call["change"] as String, call["value"], id, tries)
 
     /** No brain here can take these, so they go in the inbox for the next one. That needs no lock. */
-    private fun keepWaitingCalls() {
-        openedWith?.let { keep("link", it.link, it.keepAs, it.tries) }
-        openedWith = null
-        for (item in queue) if (item is QueuedCall) keepCall(item.message, item.keepAs)
-        queue.removeAll { it is QueuedCall }
+    private fun keepWaitingCalls(which: (id: String) -> Boolean = { true }) {
+        openedWith?.takeIf { which(it.keepAs) }?.let {
+            keep("link", it.link, it.keepAs, it.tries)
+            openedWith = null
+        }
+        val leaving = queue.filterIsInstance<QueuedCall>().filter { which(it.keepAs) }
+        for (item in leaving) keepCall(item.message, item.keepAs)
+        queue.removeAll(leaving)
     }
 
     /** The app may be ended in its sleep, so what the brain hasn't answered goes in the inbox, and out again if it does answer. */
@@ -648,6 +651,7 @@ internal class HostDecisions(private val screen: ScreenRules) {
                 askForLock()
                 effects += HostEffect.AskTakeover
             }
+            is HostInput.CallLeft -> if (lock != LockState.Held) keepWaitingCalls { it == input.id }
             is HostInput.TimeUp -> timeUp(now)
             is HostInput.Clock -> {
                 nextStart = input.start

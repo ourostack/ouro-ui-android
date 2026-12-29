@@ -57,6 +57,9 @@ internal sealed interface HostInput {
     data class TakeoverAsked(override val now: Long) : HostInput
     data class CarryOn(override val now: Long) : HostInput
 
+    /** Whoever brought the link or push with this inbox id waits for it no longer. */
+    data class CallLeft(val id: String, override val now: Long) : HostInput
+
     /** Android is about to stop letting the app work in the back. */
     data class TimeUp(override val now: Long) : HostInput
 

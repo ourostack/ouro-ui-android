@@ -67,12 +67,15 @@ class OtherProcess : ContentProvider() {
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
         val answer = Bundle().apply { putInt("pid", Process.myPid()) }
         when (method) {
-            // In use, as if a window of it were in front.
+            // In use, as if a window of it were in front. It saves for as long as it can.
             "use" -> OuroApp(context!!, arg!!, brain = {
+                var saves = 0
                 brain { m ->
                     if (m["type"] == "errand") {
                         heard += ComposedJson.stringify(m["value"])
                         reply("errandsDone" to listOf(m["id"]))
+                    } else if (m["type"] == "start" || (m["type"] == "answer" && HostMessages.obj(m["result"])!!["ok"] == true)) {
+                        reply("jobs" to listOf(job("save-${++saves}", "setting-write", mapOf("key" to "who", "value" to "other"))))
                     } else reply()
                 }
             }).let { it.host.running(it.setup).foreground() }

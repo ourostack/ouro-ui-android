@@ -23,7 +23,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -76,14 +77,14 @@ class OuroApp(
      *
      * Ends with true once the brain has answered and, with the app in the back, the work that began is done as well.
      * Ends with false when it is kept for the next brain instead, because another process of this app has the store or the
-     * brain stopped. Cancelling it, as a `CoroutineWorker` does when Android stops it, loses nothing: what the brain hadn't
+     * brain stopped. Throws when the phone has no room to keep it. Cancelling it, as a `CoroutineWorker` does when Android stops it, loses nothing: what the brain hadn't
      * answered is kept.
      */
     suspend fun push(value: Any?): Boolean = host.running(setup).push(plain(value))
 
     /**
      * Ends the brain and lets go of the store, once its last saves have landed: when a person signs out, say. The next use
-     * starts it again.
+     * starts it again, and an [OuroAppScreen] still on screen is one, so take that away first.
      */
     suspend fun close() = host.close()
 
@@ -123,7 +124,7 @@ class OuroAppJobScope internal constructor(private val host: StoreHost, private 
     /**
      * Asks the person with one of Android's own screens, such as `PickVisualMedia` or `RequestPermission`, and gives their
      * answer. The job's time stands still meanwhile, and a turned phone doesn't lose the answer. It is refused when the app
-     * isn't on screen.
+     * isn't on screen, and cancelled when the window it asked from closes.
      */
     suspend fun <I, O> ask(contract: ActivityResultContract<I, O>, input: I): O {
         asking.update { it + 1 }
@@ -154,17 +155,24 @@ internal class StoreHost private constructor(private val context: Context, priva
     /** Starts what a screen begins and doesn't wait for. */
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    /** The screen a job can ask the person from. */
-    private val activity = MutableStateFlow<ComponentActivity?>(null)
+    /** The windows a job can ask the person from, by an id that a turned phone keeps. One that will be back has no activity meanwhile. */
+    private val open = MutableStateFlow<Map<String, ComponentActivity?>>(emptyMap())
     private var ending: Deferred<Unit>? = null
 
-    // Only the main thread touches these.
-    private var windows = 0
+    // Only the main thread changes these.
+    @Volatile private var windows = 0
+    private var newest: String? = null
     private val main = Handler(Looper.getMainLooper())
     private val left = Runnable { if (windows == 0) current.value?.background() }
 
     @Synchronized
-    fun running(setup: OuroApp.Setup): HostRuntime = current.value ?: make(setup).also { current.value = it }
+    fun running(setup: OuroApp.Setup): HostRuntime = current.value ?: make(setup).also {
+        current.value = it
+        if (windows > 0) it.foreground()
+    }
+
+    /** For a screen that is still up after [close]. */
+    fun startAgain(setup: OuroApp.Setup) { if (windows > 0) running(setup) }
 
     suspend fun close() {
         val stopped = synchronized(this) {
@@ -179,10 +187,11 @@ internal class StoreHost private constructor(private val context: Context, priva
         stopped?.await()
     }
 
-    fun windowStarted(setup: OuroApp.Setup, from: ComponentActivity) {
+    fun windowStarted(setup: OuroApp.Setup, id: String, from: ComponentActivity) {
         main.removeCallbacks(left)
         windows++
-        activity.value = from
+        newest = id
+        open.update { it + (id to from) }
         running(setup).foreground()
     }
 
@@ -193,18 +202,21 @@ internal class StoreHost private constructor(private val context: Context, priva
         if (windows == 0) main.postDelayed(left, TURNING_MS)
     }
 
-    fun windowGone(from: ComponentActivity) { activity.compareAndSet(from, null) }
+    fun windowGone(id: String, comesBack: Boolean) = open.update { if (comesBack) it + (id to null) else it - id }
 
     /** Called on the main thread. */
     suspend fun <I, O> ask(contract: ActivityResultContract<I, O>, input: I): O {
-        if (activity.value?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) != true) throw OuroJobFailed(OuroJobFailure.Refused)
+        val inFront = open.value.filterValues { it?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == true }.keys
+        val from = newest?.takeIf { it in inFront } ?: inFront.lastOrNull() ?: throw OuroJobFailed(OuroJobFailure.Refused)
         val key = "bot.ouro.ui.app.${UUID.randomUUID()}"
         val answer = CompletableDeferred<O>()
         var asked = false
         // Android keeps an open question by its key, so the screen a turned phone makes can take the answer.
         return coroutineScope {
             val listening = launch {
-                activity.filterNotNull().collectLatest { on ->
+                open.map { if (from in it) Window(it[from]) else null }.distinctUntilChanged().collectLatest { window ->
+                    if (window == null) answer.completeExceptionally(OuroJobFailed(OuroJobFailure.Cancelled))
+                    val on = window?.activity ?: return@collectLatest
                     val launcher = on.activityResultRegistry.register(key, contract) { answer.complete(it) }
                     try {
                         if (!asked) {
@@ -220,6 +232,8 @@ internal class StoreHost private constructor(private val context: Context, priva
             answer.await().also { listening.cancel() }
         }
     }
+
+    private data class Window(val activity: ComponentActivity?)
 
     private fun make(setup: OuroApp.Setup): HostRuntime {
         val files = openStore(context, store)
@@ -262,9 +276,10 @@ internal class StoreHost private constructor(private val context: Context, priva
 
         fun openStore(app: Context, store: String): HostStore {
             require(store.isNotBlank()) { "A store needs a name. Fix: leave it out, or give the account's id." }
-            val folder = "ouro-app/s-${URLEncoder.encode(store, "UTF-8")}"
+            val name = URLEncoder.encode(store, "UTF-8")
+            val folder = "ouro-app/s-$name"
             val installed = app.packageManager.getPackageInfo(app.packageName, 0).lastUpdateTime
-            return HostStore(File(app.filesDir, folder), File(app.noBackupFilesDir, folder), KeystoreVault(), "$installed", ::syncFolder)
+            return HostStore(File(app.filesDir, folder), File(app.noBackupFilesDir, folder), KeystoreVault(name), "$installed", ::syncFolder)
         }
     }
 }

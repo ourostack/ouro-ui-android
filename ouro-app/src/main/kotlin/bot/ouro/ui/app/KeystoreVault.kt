@@ -12,8 +12,13 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** Seals with a key that never leaves the Android Keystore. */
-internal class KeystoreVault : KeyVault {
+/**
+ * Seals with a key that never leaves the Android Keystore. Each store has its own, made while its lock is held, so two
+ * processes never make one over the other's.
+ */
+internal class KeystoreVault(store: String) : KeyVault {
+    private val alias = "bot.ouro.ui.app.$store"
+
     override fun seal(name: String, bytes: ByteArray): ByteArray = asking {
         val cipher = Cipher.getInstance(CIPHER)
         cipher.init(Cipher.ENCRYPT_MODE, key() ?: makeKey())
@@ -32,12 +37,12 @@ internal class KeystoreVault : KeyVault {
         cipher.doFinal(sealed, IV_BYTES, sealed.size - IV_BYTES)
     }
 
-    private fun key(): SecretKey? = KeyStore.getInstance(STORE).apply { load(null) }.getKey(ALIAS, null) as? SecretKey
+    private fun key(): SecretKey? = KeyStore.getInstance(STORE).apply { load(null) }.getKey(alias, null) as? SecretKey
 
     private fun makeKey(): SecretKey = synchronized(Companion) {
         key() ?: KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, STORE).run {
             init(
-                KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
                     .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                     .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                     .setKeySize(256)
@@ -61,7 +66,6 @@ internal class KeystoreVault : KeyVault {
 
     private companion object {
         const val STORE = "AndroidKeyStore"
-        const val ALIAS = "bot.ouro.ui.app"
         const val CIPHER = "AES/GCM/NoPadding"
         const val IV_BYTES = 12
         const val TAG_BITS = 128

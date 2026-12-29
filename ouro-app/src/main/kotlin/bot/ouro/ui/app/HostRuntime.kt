@@ -136,13 +136,13 @@ internal class HostRuntime(
     fun close() = post {
         closing = true
         if (opened) return@post life("closing")
-        link?.let { keep(mapOf("link" to it)) }
+        link?.let { keepOrTell(mapOf("link" to it)) }
         finish()
     }
 
     /** The link the app was opened with goes in `start`. A later one is a message of its own. */
     fun openLink(value: String) {
-        if (!post { if (opened) call("link", value) else link = value }) keep(mapOf("link" to value))
+        if (!post { if (opened) call("link", value) else link = value }) keepOrTell(mapOf("link" to value))
     }
 
     /** The brain hears of it. One whose reply asks for nothing had no use for it, and then Android does what it does for back. */
@@ -162,8 +162,8 @@ internal class HostRuntime(
 
     /**
      * Gives the brain [value]. Ends with true once the brain has answered it and, in the back, once the work that began is
-     * done too; or with false once it is kept in the inbox for the next brain. Stopping the wait means the system's time is
-     * up: the store is let go at once, and what isn't answered is kept.
+     * done too; or with false once it is kept in the inbox for the next brain. Throws when it can't be kept either. Stopping
+     * the wait means the system's time is up: the store is let go at once, and what isn't answered is kept.
      */
     suspend fun push(value: Any?): Boolean {
         val mine = Push(UUID.randomUUID().toString(), device.awake())
@@ -181,18 +181,32 @@ internal class HostRuntime(
         } finally {
             post {
                 pushes -= mine
-                if (!mine.done.isCompleted && pushes.isEmpty()) step(HostInput.TimeUp(device.now()))
+                if (!mine.done.isCompleted) {
+                    step(HostInput.CallLeft(mine.id, device.now()))
+                    if (pushes.isEmpty()) step(HostInput.TimeUp(device.now()))
+                }
             }
         }
     }
 
     private class Push(val id: String, val since: Long) {
         val done = CompletableDeferred<Boolean>()
-        var kept = false
+
+        /** Whether it is in the inbox, or why it couldn't be put there; null while neither was needed. */
+        var kept: Result<Unit>? = null
+
+        fun end() {
+            val kept = kept ?: return run { done.complete(true) }
+            kept.fold({ done.complete(false) }, { done.completeExceptionally(it) })
+        }
     }
 
     /** What comes once this host has closed is for the next one. */
     private fun keep(value: Json) = store.append(InboxEntry(UUID.randomUUID().toString(), value), device.now())
+
+    private fun keepOrTell(value: Json) {
+        runCatching { keep(value) }.onFailure { tell("a link couldn't be kept: $it", it) }
+    }
 
     private fun lookAtPushes() {
         // Another process has the store. That one hears of these, or the next brain here does.
@@ -202,8 +216,7 @@ internal class HostRuntime(
         for (push in pushes) {
             if (decisions.waitsHere(push.id)) continue
             val nobodyWorks = decisions.lock == HostDecisions.LockState.Released || decisions.phase == HostDecisions.Phase.Fallback
-            if (!push.kept && (decisions.inForeground || nobodyWorks)) push.done.complete(true)
-            else if (push.kept && nobodyWorks) push.done.complete(false)
+            if (nobodyWorks || (push.kept == null && decisions.inForeground)) push.end()
         }
     }
 
@@ -305,7 +318,7 @@ internal class HostRuntime(
         val now = device.now()
         val message = if (decisions.isAsking) CLOCK_MS - (device.awake() - lastClock) else Long.MAX_VALUE
         // The phone's clock can be set while this waits, so it looks again each minute.
-        val wake = decisions.wakeAt?.takeIf { it > lastClockNow }?.let { if (it <= now) 0 else minOf(it - now, 60_000) } ?: Long.MAX_VALUE
+        val wake = decisions.wakeAt?.let { if (it <= now) 0 else minOf(it - now, 60_000) } ?: Long.MAX_VALUE
         val good = startSentAt?.takeIf { decisions.unprovedStarts > 0 }?.let { it + HostDecisions.GOOD_START_MS }
             ?.takeIf { it > lastClockNow }?.let { maxOf(0, it - now) } ?: Long.MAX_VALUE
         return minOf(message, wake, good)
@@ -313,11 +326,15 @@ internal class HostRuntime(
 
     /**
      * Android doesn't say when it will stop an app that has gone to the back, but it freezes one about ten seconds after,
-     * so the host lets go before that. Work the system gave its own time for ends when that does.
+     * so the host lets go before that, of the store or of its wait for it. Work the system gave its own time for ends when
+     * that does. An app that is closing waits only a moment for a store that another process has.
      */
     private fun untilTimeUp(): Long {
+        if (decisions.lock == HostDecisions.LockState.Released) return Long.MAX_VALUE
+        val asked = lockAskedAt
+        if (closing && asked != null) return maxOf(0, asked + LOCK_BUSY_MS - device.awake())
         val since = backSince ?: return Long.MAX_VALUE
-        if (pushes.isNotEmpty() || decisions.inForeground || !store.holdsLock) return Long.MAX_VALUE
+        if (pushes.isNotEmpty() || decisions.inForeground) return Long.MAX_VALUE
         return maxOf(0, since + BACK_MS - device.awake())
     }
 
@@ -395,6 +412,7 @@ internal class HostRuntime(
                 }
                 else -> if (!store.holdsLock) {
                     lockAskedAt = device.awake()
+                    if (!windowUp) backSince = lockAskedAt
                     busyTold = effect.action == LockAction.Wait
                 }
             }
@@ -418,8 +436,9 @@ internal class HostRuntime(
             is HostEffect.Inbox -> when (effect.action) {
                 InboxAction.Append -> {
                     ownEntries += effect.entry.id
-                    store.append(effect.entry, device.now())
-                    pushes.find { it.id == effect.entry.id }?.kept = true
+                    val kept = runCatching { store.append(effect.entry, device.now()) }
+                    pushes.find { it.id == effect.entry.id }?.kept = kept
+                    kept.getOrThrow()
                 }
                 InboxAction.Count -> store.count(effect.entry)
                 InboxAction.Delete -> store.delete(effect.entry)
@@ -459,7 +478,7 @@ internal class HostRuntime(
         watchingDevice?.close()
         watchingDevice = null
         store.unlock()
-        for (push in pushes) push.done.complete(!push.kept)
+        for (push in pushes) push.end()
         stopped.complete(Unit)
         scope.cancel()
     }

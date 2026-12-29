@@ -7,7 +7,10 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Process
 import androidx.activity.result.contract.ActivityResultContract
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -120,7 +123,7 @@ class OuroAppTest {
         val old = CopyOnWriteArrayList<WeakReference<*>>()
         val part = OuroAppPart(mapOf("description" to "A page.", "props" to mapOf("name" to mapOf("description" to "Its name.", "type" to mapOf("kind" to "string")), "children" to mapOf("description" to "What is on it.", "type" to mapOf("kind" to "children"))))) {
             remember { Drawn().also { old += WeakReference(it) } }
-            children()
+            Column(Modifier.safeDrawingPadding()) { children() }
         }
         var page = 0
         fun tree() = node("page-$page", "App.Page", mapOf("name" to "page $page"), text("words-$page", "page $page"), button("next-$page", "Next"))
@@ -190,12 +193,17 @@ class OuroAppTest {
             }
             open("app:recipe").use {
                 see("In use somewhere else")
+                fun who() = runCatching { StoreHost.openStore(context, store).readSetting("who") }.getOrNull()
+                soon("the other saves") { who() == "other" }
                 soon("the other hears the link") { OtherProcess.call(context, "heard").getStringArrayList("heard").orEmpty().contains("""{"link":"app:recipe"}""") }
                 assertEquals("no brain here while the other has the store", emptyList<Json>(), heard)
 
                 see("Carry on here").click()
                 see("here now")
                 soon("saves") { heard.any { it["type"] == "answer" } }
+                assertEquals("first", who())
+                Thread.sleep(1_000)
+                assertEquals("the other writes no more", "first", who())
                 assertEquals("the link was the other's, and it has done it", null, heard.first()["link"])
             }
         } finally {
@@ -214,10 +222,10 @@ class OuroAppTest {
             it.recreate()
             see("still here")
             Thread.sleep(1_500)
+            assertEquals("turning isn't leaving", emptyList<Json>(), heard.filter { m -> m["type"] == "life" })
         }
         assertEquals("app:one", heard.single { it["type"] == "start" }["link"])
         assertEquals(emptyList<Json>(), heard.filter { it["change"] == "link" })
-        assertEquals("turning isn't leaving", emptyList<Json>(), heard.filter { it["type"] == "life" && it["state"] == "background" }.dropLast(1))
     }
 
     @Test fun back_goes_to_the_brain_first_and_then_leaves() {
@@ -259,6 +267,41 @@ class OuroAppTest {
             it.onActivity { covered -> covered.recreate() }
             AnswerActivity.answer("a photo")
             see("picked a photo")
+        }
+        assertEquals(emptyList<OuroAppProblem>(), problems)
+    }
+
+    @Test fun a_question_is_cancelled_when_the_window_that_asked_closes() {
+        val asks = object : ActivityResultContract<Unit, String?>() {
+            override fun createIntent(context: Context, input: Unit) = Intent(context, AnswerActivity::class.java)
+            override fun parseResult(resultCode: Int, intent: Intent?) = intent?.getStringExtra("words")
+        }
+        val ended = CompletableDeferred<Throwable?>()
+        app(jobs = mapOf("App.pick" to { runCatching { ask(asks, Unit) }.also { ended.complete(it.exceptionOrNull()) }.getOrThrow() })) { m ->
+            when (m["type"]) {
+                "start" -> reply("tree" to button("pick", "Pick"))
+                "event" -> reply("jobs" to listOf(job("p", "App.pick", null)))
+                else -> reply()
+            }
+        }
+        AnswerActivity.current = null
+        open().use {
+            see("Pick").click()
+            soon("asked") { AnswerActivity.current != null }
+            it.onActivity { covered -> covered.finish() }
+            val why = runBlocking { withTimeout(10_000) { ended.await() } }
+            assertEquals(OuroJobFailure.Cancelled, (why as? OuroJobFailed)?.reason)
+            AnswerActivity.answer("too late")
+        }
+    }
+
+    @Test fun an_app_closed_while_it_is_on_screen_starts_again() {
+        var starts = 0
+        val app = app { m -> if (m["type"] == "start") starts++; reply("tree" to text("t", "start $starts")) }
+        open().use {
+            see("start 1")
+            runBlocking { withTimeout(10_000) { app.close() } }
+            see("start 2")
         }
         assertEquals(emptyList<OuroAppProblem>(), problems)
     }

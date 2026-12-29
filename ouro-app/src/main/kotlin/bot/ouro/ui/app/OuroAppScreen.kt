@@ -55,6 +55,7 @@ import bot.ouro.ui.hx.OuroButton
 import bot.ouro.ui.hx.OuroPageHeader
 import bot.ouro.ui.hx.OuroScreenDrawing
 import bot.ouro.ui.hx.OuroScreenState
+import java.util.UUID
 import kotlinx.coroutines.launch
 
 /** Why an app can't show its screen. */
@@ -97,6 +98,7 @@ fun OuroAppScreen(
     // First, so that the link the app was opened with is there before the brain starts.
     Opened(app, activity, errand)
     Watched(app, activity)
+    LaunchedEffect(runtime == null) { if (runtime == null) host.startAgain(app.setup) }
     HoldLaunchScreen(screen)
     Back(runtime, activity, screen is HostScreen.Tree)
 
@@ -157,7 +159,7 @@ private fun Opened(app: OuroApp, activity: ComponentActivity, errand: (Intent) -
             if (link != null) return runtime.openLink(link)
             val given = currentErrand(intent)
             if (given != null) {
-                app.host.scope.launch { app.push(given) }
+                app.host.scope.launch { runCatching { app.push(given) }.onFailure { runtime.tell("what the app was opened with couldn't be kept: $it", it) } }
             } else if (intent.action in SHARED) {
                 runtime.tell("Something was shared to the app (${intent.action}), and nothing took it. Fix: return it from OuroAppScreen's errand.")
             }
@@ -177,12 +179,13 @@ private val SHARED = setOf(Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE, Inte
 /** Tells the host whether this window is on screen. */
 @Composable
 private fun Watched(app: OuroApp, activity: ComponentActivity) {
+    val window = rememberSaveable { UUID.randomUUID().toString() }
     DisposableEffect(app.host, activity) {
         var started = false
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_START && !started) {
                 started = true
-                app.host.windowStarted(app.setup, activity)
+                app.host.windowStarted(app.setup, window, activity)
             } else if (event == Lifecycle.Event.ON_STOP && started) {
                 started = false
                 app.host.windowStopped()
@@ -192,7 +195,7 @@ private fun Watched(app: OuroApp, activity: ComponentActivity) {
         onDispose {
             activity.lifecycle.removeObserver(observer)
             if (started) app.host.windowStopped()
-            app.host.windowGone(activity)
+            app.host.windowGone(window, comesBack = activity.lifecycle.currentState == Lifecycle.State.DESTROYED && !activity.isFinishing)
         }
     }
 }

@@ -3,12 +3,14 @@ package bot.ouro.ui.app
 import bot.ouro.ui.hx.composed.ComposedJson
 import java.io.Closeable
 import java.io.File
+import java.io.IOException
 import java.lang.ref.WeakReference
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
@@ -18,6 +20,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -294,6 +297,75 @@ class HostRuntimeTest {
         assertFalse(withTimeout(15_000) { host { reply() }.push("later") })
         assertEquals(mapOf("push" to "later"), other.entries {}.single().value)
         other.unlock()
+    }
+
+    @Test fun `a push that can't be kept either says so`() {
+        val other = storeIn(folder.root)
+        assertTrue(other.tryLock())
+        val host = host { reply() }
+        // As good as a full phone: an entry is written here first.
+        assertTrue(File(folder.root, "control/arriving").deleteRecursively())
+        assertThrows(IOException::class.java) { runBlocking { withTimeout(15_000) { host.push("later") } } }
+        other.unlock()
+    }
+
+    @Test fun `a push whose sender leaves while another process has the store is kept, with the app in front too`() = runBlocking {
+        val other = storeIn(folder.root)
+        assertTrue(other.tryLock())
+        val host = host { reply() }
+        host.foreground()
+        host.fallsBack(FallbackReason.StoreInUse)
+        val sender = launch(start = CoroutineStart.UNDISPATCHED) { host.push("later") }
+        sender.cancel()
+        soon("kept") { other.entries {}.singleOrNull()?.value == mapOf("push" to "later") }
+        assertTrue(heard.isEmpty())
+        other.unlock()
+        soon("the brain hears it") { heard("errand").isNotEmpty() }
+        Thread.sleep(100)
+        assertEquals(1, heard("errand").size + heard("device").size)
+    }
+
+    @Test fun `a link that waits while another process has the store is kept when the person leaves`() {
+        val other = storeIn(folder.root)
+        assertTrue(other.tryLock())
+        val host = host { reply() }
+        host.foreground()
+        host.fallsBack(FallbackReason.StoreInUse)
+        host.openLink("app:second")
+        host.background()
+        Thread.sleep(50)
+        device.pass(8_000)
+        soon("kept") { other.entries {}.singleOrNull()?.value == mapOf("link" to "app:second") }
+        // It has stopped asking for the store as well.
+        other.unlock()
+        Thread.sleep(400)
+        assertTrue(other.tryLock())
+        other.unlock()
+    }
+
+    @Test fun `closing ends while another process has the store`() = runBlocking {
+        val host = host { m -> if (m["type"] == "start") reply("tree" to text("t", "open")) else reply() }
+        host.foreground()
+        host.shows("open")
+        host.background()
+        soon("told it is in the back") { heard("life").any { it["state"] == "background" } }
+        device.pass(8_000)
+        host.deviceChanged()
+        val other = storeIn(folder.root)
+        soon("lets go") { other.tryLock() }
+        host.close()
+        withTimeout(10_000) { host.stopped.await() }
+        other.unlock()
+    }
+
+    @Test fun `a wake that is due already comes, however often it is asked for`() {
+        val host = host { m ->
+            if (m["type"] == "wake" && heard("wake").size == 3) reply("tree" to text("t", "three")) else reply("wakeAt" to m["now"])
+        }
+        host.foreground()
+        host.shows("three")
+        Thread.sleep(100)
+        assertEquals(3, heard("wake").size)
     }
 
     @Test fun `what comes once a host has closed is kept for the next`() = runBlocking {

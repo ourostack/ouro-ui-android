@@ -133,8 +133,7 @@ class HostStoreTest {
         store.unlock()
     }
 
-    @Test fun `ending the app in the middle of a save leaves the file whole`() {
-        val sizes = mutableSetOf<Int>()
+    @Test fun `ending the app at any moment while it saves leaves the file whole`() {
         repeat(12) { round ->
             val child = anotherProcess("save-for-ever")
             assertEquals("saving", child.inputStream.bufferedReader().readLine())
@@ -145,11 +144,9 @@ class HostStoreTest {
             val saved = store.readFile("/log")
             assertArrayEquals(ByteArray(saved.size) { saved[0] }, saved)
             assertTrue("${saved.size}", saved.size in setOf(SMALL, LARGE))
-            sizes += saved.size
             assertEquals(0, File(folder.root, "control/making").list()!!.size)
             store.unlock()
         }
-        assertTrue(sizes.isNotEmpty())
     }
 
     @Test fun `an errand left by another process arrives while this one has the lock`() {
