@@ -282,11 +282,11 @@ internal class HostRuntime(
 
     /**
      * The person opened this app with these, so they don't wait as an errand does for a start to prove good. One that
-     * another process has answered is left out, and one that a brain stopped with stays an errand.
+     * another process has answered is left out. One whose try still counts stays an errand, for a brain may have stopped with it.
      */
-    private fun stillToGive(state: StoreState): List<Link> {
-        val kept = state.inbox.associateBy { it.id }
-        return early.filter { it.id !in ownEntries || kept[it.id]?.let { entry -> entry.tries == null } == true }
+    private fun stillToGive(inbox: List<InboxEntry>): List<Link> {
+        val tries = inbox.associate { it.id to (it.tries ?: 0) }
+        return early.filter { it.id !in ownEntries || it.id in unwritten || tries[it.id] == 0 }
     }
 
     private fun tellOfLink(why: Throwable) = tell("a link couldn't be kept: $why", why)
@@ -347,20 +347,21 @@ internal class HostRuntime(
         watchingDevice = device.watchChanges(::deviceChanged)
         told = device.describe()
         val now = device.now()
-        if (locked) {
-            val state = readStore()
-            val links = stillToGive(state)
-            early.clear()
-            val first = links.firstOrNull()
+        val state = if (locked) readStore() else null
+        val links = stillToGive(state?.inbox ?: store.entries { tell(it) })
+        early.clear()
+        val first = links.firstOrNull()
+        // All of them are in the inbox before the brain hears anything, for it can bring this process down.
+        for (link in links.drop(1)) write(link.entry)
+        if (state != null) {
             val ids = links.map { it.id }.toSet()
-            step(HostInput.Open(HostPlatform.Phone, now, state.copy(inbox = state.inbox.filter { it.id !in ids }), start(now, first?.value), keepAs = first?.id, inBack = inBack))
-            for (link in links.drop(1)) call("link", link.value, link.id)
+            val others = state.copy(inbox = state.inbox.filter { it.id !in ids })
+            step(HostInput.Open(HostPlatform.Phone, now, others, start(now, first?.value), keepAs = first?.id, inBack = inBack))
         } else {
             busyTold = true
-            keepLinks()
-            early.clear()
-            step(HostInput.Open(HostPlatform.Phone, now, null, start(now, null), inBack = inBack))
+            step(HostInput.Open(HostPlatform.Phone, now, null, start(now, null), errand = first?.entry, inBack = inBack))
         }
+        for (link in links.drop(1)) call("link", link.value, link.id)
     }
 
     /** What is due now, whether or not anything arrived. */

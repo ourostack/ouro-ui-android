@@ -75,8 +75,8 @@ class HostRuntimeTest {
         withTimeout(20_000) { for (host in hosts) host.stopped.await() }
     }
 
-    private fun host(phone: TestDevice = device, after: HostRuntime? = null, action: (suspend (String, Any?, String?) -> Any?)? = null, brain: suspend (Json) -> Json): HostRuntime {
-        val store = storeIn(folder.root)
+    private fun host(phone: TestDevice = device, after: HostRuntime? = null, syncFolder: (File) -> Unit = {}, action: (suspend (String, Any?, String?) -> Any?)? = null, brain: suspend (Json) -> Json): HostRuntime {
+        val store = storeIn(folder.root, syncFolder = syncFolder)
         return HostRuntime(
             store, phone,
             { OuroBrain { message ->
@@ -570,6 +570,53 @@ class HostRuntimeTest {
         soon("it hears the second") { heard.any { "app:two" in it.toString() } }
         soon("it is gone") { other.entries {}.isEmpty() }
         assertTrue(heard.none { "app:one" in it.toString() })
+    }
+
+    @Test fun `every link from before the app opens is written down before the brain hears anything`() = runBlocking {
+        val inbox = File(folder.root, "control/inbox")
+        val early = AtomicInteger()
+        val host = host(syncFolder = {
+            if (it == inbox && early.get() == 0 && inbox.list()!!.size == 2 && heard.size < 2) {
+                Thread.sleep(300)
+                early.set(if (heard.isEmpty()) 1 else 2)
+            }
+        }) { reply() }
+        host.openLink("app:one")
+        host.openLink("app:two")
+        host.foreground()
+        soon("it hears both") { heard.any { "app:two" in it.toString() } }
+        assertEquals("the brain had started", 1, early.get())
+    }
+
+    @Test fun `after another process's bad start a link that waited for the store goes straight to the brain`() = runBlocking {
+        val other = storeIn(folder.root)
+        assertTrue(other.tryLock())
+        other.saveStarts(1)
+        val host = host { reply() }
+        host.openLink("app:one")
+        host.openLink("app:two")
+        host.foreground()
+        host.fallsBack(FallbackReason.StoreInUse)
+        other.unlock()
+        soon("it hears the second") { heard.any { "app:two" in it.toString() } }
+    }
+
+    @Test fun `a link whose try was taken back still comes before a newer one`() = runBlocking {
+        val host = host { reply() }
+        val lock = File(folder.root, "control/lock")
+        assertTrue(lock.mkdirs())
+        host.openLink("app:one")
+        host.foreground()
+        soon("it says so") { problems.isNotEmpty() }
+        host.background()
+        val other = storeIn(folder.root)
+        soon("kept") { other.entries {}.size == 1 }
+        other.count(other.entries {}.single().copy(tries = 0))
+        assertTrue(lock.delete())
+        host.openLink("app:two")
+        host.foreground()
+        soon("it hears the second") { heard.any { "app:two" in it.toString() } }
+        assertEquals(listOf("app:one", "app:two"), heard.mapNotNull { Regex("app:[a-z]+").find(it.toString())?.value })
     }
 
     @Test fun `what the host itself writes as it gives up its wait doesn't make it wait again`() = runBlocking {
