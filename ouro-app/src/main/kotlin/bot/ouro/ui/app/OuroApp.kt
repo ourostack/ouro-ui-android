@@ -76,8 +76,10 @@ class OuroApp(
      * a sync that is due, whether or not the app is open. [value] is what JSON can hold.
      *
      * Ends with true once the brain has answered and, with the app in the back, the work that began is done as well.
-     * Ends with false when it is kept for the next brain instead, because another process of this app has the store, the
-     * brain stopped, or with the app in the back something the brain saved for it failed. Throws when the phone has no room to keep it. Cancelling it, as a `CoroutineWorker` does when Android
+     * Ends with false when it isn't known to be finished, and what is unfinished is kept for the next brain: when another
+     * process of this app has the store, the brain stops, [close] is called first, or something the brain asked for in its
+     * answer is left out or can't be saved. Throws when the phone has no room to keep it, or its store can't be opened.
+     * Cancelling it, as a `CoroutineWorker` does when Android
      * stops it, loses nothing: what the brain hadn't answered is kept.
      */
     suspend fun push(value: Any?): Boolean = host.running(setup).push(plain(value))

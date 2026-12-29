@@ -253,6 +253,7 @@ class HostRuntimeTest {
         other.unlock()
         first.hasLooked()
         assertTrue("it still asks for the store", other.tryLock())
+        assertTrue("it took the store again", heard("device").none { it["change"] == "link" })
         other.unlock()
     }
 
@@ -455,6 +456,68 @@ class HostRuntimeTest {
         assertTrue(heard.isEmpty())
     }
 
+    @Test fun `a person looking at an app whose store couldn't be opened gets it once it can be`() = runBlocking {
+        for (pushFirst in listOf(false, true)) {
+            heard.clear()
+            problems.clear()
+            val host = host { m -> if (m["type"] == "start") reply("tree" to text("t", "open")) else reply() }
+            val control = File(folder.root, "control")
+            val away = File(folder.root, "away")
+            assertTrue(control.renameTo(away))
+            host.foreground()
+            soon("it says so") { problems.isNotEmpty() }
+            assertTrue(away.renameTo(control))
+            if (pushFirst) assertTrue(withTimeout(15_000) { host.push("sync") })
+            host.shows("open")
+            host.back()
+            soon("it hears the person") { heard("device").any { it["change"] == "back" } }
+            assertTrue(heard("life").none { it["state"] == "background" })
+            assertFalse("it let the store go", storeIn(folder.root).tryLock())
+            assertEquals(problems.toString(), 1, problems.count { "can't be opened" in it })
+            host.close()
+            withTimeout(15_000) { host.stopped.await() }
+        }
+    }
+
+    @Test fun `a push isn't taken for answered when the inbox can't be listed`() = runBlocking {
+        val other = storeIn(folder.root)
+        assertTrue(other.tryLock())
+        val host = host { reply() }
+        val pushed = async(Dispatchers.IO, CoroutineStart.UNDISPATCHED) { host.push("sync") }
+        // In the back it waits a second for the store. This holds that off until the inbox is gone.
+        device.pass(-60_000)
+        soon("kept") { other.entries {}.size == 1 }
+        val inbox = File(folder.root, "control/inbox")
+        val away = File(folder.root, "away")
+        assertTrue(inbox.renameTo(away))
+        host.hasLooked()
+        assertFalse("it ended", pushed.isCompleted)
+        host.close()
+        device.pass(120_000)
+        assertFalse(withTimeout(15_000) { pushed.await() })
+        assertTrue(away.renameTo(inbox))
+        assertEquals(mapOf("push" to "sync"), other.entries {}.single().value)
+        other.unlock()
+    }
+
+    @Test fun `a link the phone had no room for is kept once it has, when the host closes`() = runBlocking {
+        val other = storeIn(folder.root)
+        assertTrue(other.tryLock())
+        val host = host { reply() }
+        host.foreground()
+        host.fallsBack(FallbackReason.StoreInUse)
+        val arriving = File(folder.root, "control/arriving")
+        assertTrue(arriving.deleteRecursively())
+        host.openLink("app:late")
+        host.hasLooked()
+        assertTrue(other.entries {}.isEmpty())
+        assertTrue(arriving.mkdirs())
+        host.close()
+        withTimeout(15_000) { host.stopped.await() }
+        assertEquals(mapOf("link" to "app:late"), other.entries {}.single().value)
+        other.unlock()
+    }
+
     @Test fun `what comes around the closing of a host that never opened is kept once`() = runBlocking {
         val first = host { reply() }
         val second = host(after = first) { reply() }
@@ -486,6 +549,7 @@ class HostRuntimeTest {
         other.unlock()
         host.hasLooked()
         assertTrue("it still asks for the store", other.tryLock())
+        assertTrue("it took the store", heard.isEmpty())
         other.unlock()
     }
 

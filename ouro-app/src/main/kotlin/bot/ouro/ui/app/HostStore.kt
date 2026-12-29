@@ -207,7 +207,11 @@ internal class HostStore(
         syncFolder(inbox)
     }
 
-    fun has(id: String) = fileOf(id) != null
+    /** Throws when the inbox can't be listed, because that doesn't say whether the entry is there. */
+    fun has(id: String): Boolean {
+        val end = "-${nameFor(id)}$ENTRY"
+        return (inbox.list() ?: throw IOException("the inbox can't be listed")).any { it.endsWith(end) }
+    }
 
     /** Every entry, in the order they came. */
     fun entries(problem: (String) -> Unit): List<InboxEntry> = entryFiles().mapNotNull { file ->

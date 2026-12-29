@@ -129,7 +129,7 @@ internal class HostRuntime(
         if (closing) return@post
         backSince = null
         handOverAt = null
-        if (!opened) return@post open(inBack = false)
+        if (!opened) return@post openForPerson()
         refreshDevice()
         if (!decisions.inForeground) life("foreground")
     }
@@ -185,7 +185,7 @@ internal class HostRuntime(
         val taken = post {
             pushes += mine
             try {
-                if (opened) refreshDevice() else if (!closing) open(inBack = true)
+                if (opened) refreshDevice() else if (!closing) open()
                 if (opened) call("push", value, mine.id) else keep(mapOf("push" to value), mine.id)
             } catch (failure: Exception) {
                 mine.done.completeExceptionally(failure)
@@ -222,7 +222,7 @@ internal class HostRuntime(
         // Its sender is told it is nowhere, so no brain here may be given it after that.
         val lost = unwritten.remove(push.id)
         // One that is gone was answered, here or by the process that had the store.
-        if (lost != null) push.done.completeExceptionally(lost.why) else push.done.complete(!store.has(push.id))
+        if (lost != null) push.done.completeExceptionally(lost.why) else push.done.complete(isGone(push.id))
     }
 
     /** Puts [entry] in the inbox, or remembers why it couldn't. */
@@ -232,8 +232,13 @@ internal class HostRuntime(
             .onSuccess { unwritten.remove(entry.id) }
             .onFailure { unwritten[entry.id] = Unwritten(entry, it) }
 
+    private fun writeUnwritten() = unwritten.values.toList().forEach { write(it.entry) }
+
+    /** Not being able to look doesn't mean it is gone. */
+    private fun isGone(id: String) = runCatching { !store.has(id) }.getOrDefault(false)
+
     private fun readStore(): StoreState {
-        unwritten.values.toList().forEach { write(it.entry) }
+        writeUnwritten()
         val saved = store.read { tell(it) }
         return saved.copy(inbox = saved.inbox + unwritten.values.map { it.entry })
     }
@@ -252,7 +257,7 @@ internal class HostRuntime(
         ) step(HostInput.TimeUp(device.now()))
         for (push in pushes) {
             // The process that has the store can answer it while this one waits.
-            val answeredElsewhere = !store.holdsLock && push.id !in unwritten && !store.has(push.id)
+            val answeredElsewhere = !store.holdsLock && push.id !in unwritten && isGone(push.id)
             if (decisions.waitsHere(push.id) && !answeredElsewhere) continue
             val nobodyWorks = decisions.lock == HostDecisions.LockState.Released || decisions.phase == HostDecisions.Phase.Fallback
             if (answeredElsewhere || nobodyWorks || decisions.inForeground) end(push)
@@ -278,17 +283,25 @@ internal class HostRuntime(
             }
             try {
                 next?.invoke()
-                if (opened && !stopped.isCompleted) look()
+                if (stopped.isCompleted) continue
+                if (opened) look() else if (next == null) openForPerson()
             } catch (failure: Exception) {
                 tell("the host: $failure", failure)
             }
         }
     }
 
-    private fun open(inBack: Boolean) {
+    /** A store that can't be opened is tried again while the person looks. */
+    private fun openForPerson() {
+        tryLock()
+        if (!lockFault) open()
+    }
+
+    private fun open() {
         // Before anything else: when this throws the host hasn't opened, and the next call tries again.
         val locked = store.tryLock()
         opened = true
+        val inBack = !windowUp
         lastClock = device.awake()
         if (inBack) backSince = lastClock
         watching = device.watch(store.inbox) { post { lookInInbox() } }
@@ -344,6 +357,7 @@ internal class HostRuntime(
         val over = page != null && page != FallbackReason.StoreInUse && !windowUp && pushes.isEmpty() && !store.holdsLock
         endAt = if (over) endAt ?: (awake + END_PROCESS_MS) else null
         if (endAt?.let { awake >= it } == true) {
+            writeUnwritten()
             device.endProcess()
             // It is still here, because something else in it works for the person.
             endAt = awake + 10 * END_PROCESS_MS
@@ -360,7 +374,7 @@ internal class HostRuntime(
     }
 
     private fun untilNextLook(): Long {
-        if (!opened) return Long.MAX_VALUE
+        if (!opened) return if (windowUp && !closing) OPEN_AGAIN_MS else Long.MAX_VALUE
         val lock = lockAskedAt?.let { if (device.awake() - it < LOCK_BUSY_MS) 50L else 250L } ?: Long.MAX_VALUE
         return maxOf(1, minOf(lock, untilClock(), minOf(untilTimeUp(), endAt?.let { it - device.awake() } ?: Long.MAX_VALUE)))
     }
@@ -539,6 +553,7 @@ internal class HostRuntime(
         watchingDevice?.close()
         watchingDevice = null
         store.unlock()
+        writeUnwritten()
         pushes.forEach(::end)
         stopped.complete(Unit)
         scope.cancel()
@@ -584,6 +599,9 @@ internal class HostRuntime(
     private companion object {
         /** An app that asked for the lock says so if it hasn't come by now. */
         const val LOCK_BUSY_MS = 1_000L
+
+        /** Soon enough that a person still looking gets the app. */
+        const val OPEN_AGAIN_MS = 1_000L
 
         /** How often the host counts a brain's time while it waits for a reply. */
         const val CLOCK_MS = 1_000L
