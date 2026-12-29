@@ -28,6 +28,8 @@ const MAP = {
   "vendor/core/ouro-actions.mts": "dist/actions/ouro-actions.mts",
   "vendor/core/ouro-actions-android.mts": "dist/actions/ouro-actions-android.mts",
   "vendor/core/ouro-composed.mts": "dist/composed/ouro-composed.mts",
+  "vendor/core/ouro-screen.mts": "src/screen.mts",
+  "vendor/core/screens.cases.json": "standard/hx/composed/screens/screens.cases.json",
   "vendor/core/ouro-mcp-app.mts": "dist/composed/ouro-mcp-app.mts",
   "vendor/core/ouro-a2ui.mts": "dist/a2ui/ouro-a2ui.mts",
   "vendor/core/ouro-a2ui-catalog.mts": "dist/a2ui/ouro-a2ui-catalog.mts",

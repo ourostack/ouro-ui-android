@@ -205,6 +205,17 @@ data class ComposedCatalog(val catalogId: String, val components: Map<String, Co
 
 /** Core's composed.mts: the components, the button rules, the validator, the data model and the press. */
 object OuroComposed {
+    /** Screen parts cannot be included in an agent's catalog (core's `agentCatalogProblems`). */
+    fun agentCatalogProblems(cat: ComposedCatalog): List<TreeProblem> =
+        cat.components.keys.filter { '.' in it }.map { name ->
+            TreeProblem("/components/$name", "$name is a screen part, not for an agent's catalog. Fix: remove it from the agent's catalog.")
+        }
+
+    private fun requireAgentCatalog(cat: ComposedCatalog) {
+        val problems = agentCatalogProblems(cat)
+        require(problems.isEmpty()) { problems.joinToString("; ") { "${it.path} ${it.message}" } }
+    }
+
     private val TONES = listOf("neutral", "info", "success", "warning", "danger")
 
     /** Ouro HX's catalog components, named as on web (core's `COMPONENTS`). */
@@ -485,8 +496,10 @@ object OuroComposed {
     /**
      * The props of an ActionButton for an action and the input an agent prepared: everything else comes from the
      * catalog (core's `actionButtonProps`). [label] is the app's own word for an id, which wins over the agent's.
+     * Throws [IllegalArgumentException] if the agent catalog contains a screen part.
      */
     fun actionButtonProps(cat: ComposedCatalog, action: String, prepared: Map<String, Any?>, label: ((LabelContext) -> String?)? = null): Map<String, Any?> {
+        requireAgentCatalog(cat)
         val a = cat.actions[action] ?: throw IllegalArgumentException("$action is not one of the app's actions: ${cat.actions.keys.joinToString(", ")}.")
         val input = if (a.personOnly != null) emptyMap() else prepared
         val props = linkedMapOf<String, Any?>("action" to action, "label" to a.label, "consent" to a.consent.wire, "press" to a.press.wire, "input" to input)
@@ -497,6 +510,7 @@ object OuroComposed {
 
     /** Why an agent can't press a button through the screen (core's `agentPressProblem`): agents use their own doors. */
     fun agentPressProblem(cat: ComposedCatalog, name: String?): TreeProblem {
+        agentCatalogProblems(cat).firstOrNull()?.let { return it }
         val a = name?.let { cat.actions[it] }
         val po = a?.personOnly
         if (po != null) return TreeProblem("", po.summary, po.refusal)
@@ -592,9 +606,13 @@ object OuroComposed {
      * Every problem in a composed tree against a catalog (core's `validateTree`): each component is the catalog's, each
      * prop is resolved and of its kind, each name is well formed ([OuroAccessibleName]), and each ActionButton is exactly
      * what the catalog says its action's button is, so no adapter and no sender can relabel a button or loosen its
-     * consent. A tree nested past [MAX_NESTING] has that one problem. An empty list means it renders.
+     * consent. A catalog containing screen parts is refused before the tree is checked. A tree nested past
+     * [MAX_NESTING] has that one problem. An empty list means it renders.
      */
-    fun validateTree(cat: ComposedCatalog, node: Any?, path: String = ""): List<TreeProblem> {
+    fun validateTree(cat: ComposedCatalog, node: Any?, path: String = ""): List<TreeProblem> =
+        agentCatalogProblems(cat).ifEmpty { validateScreenTree(cat, node, path) }
+
+    internal fun validateScreenTree(cat: ComposedCatalog, node: Any?, path: String = ""): List<TreeProblem> {
         // Checked first, without recursion, so the walk below can't exhaust the stack.
         tooNested(node, path)?.let { return listOf(it) }
         val problems = mutableListOf<TreeProblem>()
@@ -638,7 +656,8 @@ object OuroComposed {
     }
 
     /** A node's ComposedNode, checked: [validateTree] on its JSON. */
-    fun validateTree(cat: ComposedCatalog, node: ComposedNode): List<TreeProblem> = validateTree(cat, node.toJson())
+    fun validateTree(cat: ComposedCatalog, node: ComposedNode): List<TreeProblem> =
+        agentCatalogProblems(cat).ifEmpty { validateScreenTree(cat, node.toJson()) }
 
     /**
      * A confirm sheet's rows against the rows the catalog gives for the prepared input (core 0.18.1): the same fields, in
@@ -761,9 +780,10 @@ object OuroComposed {
      * confirm. Its rows are built from the catalog and the button's input, never read from the tree. [validateTree]
      * already refuses a tree whose rows differ from what it sends (core 0.18.1); building them here as well means a tree
      * that was never validated still shows the person what is sent. Rows bound to a field read [data]; [label] is the
-     * app's own word for an id field.
+     * app's own word for an id field. Throws [IllegalArgumentException] if the agent catalog contains a screen part.
      */
     fun confirmSheet(cat: ComposedCatalog, button: ComposedNode, data: Any?, label: ((LabelContext) -> String?)? = null): ConfirmSheet? {
+        requireAgentCatalog(cat)
         val action = button.props["action"] as? String ?: return null
         val a = cat.actions[action] ?: return null
         if (a.press != ComposedPress.Confirm) return null
@@ -824,6 +844,7 @@ object OuroComposed {
      * leave the data model nested past it. An update is `{ nodes?, data? }`, as core's `TreeUpdate`.
      */
     fun treeUpdateProblems(cat: ComposedCatalog, update: Any?): List<TreeProblem> {
+        agentCatalogProblems(cat).let { if (it.isNotEmpty()) return it }
         if (update !is Map<*, *>) return listOf(TreeProblem("", UPDATE_SHAPE))
         // Checked first, without recursion, so the walks below can't exhaust the stack.
         tooNested(update)?.let { return listOf(it) }
@@ -960,6 +981,7 @@ object OuroComposed {
      * refused here: [OuroA2UI] resolves those, and [bot.ouro.ui.hx.OuroComposedState.receive] takes either.
      */
     fun read(cat: ComposedCatalog, result: Any?): Read {
+        agentCatalogProblems(cat).let { if (it.isNotEmpty()) return Read.Refused(it) }
         val r = result as? Map<*, *>
         val structured = (r?.get("structuredContent") as? Map<*, *>) ?: r
         val ouro = (structured?.get("ouro") as? Map<*, *>) ?: structured?.takeIf { (it.containsKey("tree") || it.containsKey("update")) && it.containsKey("version") }

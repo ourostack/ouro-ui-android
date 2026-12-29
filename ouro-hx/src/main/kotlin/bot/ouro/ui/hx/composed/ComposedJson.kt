@@ -6,8 +6,10 @@ package bot.ouro.ui.hx.composed
 /** Reads and writes JSON values: null, [Boolean], [Long] or [Double], [String], [List] and [Map]. */
 object ComposedJson {
     /** The value [text] holds. Throws [IllegalArgumentException] when it isn't JSON. */
-    fun parse(text: String): Any? {
-        val reader = Reader(text)
+    fun parse(text: String): Any? = parse(text, MAX_DEPTH)
+
+    internal fun parse(text: String, maxDepth: Int): Any? {
+        val reader = Reader(text, maxDepth)
         reader.space()
         val value = reader.value()
         reader.space()
@@ -93,12 +95,12 @@ object ComposedJson {
     /** How deep JSON may nest before it is refused: past any tree or data model, short of the stack. */
     const val MAX_DEPTH = 512
 
-    private class Reader(val s: String) {
+    private class Reader(val s: String, val maxDepth: Int) {
         var at = 0
         private var depth = 0
 
         private fun deeper() {
-            if (++depth > MAX_DEPTH) fail("nested more than $MAX_DEPTH deep")
+            if (++depth > maxDepth) fail("nested more than $maxDepth deep")
         }
 
         fun space() {

@@ -151,6 +151,8 @@ object OuroA2UI {
      * problem. An empty list means it can be drawn.
      */
     fun validateMessages(catalog: ComposedCatalog, messages: Any?): List<A2UIProblem> {
+        val catalogProblems = OuroComposed.agentCatalogProblems(catalog)
+        if (catalogProblems.isNotEmpty()) return catalogProblems.map { A2UIProblem(FAILED, it.path, it.message) }
         if (messages !is List<*>) return listOf(A2UIProblem(FAILED, "", "Send a list of A2UI messages."))
         // Checked first, without recursion, so no walk below can exhaust the stack.
         OuroComposed.tooNested(messages)?.let { return listOf(A2UIProblem(FAILED, it.path, it.message)) }
