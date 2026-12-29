@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "ouro-ui-android"
-include(":ouro-actions", ":ouro-hx", ":ouro-app", ":samples:shop")
+include(":ouro-actions", ":ouro-hx", ":ouro-app", ":samples:list", ":samples:shop")

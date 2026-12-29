@@ -14,14 +14,22 @@ for _ in $(seq 1 60); do
 done
 sleep 20
 
-./gradlew --no-daemon :samples:shop:connectedDebugAndroidTest
+./gradlew --no-daemon --continue :samples:shop:connectedDebugAndroidTest :ouro-app:connectedDebugAndroidTest :samples:list:connectedDebugAndroidTest
 code=$?
 cp -r samples/shop/build/outputs/androidTest-results "$EV/" 2>/dev/null || true
 cp -r samples/shop/build/reports/androidTests "$EV/" 2>/dev/null || true
 find samples/shop/build/outputs/connected_android_test_additional_output -name list.android.json -exec cp {} "$EV/" \; 2>/dev/null || true
+# The host and the list app, the same way: their results, and the pictures and frames the list's test drew.
+for module in ouro-app samples/list; do
+  mkdir -p "$EV/$module"
+  cp -r "$module/build/outputs/androidTest-results" "$module/build/reports/androidTests" "$EV/$module/" 2>/dev/null || true
+done
+cp -r samples/list/build/outputs/connected_android_test_additional_output "$EV/samples/list/drawn" 2>/dev/null || true
 # A run where Android fell over before any test started passes Gradle with zero tests; that is not a pass.
-ran=$(grep -ho 'tests="[0-9]*"' samples/shop/build/outputs/androidTest-results/connected/debug/*.xml 2>/dev/null | head -1 | tr -dc 0-9)
-if [ "${ran:-0}" -eq 0 ]; then echo "::error::the X-ray ran no tests on the emulator"; code=1; fi
+for module in samples/shop ouro-app samples/list; do
+  ran=$(grep -ho 'tests="[0-9]*"' "$module"/build/outputs/androidTest-results/connected/debug/*.xml 2>/dev/null | head -1 | tr -dc 0-9)
+  if [ "${ran:-0}" -eq 0 ]; then echo "::error::$module ran no tests on the emulator"; code=1; fi
+done
 
 adb install -r samples/shop/build/outputs/apk/debug/shop-debug.apk
 # Android indexes a newly installed app's AppFunctions in the background; wait up to two minutes for them.
