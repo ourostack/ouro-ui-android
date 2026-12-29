@@ -47,7 +47,7 @@ jobs:
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
       - name: Tests, claims and snapshots, then the Maven files
-        run: ./gradlew --no-daemon "-Pouro.version=${GITHUB_REF_NAME#v}" :ouro-actions:testDebugUnitTest :ouro-hx:verifyRoborazziDebug publishAllPublicationsToBuildRepository
+        run: ./gradlew --no-daemon "-Pouro.version=${GITHUB_REF_NAME#v}" :ouro-actions:testDebugUnitTest :ouro-app:testDebugUnitTest :ouro-hx:verifyRoborazziDebug publishAllPublicationsToBuildRepository
       - name: Package
         run: |
           (cd build/maven && zip -qr "../../ouro-ui-android-$GITHUB_REF_NAME-maven.zip" .)

@@ -68,7 +68,7 @@ jobs:
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
       - name: App host decision cases
-        run: ./gradlew --no-daemon -p ouro-app test
+        run: ./gradlew --no-daemon :ouro-app:testDebugUnitTest
       - name: Unit tests, claims and snapshots
         id: test
         run: |
@@ -83,7 +83,7 @@ jobs:
         run: cat ouro-hx/build/ouro/claims.md | tee -a "$GITHUB_STEP_SUMMARY" || echo "no claims report" >> "$GITHUB_STEP_SUMMARY"
       - name: Failed tests, in full
         if: ${{ failure() }}
-        run: grep -h -A4 '<failure' ouro-hx/build/test-results/*/*.xml | cut -c1-1500 || true
+        run: grep -h -A4 '<failure' ouro-app/build/test-results/*/*.xml ouro-hx/build/test-results/*/*.xml | cut -c1-1500 || true
       - name: Core's conformance cases, per case
         if: ${{ !cancelled() }}
         run: node tools/case-results.mjs ouro-hx/build/test-results/*/TEST-bot.ouro.ui.hx.*CaseTest.xml | tee -a "$GITHUB_STEP_SUMMARY"
