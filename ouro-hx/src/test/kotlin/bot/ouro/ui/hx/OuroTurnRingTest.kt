@@ -17,12 +17,15 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.down
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.moveTo
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.up
 import androidx.compose.ui.unit.dp
 import bot.ouro.ui.hx.tokens.OuroThemeName
 import org.junit.Assert.assertEquals
@@ -181,6 +184,39 @@ class OuroTurnRingTest {
         rule.waitForIdle()
 
         assertTrue("coasting must tick each newly reached choice", haptics.events.size > 1)
+        assertEquals(selected.size, haptics.events.size)
+    }
+
+    @Test
+    fun a_frame_that_skips_stops_still_ticks_each_choice_that_passes_the_top() {
+        val haptics = RecordingHaptics()
+        val manyChoices = (0 until 100).map { OuroTurnChoice("v$it", "Choice $it") }
+        val selected = mutableListOf<String>()
+        var value by mutableStateOf("v50")
+        rule.setContent {
+            CompositionLocalProvider(LocalHapticFeedback provides haptics) {
+                OuroTheme(OuroThemeName.Pearl, reduceMotion = true) {
+                    OuroTurnRing(
+                        "Choice",
+                        value,
+                        manyChoices,
+                        onValueChange = { selected += it; value = it },
+                        Modifier.testTag("turn"),
+                    )
+                }
+            }
+        }
+
+        rule.onNodeWithTag("turn").performTouchInput {
+            val center = Offset(width / 2f, height / 2f)
+            val radius = minOf(width, height) / 2f - 24.dp.toPx()
+            down(Offset(center.x, center.y - radius))
+            moveTo(Offset(center.x, center.y + radius), delayMillis = 16)
+            up()
+        }
+        rule.waitForIdle()
+
+        assertTrue("every crossed stop must emit a tick", haptics.events.size >= 45)
         assertEquals(selected.size, haptics.events.size)
     }
 
