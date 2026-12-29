@@ -25,7 +25,7 @@ class HostDecisions {
     private var startedAt = 0L
     private var startAnswered = false
     private var stopped = false
-    private var openingLink = false
+    private var openingLink: com.google.gson.JsonElement? = null
 
     fun accept(input: JsonObject): List<JsonObject> {
         val effects = mutableListOf<JsonObject>()
@@ -51,10 +51,17 @@ class HostDecisions {
             "reply" -> {
                 if (input.get("generation").asInt != generation) return effects
                 if (stopped) return effects
-                check(active) { "reply without an active message is not implemented" }
+                if (!active || input.get("reply")?.isJsonObject != true) {
+                    effects += effect("report")
+                    return effects
+                }
                 val reply = input.getAsJsonObject("reply")
+                if (activeType != "start" && (!reply.has("v") || reply.get("v").asInt != 1)) {
+                    effects += effect("report")
+                    return effects
+                }
                 if (activeType == "start" && (reply.has("unsupportedVersion") || (reply.has("v") && reply.get("v").asInt != 1))) {
-                    check(queue.isEmpty() && jobs.isEmpty()) { "version fallback with waiting work is not implemented" }
+                    check(queue.isEmpty() && jobs.isEmpty() && openingLink == null) { "version fallback with waiting work is not implemented" }
                     active = false
                     activeType = null
                     lockHeld = false
@@ -69,7 +76,7 @@ class HostDecisions {
                 require(reply.get("v").asInt == 1) { "version fallback is not implemented" }
                 if (activeType == "start") {
                     startAnswered = true
-                    openingLink = false
+                    openingLink = null
                 }
                 active = false
                 activeType = null
@@ -138,7 +145,7 @@ class HostDecisions {
                     require(ran >= 0) { "running time must not be negative" }
                     if (ran >= 10_000 - runningMillis) {
                         proveStart(input.get("now").asBigDecimal.longValueExact(), effects)
-                        stopPhone(effects)
+                        stopBrain(input, effects)
                         return effects
                     }
                     runningMillis += ran
@@ -159,7 +166,7 @@ class HostDecisions {
             "brain-fault" -> {
                 if (input.get("generation").asInt != generation || stopped) return effects
                 proveStart(input.get("now").asBigDecimal.longValueExact(), effects)
-                stopPhone(effects)
+                stopBrain(input, effects)
             }
             else -> throw UnsupportedOperationException("${input.string("type")} is not implemented")
         }
@@ -177,12 +184,10 @@ class HostDecisions {
             stopped = true
             return
         }
-        if (phone) {
-            unprovedStarts++
-            effects += numberEffect("persist-starts", "count", unprovedStarts)
-        }
+        unprovedStarts++
+        if (phone) effects += numberEffect("persist-starts", "count", unprovedStarts)
         capabilities = input.getAsJsonObject("start").getAsJsonArray("capabilities").map { it.asString }.toSet()
-        openingLink = !input.getAsJsonObject("start").get("link").isJsonNull
+        openingLink = input.getAsJsonObject("start").get("link").takeUnless { it.isJsonNull }?.deepCopy()
         startedAt = input.get("now").asBigDecimal.longValueExact()
         startAnswered = false
         lockHeld = true
@@ -224,13 +229,30 @@ class HostDecisions {
         }
     }
 
-    private fun stopPhone(effects: MutableList<JsonObject>) {
-        check(phone && queue.isEmpty() && jobs.values.none { it.state != JobState.DELIVERED } && !openingLink) {
+    private fun stopBrain(input: JsonObject, effects: MutableList<JsonObject>) {
+        check(queue.isEmpty() && jobs.values.none { it.state != JobState.DELIVERED } && (!phone || openingLink == null)) {
             "stopped brain with waiting work is not implemented"
         }
         effects += effect("drop-brain")
+        if (!phone && unprovedStarts < 2) {
+            val start = input.getAsJsonObject("start").deepCopy().apply {
+                add("now", input.get("now").deepCopy())
+                openingLink?.let { add("link", it.deepCopy()) }
+            }
+            jobs.clear()
+            wakeAt = null
+            generation++
+            unprovedStarts++
+            startedAt = input.get("now").asBigDecimal.longValueExact()
+            startAnswered = false
+            active = true
+            activeType = "start"
+            runningMillis = 0
+            effects += effect("send", "message", start)
+            return
+        }
         effects += effect("fallback", "reason", if (unprovedStarts >= 2) "bad-starts" else "brain-stopped")
-        if (unprovedStarts >= 2) effects += numberEffect("persist-starts", "count", 0)
+        if (phone && unprovedStarts >= 2) effects += numberEffect("persist-starts", "count", 0)
         effects += effect("lock", "action", "release")
         active = false
         activeType = null

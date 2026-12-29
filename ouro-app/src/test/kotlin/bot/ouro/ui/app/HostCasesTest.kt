@@ -11,6 +11,7 @@ class HostCasesTest {
     private val passing = setOf(
         "messages-one-at-a-time",
         "second-tab-errand-dealt-with",
+        "opening-link-until-answered",
         "job-answered-once",
         "late-result-dropped",
         "unknown-jobs",
@@ -21,7 +22,10 @@ class HostCasesTest {
         "brain-refuses-the-version",
         "host-refuses-the-version",
         "silent-brain-on-a-phone",
+        "bad-starts-in-a-browser",
         "bad-starts-across-launches",
+        "one-bad-start-before",
+        "silent-brain-in-a-browser",
         "sleep-is-not-silence",
         "large-timestamps",
         "reloads-are-not-bad-starts",
