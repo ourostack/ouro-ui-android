@@ -107,7 +107,7 @@ class HostJobsTest {
 
     @Test fun `a job that runs over is told once, and holds nothing else up`() {
         val stuck = CountDownLatch(1)
-        val jobs = jobs(limits = mapOf("Mine" to 50), own = mapOf("Mine" to { stuck.await(); null }))
+        val jobs = jobs(limits = mapOf("Mine" to 50), own = mapOf("Mine" to AppJob { _, _ -> stuck.await(); null }))
         jobs.ask("Mine", null)
         assertEquals("Mine", late.poll(10, TimeUnit.SECONDS))
         jobs.cancel("Mine", 1)
@@ -180,7 +180,7 @@ class HostJobsTest {
 
     @Test fun `an app's own job may wait without holding a thread`() {
         val started = CompletableDeferred<Unit>()
-        val jobs = jobs(own = mapOf("Mine" to { started.complete(Unit); awaitCancellation() }))
+        val jobs = jobs(own = mapOf("Mine" to AppJob { _, _ -> started.complete(Unit); awaitCancellation() }))
         for (i in 1..200) jobs.ask("Mine", null, "m$i")
         jobs.ask("random", mapOf("count" to 1L))
         assertEquals("random", next().first)
