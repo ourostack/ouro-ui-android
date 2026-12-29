@@ -11,7 +11,7 @@ internal interface ScreenRules {
 
 internal enum class HostPlatform { Web, Phone }
 
-/** What was asked of the app while no brain could take it: an errand, a link or a push. */
+/** What was asked of the app and no brain has finished yet: an errand, a link or a push. */
 internal data class InboxEntry(
     val id: String,
     val value: Any?,
@@ -40,7 +40,7 @@ internal sealed interface HostInput {
     data class LockBusy(override val now: Long) : HostInput
     data class LockAcquired(override val now: Long, val store: StoreState, val start: Json) : HostInput
 
-    /** A `life` or `device` message. A link or a push comes with the inbox id it is kept under if no brain can take it. */
+    /** A `life` or `device` message. A link or a push comes with the inbox id it is kept under until a brain has answered it. */
     data class Message(val message: Json, val keepAs: String? = null) : HostInput {
         override val now get() = HostMessages.whole(message["now"]) ?: 0
     }
@@ -56,9 +56,6 @@ internal sealed interface HostInput {
     data class BrainFault(val generation: Int, override val now: Long, val start: Json) : HostInput
     data class TakeoverAsked(override val now: Long) : HostInput
     data class CarryOn(override val now: Long) : HostInput
-
-    /** Whoever brought the link or push with this inbox id waits for it no longer. */
-    data class CallLeft(val id: String, override val now: Long) : HostInput
 
     /** Android is about to stop letting the app work in the back. */
     data class TimeUp(override val now: Long) : HostInput
