@@ -8,6 +8,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
@@ -218,6 +219,24 @@ class HostRuntimeTest {
         soon("in front again") { heard("life").any { it["state"] == "foreground" } }
         assertFalse(storeIn(folder.root).tryLock())
         assertEquals(1, heard("start").size)
+    }
+
+    @Test fun `back leaves the app only when the brain has no use for it`() {
+        val left = AtomicInteger()
+        val host = host { m ->
+            if (m["type"] == "start") reply("tree" to text("t", "page"))
+            else reply("tree" to text("t", "list"))
+        }
+        val listening = CoroutineScope(Dispatchers.Default).launch { host.signals.collect { if (it == HostSignal.Leave) left.incrementAndGet() } }
+        soon("listening") { host.signals.subscriptionCount.value > 0 }
+        host.foreground()
+        host.shows("page")
+        host.back()
+        host.shows("list")
+        assertEquals(0, left.get())
+        host.back()
+        soon("leaves") { left.get() == 1 }
+        listening.cancel()
     }
 
     @Test fun `work in the back does an errand with no screen, then ends`() = runBlocking {

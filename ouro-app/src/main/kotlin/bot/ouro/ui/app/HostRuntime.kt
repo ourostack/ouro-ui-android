@@ -56,6 +56,7 @@ internal sealed interface HostSignal {
     data class Focus(val id: String) : HostSignal
     data class Say(val words: String) : HostSignal
     data class Refuse(val id: String, val event: String) : HostSignal
+    data object Leave : HostSignal
 }
 
 /**
@@ -97,11 +98,13 @@ internal class HostRuntime(
     private var busyTold = false
     private var lastClock = 0L
     private var lastClockNow = Long.MIN_VALUE
+    private var asked: Json? = null
     private var startSentAt: Long? = null
     private var backSince: Long? = null
     private var workers = 0
     private var windowUp = false
     private var endAt: Long? = null
+    private var closing = false
     private var finishing = false
 
     // ---- What the app tells it, from any thread
@@ -123,6 +126,7 @@ internal class HostRuntime(
     }
 
     fun close() = post {
+        closing = true
         if (opened) return@post life("closing")
         link?.let { store.append(InboxEntry(UUID.randomUUID().toString(), mapOf("link" to it)), device.now()) }
         finish()
@@ -136,7 +140,10 @@ internal class HostRuntime(
         call("push", value)
     }
 
-    fun back() = post { if (opened) message("device", "change" to "back") }
+    /** The brain hears of it. One that leaves the screen as it was had no use for it, so the app goes to the back as Android would have done. */
+    fun back() = post {
+        if (screen.value is HostScreen.Tree) message("device", "change" to "back") else signals.tryEmit(HostSignal.Leave)
+    }
     fun deviceChanged() = post { if (opened && decisions.inForeground) refreshDevice() }
     fun carryOn() = post { step(HostInput.CarryOn(device.now())) }
     fun event(id: String, event: String, value: Json?, origin: String?, drawn: Json) {
@@ -236,6 +243,8 @@ internal class HostRuntime(
             backSince = null
             step(HostInput.TimeUp(device.now()))
         }
+        // On its fallback page there is no brain left to tell, only saves to wait for.
+        if (closing && decisions.phase == HostDecisions.Phase.Fallback && !store.holdsLock) return finish()
         // Nothing can start again in this process, so it goes once nobody is looking and nothing is running.
         val page = (screen.value as? HostScreen.Fallback)?.reason
         val over = page != null && page != FallbackReason.StoreInUse && !windowUp && workers == 0 && !store.holdsLock
@@ -319,6 +328,17 @@ internal class HostRuntime(
         if (decisions.phase == HostDecisions.Phase.Stopped) finish()
     }
 
+    private fun replied(reply: Any?, generation: Int) {
+        val wasBack = asked?.let { it["type"] == "device" && it["change"] == "back" } == true
+        val before = screen.value
+        asked = null
+        step(HostInput.Reply(reply, generation, device.now()))
+        // A new screen it couldn't draw is still an answer to the press.
+        val tree = HostMessages.obj(reply)?.get("tree")
+        val unmoved = tree == null || (before as? HostScreen.Tree)?.let { same(it.tree, tree) } == true
+        if (wasBack && unmoved && decisions.inForeground) signals.tryEmit(HostSignal.Leave)
+    }
+
     private fun perform(effect: HostEffect) {
         when (effect) {
             is HostEffect.Lock -> when (effect.action) {
@@ -338,6 +358,7 @@ internal class HostRuntime(
                     startSentAt = effect.message["now"] as Long
                     brain = BrainThread(effect.generation)
                 }
+                asked = effect.message
                 brain?.ask(effect.message)
             }
             is HostEffect.DropBrain -> {
@@ -409,9 +430,7 @@ internal class HostRuntime(
                     made.reply(ComposedJson.stringify(message))
                 }
                 val parsed = runCatching { ComposedJson.parse(reply) }.getOrElse { "text that isn't JSON" }
-                if (!dropped) post {
-                    step(HostInput.Reply(parsed, generation, device.now()))
-                }
+                if (!dropped) post { replied(parsed, generation) }
             } catch (failure: Throwable) {
                 if (!dropped) post {
                     tell("the app's shared code stopped: $failure")
