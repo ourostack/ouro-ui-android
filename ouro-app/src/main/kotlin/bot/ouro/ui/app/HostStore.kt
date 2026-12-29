@@ -198,14 +198,16 @@ internal class HostStore(
 
     /** Saves an entry's new count of tries. */
     fun count(entry: InboxEntry) {
-        val file = fileOf(entry) ?: return
+        val file = fileOf(entry.id) ?: return
         move(prepare(arriving, written(entry), sync = true), file)
     }
 
     fun delete(entry: InboxEntry) {
-        fileOf(entry)?.delete()
+        fileOf(entry.id)?.delete()
         syncFolder(inbox)
     }
+
+    fun has(id: String) = fileOf(id) != null
 
     /** Every entry, in the order they came. */
     fun entries(problem: (String) -> Unit): List<InboxEntry> = entryFiles().mapNotNull { file ->
@@ -227,7 +229,7 @@ internal class HostStore(
     fun takeAsk(): Boolean = inbox.listFiles { file -> file.name.startsWith(ASK) }.orEmpty().count { it.delete() } > 0
 
     private fun entryFiles() = inbox.listFiles { file -> file.name.endsWith(ENTRY) }.orEmpty().sortedBy { it.name }
-    private fun fileOf(entry: InboxEntry) = nameFor(entry.id).let { name -> entryFiles().find { it.name.endsWith("-$name$ENTRY") } }
+    private fun fileOf(id: String) = nameFor(id).let { name -> entryFiles().find { it.name.endsWith("-$name$ENTRY") } }
     private fun written(entry: InboxEntry): ByteArray {
         val fields = linkedMapOf("id" to entry.id, "value" to entry.value)
         if (entry.tries != null) {

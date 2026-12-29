@@ -13,7 +13,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -96,6 +99,11 @@ class HostRuntimeTest {
     }
     private fun HostRuntime.shows(words: String) = soon("shows $words") { screen.value == HostScreen.Tree(text("t", words)) }
     private fun HostRuntime.fallsBack(why: FallbackReason) = soon("shows $why") { (screen.value as? HostScreen.Fallback)?.reason == why }
+
+    /** Waits until a host without the store has done all that was due. It answers back at once, and looks after each call. */
+    private fun HostRuntime.hasLooked() = runBlocking {
+        repeat(2) { withTimeout(15_000) { signals.onSubscription { back() }.first { it == HostSignal.Leave } } }
+    }
     private fun heard(type: String) = heard.filter { it["type"] == type }
     private fun save(id: String, words: String) = mapOf("id" to id, "kind" to "setting-write", "input" to mapOf("key" to "words", "value" to words))
     private fun setting(): Any? = storeIn(folder.root).readSetting("words")
@@ -238,7 +246,13 @@ class HostRuntimeTest {
         soon("the other has it") { other.tryLock() }
         first.openLink("app:late")
         first.background()
-        soon("kept") { device.pass(8_000); other.entries {}.singleOrNull()?.value == mapOf("link" to "app:late") }
+        first.hasLooked()
+        device.pass(8_000)
+        first.hasLooked()
+        assertEquals(mapOf("link" to "app:late"), other.entries {}.single().value)
+        other.unlock()
+        first.hasLooked()
+        assertTrue("it still asks for the store", other.tryLock())
         other.unlock()
     }
 
@@ -391,6 +405,72 @@ class HostRuntimeTest {
         assertEquals("sync", heard("device").single()["value"])
     }
 
+    @Test fun `what can't be written down reaches a brain that has let go of the store too`() = runBlocking {
+        val host = host { reply() }
+        host.foreground()
+        soon("it runs") { heard("start").size == 1 }
+        host.background()
+        soon("told it is in the back") { heard("life").any { it["state"] == "background" } }
+        device.pass(8_000)
+        host.deviceChanged()
+        val other = storeIn(folder.root)
+        soon("lets go") { other.tryLock() }
+        other.unlock()
+        assertTrue(File(folder.root, "control/arriving").deleteRecursively())
+        assertTrue(withTimeout(15_000) { host.push("sync") })
+        soon("lets go again") { other.tryLock() }
+        host.openLink("app:late")
+        host.foreground()
+        other.unlock()
+        soon("hears the link") { heard("device").any { it["change"] == "link" } }
+        assertEquals(listOf("sync", "app:late"), heard("device").map { it["value"] })
+    }
+
+    @Test fun `a push the other process answers ends as answered`() = runBlocking {
+        val other = storeIn(folder.root)
+        assertTrue(other.tryLock())
+        for (inFront in listOf(false, true)) {
+            val host = host { reply() }
+            if (inFront) {
+                host.foreground()
+                host.fallsBack(FallbackReason.StoreInUse)
+            }
+            val pushed = async(Dispatchers.IO, CoroutineStart.UNDISPATCHED) { host.push("sync") }
+            // In the back it waits a second for the store. This gives the other process all the time it needs.
+            device.pass(-60_000)
+            soon("kept") { other.entries {}.size == 1 }
+            other.delete(other.entries {}.single())
+            assertTrue(withTimeout(15_000) { pushed.await() })
+            assertTrue(heard.isEmpty())
+        }
+        other.unlock()
+    }
+
+    @Test fun `a push to a store that can't be opened says so`() {
+        val host = host { reply() }
+        assertTrue(File(folder.root, "control").deleteRecursively())
+        repeat(2) {
+            assertThrows(IOException::class.java) { runBlocking { withTimeout(15_000) { host.push("sync") } } }
+        }
+        assertTrue(heard.isEmpty())
+    }
+
+    @Test fun `what comes around the closing of a host that never opened is kept once`() = runBlocking {
+        val first = host { reply() }
+        val second = host(after = first) { reply() }
+        second.openLink("app:one")
+        second.openLink("app:two")
+        second.close()
+        second.openLink("app:three")
+        val pushed = async(Dispatchers.IO, CoroutineStart.UNDISPATCHED) { second.push("sync") }
+        first.close()
+        withTimeout(10_000) { second.stopped.await() }
+        assertFalse(pushed.await())
+        val kept = storeIn(folder.root).entries {}.map { it.value }
+        assertEquals(listOf(mapOf("link" to "app:one"), mapOf("link" to "app:two"), mapOf("link" to "app:three"), mapOf("push" to "sync")), kept)
+        assertTrue(heard.isEmpty())
+    }
+
     @Test fun `a link that waits while another process has the store is kept when the person leaves`() {
         val other = storeIn(folder.root)
         assertTrue(other.tryLock())
@@ -399,13 +479,13 @@ class HostRuntimeTest {
         host.fallsBack(FallbackReason.StoreInUse)
         host.openLink("app:second")
         host.background()
-        Thread.sleep(50)
+        host.hasLooked()
         device.pass(8_000)
-        soon("kept") { other.entries {}.singleOrNull()?.value == mapOf("link" to "app:second") }
-        // It has stopped asking for the store as well.
+        host.hasLooked()
+        assertEquals(mapOf("link" to "app:second"), other.entries {}.single().value)
         other.unlock()
-        Thread.sleep(400)
-        assertTrue(other.tryLock())
+        host.hasLooked()
+        assertTrue("it still asks for the store", other.tryLock())
         other.unlock()
     }
 

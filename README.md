@@ -198,7 +198,7 @@ A job fails with `missing`, `damaged`, `locked`, `offline`, `refused`, `timed-ou
 - **Accounts:** give each its own `store`, and `close()` the one a person signs out of after taking its screen away.
 - **Faults:** pass `onProblem` to your error report. A debug build shows the newest on screen.
 
-**What it does by itself:** it keeps the last good screen when a new one has problems, checks each press against the newest screen, saves whole files or none, lets only one process write a store and tells the person when another has it, and writes each link and push down as it comes, so the next brain gets any that this one didn't answer, after a crash too.
+**What it does by itself:** it keeps the last good screen when a new one has problems, checks each press against the newest screen, saves whole files or none, lets only one process write a store and tells the person when another has it, and, once it is open, writes each link and push down as it comes, so the next brain gets any that this one didn't answer, after a crash too.
 
 **What to know before you use it:**
 

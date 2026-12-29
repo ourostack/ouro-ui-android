@@ -101,7 +101,11 @@ internal class HostRuntime(
     private var watchingDevice: Closeable? = null
     private var told: Json = emptyMap()
     private val ownEntries = HashSet<String>()
+
+    /** Links and pushes the inbox had no room for. They are only here, and go when a brain has answered them. */
+    private val unwritten = LinkedHashMap<String, Unwritten>()
     private var lockAskedAt: Long? = null
+    private var lockFault = false
     private var busyTold = false
     private var lastClock = 0L
     private var lastClockNow = Long.MIN_VALUE
@@ -142,12 +146,18 @@ internal class HostRuntime(
         closing = true
         if (opened) return@post life("closing")
         link?.let { keepOrTell(mapOf("link" to it)) }
+        link = null
         finish()
     }
 
     /** The link the app was opened with goes in `start`. A later one is a message of its own. */
     fun openLink(value: String) {
-        if (!post { if (opened) call("link", value) else link = value }) keepOrTell(mapOf("link" to value))
+        val taken = post {
+            if (opened) return@post call("link", value)
+            val earlier = if (closing) value else link.also { link = value }
+            earlier?.let { keepOrTell(mapOf("link" to it)) }
+        }
+        if (!taken) keepOrTell(mapOf("link" to value))
     }
 
     /** The brain hears of it. One whose reply asks for nothing had no use for it, and then Android does what it does for back. */
@@ -174,8 +184,13 @@ internal class HostRuntime(
         val mine = Push(UUID.randomUUID().toString(), device.awake())
         val taken = post {
             pushes += mine
-            if (!opened) open(inBack = true) else refreshDevice()
-            call("push", value, mine.id)
+            try {
+                if (opened) refreshDevice() else if (!closing) open(inBack = true)
+                if (opened) call("push", value, mine.id) else keep(mapOf("push" to value), mine.id)
+            } catch (failure: Exception) {
+                mine.done.completeExceptionally(failure)
+                throw failure
+            }
         }
         if (!taken) {
             keep(mapOf("push" to value))
@@ -193,23 +208,38 @@ internal class HostRuntime(
 
     private class Push(val id: String, val since: Long) {
         val done = CompletableDeferred<Boolean>()
-
-        /** Why it couldn't be put in the inbox. Null once a brain has answered it, because then it needn't be there. */
-        var unkept: Throwable? = null
     }
 
+    private class Unwritten(var entry: InboxEntry, val why: Throwable)
+
     private fun end(push: Push) {
-        val unkept = push.unkept
-        when {
-            decisions.isDoneWith(push.id) -> push.done.complete(true)
-            unkept != null -> push.done.completeExceptionally(unkept)
-            // One that is gone was answered, here or by the process that had the store.
-            else -> push.done.complete(decisions.inbox.none { it.id == push.id })
+        if (push.done.isCompleted) return
+        if (decisions.isDoneWith(push.id)) {
+            push.done.complete(true)
+            return
         }
+        unwritten[push.id]?.let { write(it.entry) }
+        // Its sender is told it is nowhere, so no brain here may be given it after that.
+        val lost = unwritten.remove(push.id)
+        // One that is gone was answered, here or by the process that had the store.
+        if (lost != null) push.done.completeExceptionally(lost.why) else push.done.complete(!store.has(push.id))
+    }
+
+    /** Puts [entry] in the inbox, or remembers why it couldn't. */
+    private fun write(entry: InboxEntry): Result<Unit> =
+        // Even an append that fails can have left its file.
+        runCatching { if (!store.has(entry.id)) store.append(entry, device.now()) }
+            .onSuccess { unwritten.remove(entry.id) }
+            .onFailure { unwritten[entry.id] = Unwritten(entry, it) }
+
+    private fun readStore(): StoreState {
+        unwritten.values.toList().forEach { write(it.entry) }
+        val saved = store.read { tell(it) }
+        return saved.copy(inbox = saved.inbox + unwritten.values.map { it.entry })
     }
 
     /** What comes once this host has closed is for the next one. */
-    private fun keep(value: Json) = store.append(InboxEntry(UUID.randomUUID().toString(), value), device.now())
+    private fun keep(value: Json, id: String = UUID.randomUUID().toString()) = store.append(InboxEntry(id, value), device.now())
 
     private fun keepOrTell(value: Json) {
         runCatching { keep(value) }.onFailure { tell("a link couldn't be kept: $it", it) }
@@ -221,9 +251,11 @@ internal class HostRuntime(
             pushes.all { device.awake() - it.since >= LOCK_BUSY_MS }
         ) step(HostInput.TimeUp(device.now()))
         for (push in pushes) {
-            if (decisions.waitsHere(push.id)) continue
+            // The process that has the store can answer it while this one waits.
+            val answeredElsewhere = !store.holdsLock && push.id !in unwritten && !store.has(push.id)
+            if (decisions.waitsHere(push.id) && !answeredElsewhere) continue
             val nobodyWorks = decisions.lock == HostDecisions.LockState.Released || decisions.phase == HostDecisions.Phase.Fallback
-            if (nobodyWorks || decisions.inForeground) end(push)
+            if (answeredElsewhere || nobodyWorks || decisions.inForeground) end(push)
         }
     }
 
@@ -254,6 +286,8 @@ internal class HostRuntime(
     }
 
     private fun open(inBack: Boolean) {
+        // Before anything else: when this throws the host hasn't opened, and the next call tries again.
+        val locked = store.tryLock()
         opened = true
         lastClock = device.awake()
         if (inBack) backSince = lastClock
@@ -262,8 +296,8 @@ internal class HostRuntime(
         told = device.describe()
         val now = device.now()
         val id = UUID.randomUUID().toString()
-        if (store.tryLock()) {
-            step(HostInput.Open(HostPlatform.Phone, now, store.read { tell(it) }, start(now, link), keepAs = link?.let { id }, inBack = inBack))
+        if (locked) {
+            step(HostInput.Open(HostPlatform.Phone, now, readStore(), start(now, link), keepAs = link?.let { id }, inBack = inBack))
         } else {
             val errand = link?.let { InboxEntry(id, mapOf("link" to it)) }
             busyTold = true
@@ -277,14 +311,14 @@ internal class HostRuntime(
         val awake = device.awake()
         val askedAt = lockAskedAt
         if (askedAt != null) {
-            if (store.tryLock()) {
+            if (tryLock()) {
                 lockAskedAt = null
                 backSince = if (windowUp) null else awake
                 if ((screen.value as? HostScreen.Fallback)?.reason == FallbackReason.StoreInUse) screen.value = HostScreen.Nothing
                 val now = device.now()
-                step(HostInput.LockAcquired(now, store.read { tell(it) }, start(now, null)))
+                step(HostInput.LockAcquired(now, readStore(), start(now, null)))
                 lookInInbox()
-            } else if (!busyTold && awake - askedAt >= LOCK_BUSY_MS) {
+            } else if (!busyTold && !lockFault && awake - askedAt >= LOCK_BUSY_MS) {
                 busyTold = true
                 step(HostInput.LockBusy(device.now()))
             }
@@ -314,6 +348,15 @@ internal class HostRuntime(
             // It is still here, because something else in it works for the person.
             endAt = awake + 10 * END_PROCESS_MS
         }
+    }
+
+    /** A lock that can't even be tried is no other process's, but the wait for it goes on and ends the same way. */
+    private fun tryLock(): Boolean = try {
+        store.tryLock().also { lockFault = false }
+    } catch (failure: Exception) {
+        if (!lockFault) tell("the store can't be opened: $failure", failure)
+        lockFault = true
+        false
     }
 
     private fun untilNextLook(): Long {
@@ -450,14 +493,14 @@ internal class HostRuntime(
             is HostEffect.Inbox -> when (effect.action) {
                 InboxAction.Append -> {
                     ownEntries += effect.entry.id
-                    runCatching { store.append(effect.entry, device.now()) }.onFailure { failure ->
-                        pushes.find { it.id == effect.entry.id }?.unkept = failure
-                        throw failure
-                    }
+                    write(effect.entry).getOrThrow()
                 }
-                InboxAction.Count -> store.count(effect.entry)
+                InboxAction.Count -> {
+                    unwritten[effect.entry.id]?.entry = effect.entry
+                    store.count(effect.entry)
+                }
                 InboxAction.Delete -> {
-                    pushes.find { it.id == effect.entry.id }?.unkept = null
+                    unwritten.remove(effect.entry.id)
                     store.delete(effect.entry)
                 }
             }
