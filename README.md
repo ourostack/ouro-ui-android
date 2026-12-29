@@ -12,6 +12,40 @@ Ouro UI's native kit for Android: core's components in Jetpack Compose for peopl
 
 The plan is core's [native-kits decision](https://github.com/ourostack/ouro-ui-core/blob/main/docs/decisions/2026-11-14-native-kits.md) and its [Android record](https://github.com/ourostack/ouro-ui-core/blob/main/docs/decisions/2026-11-14-android-kit.md). There is one Compose kit, component specs are vendored from core by hash, and only the rendering is written here.
 
+## Draw an app-owned screen (preview)
+
+`OuroScreen` draws a screen that your app owns, using the same HX components as an agent card without giving the agent a way to draw your app's controls. This is core's screen contract from v1.17.25, still at preview version 0; it may change before it ships across Ouro UI.
+
+Declare your app's `App.*` parts separately from the catalog you give agents, then provide their native Compose renderers and handle the events the person sends:
+
+```kotlin
+val catalog = OuroScreenRules.screenCatalog(
+    mapOf(
+        "App.Recipe" to mapOf(
+            "description" to "A recipe with its own ingredients action.",
+            "namedBy" to "title",
+            "props" to mapOf(
+                "title" to mapOf("description" to "The recipe's name.", "required" to true, "type" to mapOf("kind" to "string")),
+            ),
+            "events" to mapOf("add" to mapOf("description" to "A person added the ingredients.")),
+        ),
+    ),
+)
+
+OuroScreen(
+    catalog = catalog,
+    tree = screenTree,
+    appParts = mapOf("App.Recipe" to { node, emit ->
+        OuroCard(title = node.props["title"] as String) {
+            OuroButton("Add ingredients", onPress = { emit("add", null) })
+        }
+    }),
+    onEvent = { event -> handleScreenEvent(event) },
+)
+```
+
+Ouro's `Screen.Button` emits `press`; an app-owned renderer emits only events declared by its part. `OuroScreen` checks each event against the latest incoming tree and the tree the person acted on. It reports invalid incoming trees while keeping the last valid screen visible, and refuses events while an invalid tree is newest. The gallery demonstrates this boundary; `SnapshotTest` is set up to capture light, dark, contrast and 200% text, but the corresponding PNG baselines are not recorded yet, so visual snapshot verification is pending. These are test examples, not a ready-made app screen.
+
 ## Agent cards
 
 An agent can put a card on a person's screen: a recipe, a shopping list, a form with buttons. Android draws two formats with one surface, `OuroComposedSurface`, and both are limited to your catalog: every button is one of your declared actions, with its label, consent class and confirm sheet taken from the catalog, never from the agent.

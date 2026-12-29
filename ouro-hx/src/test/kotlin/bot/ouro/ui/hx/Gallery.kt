@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.sp
 import bot.ouro.ui.hx.composed.ComposedCatalog
 import bot.ouro.ui.hx.composed.ComposedJson
 import bot.ouro.ui.hx.composed.ComposedNode
+import bot.ouro.ui.hx.composed.OuroScreenRules
 import bot.ouro.ui.hx.tokens.OuroThemeName
 
 /** One setting a claim is checked under. */
@@ -383,8 +384,82 @@ fun Gallery(setting: Setting, only: String? = null, long: Boolean = false, reope
                         Modifier.testTag("gallery-description-list"),
                     )
                 }
+                if (only == "screen") {
+                    ScreenGalleryContent(long)
+                }
             }
         }
+    }
+}
+
+private val SCREEN_PARTS: Map<String, Any?> = mapOf(
+    "App.Recipe" to mapOf(
+        "description" to "A recipe with its own ingredients action.",
+        "namedBy" to "title",
+        "props" to linkedMapOf(
+            "title" to mapOf("description" to "The recipe's name.", "required" to true, "type" to mapOf("kind" to "string")),
+            "description" to mapOf("description" to "A short summary.", "type" to mapOf("kind" to "string")),
+        ),
+        "events" to mapOf("add" to mapOf("description" to "A person added the ingredients to their list.")),
+    ),
+)
+
+@Composable
+private fun ScreenGalleryContent(long: Boolean) {
+    var result by remember { mutableStateOf("Choose what to do with this recipe.") }
+    val catalog = remember { OuroScreenRules.screenCatalog(SCREEN_PARTS) }
+    val title = if (long) LONG else "Lemon orzo with peas"
+    val tree = remember(title) {
+        ComposedNode(
+            "recipe-screen",
+            "Stack",
+            mapOf("direction" to "vertical", "gap" to "medium"),
+            listOf(
+                ComposedNode("recipe-title", "Heading", mapOf("text" to "Tonight's dinner", "level" to 1), emptyList()),
+                ComposedNode(
+                    "recipe",
+                    "App.Recipe",
+                    mapOf("title" to title, "description" to if (long) LONG else "Bright, quick and made in one pot."),
+                    emptyList(),
+                ),
+                ComposedNode(
+                    "save",
+                    "Screen.Button",
+                    mapOf("label" to "Save recipe", "tone" to "secondary", "variant" to "soft"),
+                    emptyList(),
+                ),
+            ),
+        )
+    }
+    val appParts: Map<String, @Composable (ComposedNode, (String, Map<String, Any?>?) -> Unit) -> Unit> =
+        mapOf("App.Recipe" to { node, emit ->
+            OuroCard(
+                Modifier.fillMaxWidth(),
+                title = node.props["title"] as? String ?: "Recipe",
+                description = node.props["description"] as? String,
+                content = {
+                    OuroButton("Add ingredients", onPress = { emit("add", null) }, tone = OuroTone.Primary)
+                },
+            )
+        })
+    Column(
+        Modifier.testTag("gallery-screen").fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        OuroScreen(
+            catalog = catalog,
+            tree = tree,
+            appParts = appParts,
+            onEvent = { event ->
+                result = when (event["event"]) {
+                    "add" -> "Added ingredients for ${title}."
+                    "press" -> "Saved ${title}."
+                    else -> "Done."
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        GalleryText(result)
     }
 }
 
