@@ -3,7 +3,7 @@ package bot.ouro.ui.hx
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -53,20 +53,13 @@ class OuroRingTurnTest {
             hear(ring.lift(has, 0.08, reduced))
         }
 
-        /** Draws the move, a frame every 1/60 second, for this long or to its end. */
+        /** Draws a frame every 1/60 second, for this long or until the ring rests. */
         fun play(seconds: Double = 100.0, eachFrame: () -> Unit = {}) {
-            while (true) {
-                val move = turn.move ?: return
-                var elapsed = 0.0
-                while (elapsed < move.lasts) {
-                    if (elapsed > seconds) return
-                    turn.advance(elapsed)
-                    hear(ring.passed(has))
-                    eachFrame()
-                    if (turn.move !== move) break
-                    elapsed += 1 / 60.0
-                }
-                if (turn.move === move) hear(ring.ended(has, reduced))
+            var frames = (seconds * 60).toInt()
+            while (turn.move != null && frames-- > 0) {
+                turn.draw(1 / 60.0)
+                hear(ring.drawn(has, reduced))
+                eachFrame()
             }
         }
     }
@@ -85,7 +78,7 @@ class OuroRingTurnTest {
             val tops = mutableListOf(turn.top)
             var past = false
             for (i in 0..60) {
-                turn.advance(i / 60.0)
+                turn.draw(1 / 60.0)
                 if (turn.top != tops.last()) tops += turn.top
                 if ((turn.rotation - move.to) * (move.from - move.to) < 0) past = true
             }
@@ -104,7 +97,7 @@ class OuroRingTurnTest {
     fun a_flick_moves_on_every_frame_and_asks_for_each_thing_once_as_it_passes() {
         val app = App()
         app.flick()
-        val from = app.turn.rotation
+        val from = app.turn.move!!.from
         var last = from
         var still = 0
         app.play {
@@ -112,7 +105,7 @@ class OuroRingTurnTest {
             if (move != null && move.coastFor > 0 && app.turn.rotation == last) still++
             last = app.turn.rotation
         }
-        assertTrue("it stood still for $still frames", still <= 1)
+        assertEquals("frames it stood still for", 0, still)
         assertTrue("it coasted", from - app.turn.rotation > 90)
         assertEquals("one after another: ${app.asked}", app.asked.indices.map { sizes[(3 + it) % 8] }, app.asked)
         assertEquals(app.has, sizes[app.turn.top])
@@ -220,7 +213,7 @@ class OuroRingTurnTest {
         val app = App()
         app.flick()
         val rests = sizes[app.turn.destination]
-        app.hear(app.ring.ended(app.has, false))
+        app.turn.draw(100.0)
         app.play()
         assertEquals(rests, app.has)
         assertEquals(rests, sizes[app.turn.top])
@@ -241,7 +234,7 @@ class OuroRingTurnTest {
     }
 
     @Test
-    fun one_turned_off_or_taken_away_mid_flick_rests_on_a_thing() {
+    fun one_turned_off_mid_flick_rests_on_what_the_app_has() {
         val off = App()
         off.flick()
         off.play(0.1)
@@ -250,13 +243,56 @@ class OuroRingTurnTest {
         off.play()
         assertEquals(had, off.has)
         assertEquals(had, sizes[off.turn.top])
+    }
 
-        val gone = App()
-        gone.flick()
-        gone.play(0.1)
-        gone.hear(gone.ring.leave(gone.has))
-        assertNotNull(gone.has)
-        assertEquals(gone.has, sizes[gone.turn.top])
-        assertTrue(gone.turn.isAtRest)
+    @Test
+    fun a_slow_first_frame_never_makes_it_jump() {
+        val app = App()
+        app.flick()
+        val from = app.turn.rotation
+        app.turn.draw(null)
+        assertEquals("one frame's way", app.turn.move!!.speed / 60, app.turn.rotation - from, 3.0)
+    }
+
+    @Test
+    fun quick_steps_turn_it_on_through_every_thing_and_never_back() {
+        for (reduced in listOf(false, true)) for (by in listOf(1, -1)) {
+            val app = App(reduced = reduced)
+            val tops = mutableListOf(app.turn.top)
+            var last = app.turn.rotation
+            fun look() {
+                assertTrue("reduced=$reduced by=$by: it turned back", (app.turn.rotation - last) * -by >= 0)
+                last = app.turn.rotation
+                if (app.turn.top != tops.last()) tops += app.turn.top
+            }
+            repeat(10) {
+                app.press(by)
+                look()
+                app.play(0.05) { look() }
+            }
+            assertTrue("reduced=$reduced by=$by: it fell behind the key: $tops", tops.size >= 9)
+            assertEquals("one after another", tops.indices.map { Math.floorMod(2 + by * it, 8) }, tops)
+            app.play()
+            assertEquals(10, app.asked.size)
+            assertEquals(app.has, sizes[app.turn.top])
+        }
+    }
+
+    @Test
+    fun steps_no_frame_came_between_go_on_the_way_they_were_pressed() {
+        val app = App()
+        val from = app.turn.rotation
+        repeat(6) { app.press(1) }
+        app.play()
+        assertEquals("L, XL, 2XL, 3XL, 4XL, XS", 6, app.asked.size)
+        assertEquals(from - 6 * 45, app.turn.rotation, 1e-6)
+        assertEquals("XS", sizes[app.turn.top])
+    }
+
+    @Test
+    fun a_ring_of_one_thing_never_turns() {
+        val ring = OuroRingChoices(listOf("only"), "only")
+        assertNull(ring.step(1, "only", false))
+        assertNull(ring.turn.move)
     }
 }

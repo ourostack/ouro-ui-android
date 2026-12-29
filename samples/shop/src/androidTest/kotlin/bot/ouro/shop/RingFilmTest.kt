@@ -116,6 +116,15 @@ class RingFilmTest {
         val gallery = Intent(ApplicationProvider.getApplicationContext(), MainActivity::class.java).putExtra("screen", "gallery").putExtra("dark", false)
         ActivityScenario.launch<MainActivity>(gallery).use { scenario ->
             wait("the ring") { chosen() == "M, 3 of 7" }
+            // Before any touch. The gallery may open with the keyboard already on the ring, and a Tab would then leave it.
+            Thread.sleep(1_000)
+            if (ring()?.isFocused != true) device.pressKeyCode(KeyEvent.KEYCODE_TAB)
+            wait("the keyboard's focus on the ring") { ring()?.isFocused == true }
+            device.pressKeyCode(KeyEvent.KEYCODE_DPAD_DOWN)
+            wait("L from the down arrow") { chosen() == "L, 4 of 7" }
+            device.pressKeyCode(KeyEvent.KEYCODE_DPAD_UP)
+            wait("M from the up arrow") { chosen() == "M, 3 of 7" }
+
             val bounds = Rect().also { ring()!!.getBoundsInScreen(it) }
             val dp = instrumentation.targetContext.resources.displayMetrics.density
             val side = minOf(280 * dp, bounds.width().toFloat())
@@ -171,15 +180,9 @@ class RingFilmTest {
                 val next = (sizes.indexOf(said!!.substringBefore(",")) + 1) % sizes.size
                 return "${sizes[next]}, ${next + 1} of 7"
             }
-            var expected = after(chosen())
+            val expected = after(chosen())
             assertTrue(ring()!!.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD))
             wait("$expected from a screen reader") { chosen() == expected }
-
-            device.pressKeyCode(KeyEvent.KEYCODE_TAB)
-            wait("the keyboard's focus on the ring") { ring()?.isFocused == true }
-            expected = after(chosen())
-            device.pressKeyCode(KeyEvent.KEYCODE_DPAD_DOWN)
-            wait("$expected from the down arrow") { chosen() == expected }
         }
     }
 }

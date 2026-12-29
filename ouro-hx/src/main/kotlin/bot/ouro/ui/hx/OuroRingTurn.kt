@@ -1,6 +1,6 @@
 // How an OuroRing turns and what it asks its app to choose, with no finger and no screen in it, so a test can check it.
-// The kits agree on it: ouro-ui-apple's OuroRing holds the same rules. A finger's times are its own events'; how far a move
-// has come is counted from the first frame that draws it.
+// The kits agree on it: ouro-ui-apple's OuroRing holds the same rules. A finger's times are its own events'; a move's are the
+// screen's frames.
 package bot.ouro.ui.hx
 
 import androidx.compose.runtime.getValue
@@ -15,16 +15,24 @@ import kotlin.math.min
 internal class OuroRingTurn(at: Int, val count: Int) {
     /**
      * A ring on its way to a stop: a coast, when it was flicked, and then the spring, or an ease under reduced motion. Two moves
-     * with the same numbers are still two moves.
+     * with the same numbers are still two moves. [push] is the speed its spring begins with, as a share of its way a second.
      */
-    class Move(val from: Double, val stopsAt: Double, val to: Double, val reduced: Boolean, val speed: Double = 0.0, val coastFor: Double = 0.0) {
+    class Move(
+        val from: Double,
+        val stopsAt: Double,
+        val to: Double,
+        val reduced: Boolean,
+        val speed: Double = 0.0,
+        val coastFor: Double = 0.0,
+        val push: Double = 0.0,
+    ) {
         val lasts: Double = coastFor + if (reduced) OuroTurn.defaults.reducedFor else SPRING_FOR
 
         fun rotation(elapsed: Double): Double {
             if (elapsed < coastFor) return OuroTurn.coast(OuroTurn.Turning(from, speed, 0.0, 0.0), max(0.0, elapsed))
             if (elapsed >= lasts) return to
             val settled = elapsed - coastFor
-            return stopsAt + (to - stopsAt) * if (reduced) OuroTurn.ease(settled) else OuroTurn.spring(settled)
+            return stopsAt + (to - stopsAt) * if (reduced) OuroTurn.ease(settled) else OuroTurn.spring(settled, push)
         }
     }
 
@@ -33,6 +41,9 @@ internal class OuroRingTurn(at: Int, val count: Int) {
     var move by mutableStateOf<Move?>(null)
         private set
     private var elapsed by mutableDoubleStateOf(0.0)
+
+    /** How long the screen shows one frame, in seconds. */
+    var frame = 1 / 60.0
 
     /** The finger went further than a tap. */
     private var dragged by mutableStateOf(false)
@@ -75,20 +86,24 @@ internal class OuroRingTurn(at: Int, val count: Int) {
         val going = move ?: return false
         val settled = elapsed - going.coastFor
         if (settled < 0) return true
-        val left = if (going.reduced) 1 - OuroTurn.ease(settled) else OuroTurn.swing(settled)
+        val left = if (going.reduced) 1 - OuroTurn.ease(settled) else OuroTurn.swing(settled, going.push)
         return abs(going.to - going.stopsAt) * left > LOOKS_STILL
     }
 
+    /** A ring that wasn't moving by itself is drawn one frame into its move, so it never stops first as a finger lifts. */
     private fun start(next: Move?) {
         finger = null
-        elapsed = 0.0
+        elapsed = if (move == null) frame else 0.0
         move = next
     }
 
-    /** The move has been drawn for this long. */
-    fun advance(seconds: Double) {
-        elapsed = seconds
+    /** A frame came, this long after the one before. Null for the first of a move, however late it came: a slow one never jumps. */
+    fun draw(since: Double?) {
+        if (move != null) elapsed += since ?: frame
     }
+
+    /** The move ran its course. */
+    val isDone: Boolean get() = move.let { it != null && elapsed >= it.lasts }
 
     fun grab(angle: Double, at: Double, on: Int? = null) {
         caught = looksTurning()
@@ -133,6 +148,20 @@ internal class OuroRingTurn(at: Int, val count: Int) {
         start(if (to == still) null else Move(still, still, to, reduced))
     }
 
+    /**
+     * Turns on by some things, from [from], the way they lie: never back the short way. A ring already turning that way for
+     * the step before keeps its speed, so a held key turns it smoothly.
+     */
+    fun step(from: Int, by: Int, reduced: Boolean) {
+        val before = move?.takeIf { it.coastFor == 0.0 && OuroTurn.onTop(it.to, count) == from }
+        val now = rotation
+        val to = OuroTurn.nearestStop((before?.to ?: OuroTurn.stopFor(from, now, count)) - by * 360.0 / count, count)
+        val speed = if (before == null || reduced || before.reduced) 0.0 else (before.rotation(elapsed + INSTANT) - before.rotation(elapsed)) / INSTANT
+        still = now
+        coasted = false
+        start(if (to == now) null else Move(now, now, to, reduced, push = max(0.0, speed / (to - now))))
+    }
+
     /** Stays where it is for as long as a move takes. */
     fun hold(reduced: Boolean) = start(Move(still, still, still, reduced))
 
@@ -148,12 +177,16 @@ internal class OuroRingTurn(at: Int, val count: Int) {
 
         /** A ring this near its stop looks still, in degrees, so a touch on it is a tap and not a catch. */
         const val LOOKS_STILL = 1.5
+
+        /** The time a turning ring's speed is read over. */
+        const val INSTANT = 0.001
     }
 }
 
 /**
  * What a ring asks its app to choose. Each function that can choose returns the value to set, or null. The app may take a
- * choice at once, late or never, so `app` is always what it has now. At rest the ring is on that.
+ * choice at once, late or never, so `app` is always what it has now, and a change of the app's own is heard before anything is
+ * asked. At rest the ring is on what the app has.
  */
 internal class OuroRingChoices(val values: List<String>, app: String?) {
     val turn = OuroRingTurn(max(0, values.indexOf(app)), values.size)
@@ -163,6 +196,9 @@ internal class OuroRingChoices(val values: List<String>, app: String?) {
 
     /** The last choice the ring and the app told each other of. A person can go back to what a slow app still has. */
     private var told: String? = app
+
+    /** What the app had when it was last heard. */
+    private var heard: String? = app
 
     /** Choices the app hasn't answered since the ring began to turn, which tells its answers from its own changes. */
     private val pending = mutableListOf<String>()
@@ -178,9 +214,18 @@ internal class OuroRingChoices(val values: List<String>, app: String?) {
     }
 
     /** A thing may have reached the top. It is chosen when a finger or a flick brought it there. */
-    fun passed(app: String?): String? = if (turn.leads) ask(turn.top, app) else null
+    private fun passed(app: String?): String? = if (turn.leads) ask(turn.top, app) else null
 
-    fun lift(app: String?, at: Double, reduced: Boolean): String? = turn.lift(at, reduced)?.let { ask(it, app) }
+    /** A frame was drawn. Call it once the app's value is this frame's, or a flick could choose over a change it hasn't heard. */
+    fun drawn(app: String?, reduced: Boolean): String? {
+        appChose(app, reduced)
+        return if (turn.isDone) ended(app, reduced) else passed(app)
+    }
+
+    fun lift(app: String?, at: Double, reduced: Boolean): String? {
+        appChose(app, reduced)
+        return turn.lift(at, reduced)?.let { ask(it, app) }
+    }
 
     /** The system took the touch away. A drag chooses the nearest thing, and a touch that wasn't one yet chooses nothing. */
     fun lose(app: String?, reduced: Boolean): String? {
@@ -196,21 +241,28 @@ internal class OuroRingChoices(val values: List<String>, app: String?) {
     /** Steps count from the choice before, even one the app hasn't taken yet, and go round. */
     fun step(by: Int, app: String?, reduced: Boolean): String? {
         if (values.isEmpty()) return null
+        appChose(app, reduced)
         val from = values.indexOf(last ?: app)
-        return go(if (from < 0) turn.destination else Math.floorMod(from + by, values.size), app, reduced)
+        if (from < 0 || values.size == 1) return go(turn.destination, app, reduced)
+        last = null
+        turn.step(from, by, reduced)
+        return ask(Math.floorMod(from + by, values.size), app)
     }
 
     fun go(index: Int, app: String?, reduced: Boolean): String? {
+        appChose(app, reduced)
         last = null
         turn.go(index, reduced)
         return ask(index, app)
     }
 
     /**
-     * The app's value changed. Its answer to a choice leaves the turn alone; a change of its own turns the ring there, once a
-     * finger on it has lifted.
+     * Hears what the app has, when that changed. Its answer to a choice leaves the turn alone; a change of its own turns the
+     * ring there, once a finger on it has lifted.
      */
     fun appChose(value: String?, reduced: Boolean) {
+        if (value == heard) return
+        heard = value
         val answered = pending.indexOf(value)
         if (answered >= 0) {
             pending.subList(0, answered + 1).clear()
@@ -225,7 +277,7 @@ internal class OuroRingChoices(val values: List<String>, app: String?) {
     }
 
     /** A move ran its course. */
-    fun ended(app: String?, reduced: Boolean): String? {
+    private fun ended(app: String?, reduced: Boolean): String? {
         val flicked = turn.coasted
         turn.rest()
         // A flick that ended with nothing drawn never showed its last thing at the top. The app gets a moment to answer.
@@ -240,19 +292,11 @@ internal class OuroRingChoices(val values: List<String>, app: String?) {
     }
 
     fun disable(app: String?, reduced: Boolean) {
+        heard = app
+        told = app
         last = null
         pending.clear()
         turn.go(values.indexOf(app).takeIf { it >= 0 } ?: turn.destination, reduced)
-    }
-
-    /** The ring left the screen, so whatever it was doing is over. */
-    fun leave(app: String?): String? {
-        val leads = turn.leads
-        turn.rest()
-        val value = if (leads) ask(turn.destination, app) else null
-        last = null
-        pending.clear()
-        return value
     }
 
     /** Turns to what the app has, when the ring is or is going somewhere else, and ends a flick that would choose over it. */

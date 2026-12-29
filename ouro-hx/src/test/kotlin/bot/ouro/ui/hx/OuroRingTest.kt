@@ -1,6 +1,9 @@
 // OuroRing on a drawn screen: a drag, a tap, the arrow keys and a screen reader each pick a thing, and a flick coasts.
 package bot.ouro.ui.hx
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.View
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -10,6 +13,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.hapticfeedback.HapticFeedback
@@ -17,6 +21,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -34,6 +39,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import bot.ouro.ui.hx.tokens.OuroThemeName
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -61,6 +67,9 @@ class OuroRingTest {
     private var enabled by mutableStateOf(true)
     private var ticks = 0
     private val scroll = ScrollState(0)
+    private var shown by mutableStateOf(true)
+    private var options by mutableStateOf(sizes)
+    private lateinit var view: View
     private val ring get() = rule.onNodeWithTag("ring")
     private val spoken get() = ring.fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription)
 
@@ -71,10 +80,11 @@ class OuroRingTest {
             }
         }
         rule.setContent {
+            view = LocalView.current
             CompositionLocalProvider(LocalHapticFeedback provides haptics, LocalLayoutDirection provides direction) {
                 OuroTheme(OuroThemeName.Pearl, reduceMotion = reduceMotion) {
                     Column(Modifier.verticalScroll(scroll)) {
-                        OuroRing("Size", value, { chosen += it; if (takes) value = it }, sizes, Modifier.testTag("ring"), enabled = enabled)
+                        if (shown) OuroRing("Size", value, { chosen += it; if (takes) value = it }, options, Modifier.testTag("ring"), enabled = enabled)
                         Spacer(Modifier.height(2000.dp))
                     }
                 }
@@ -137,6 +147,123 @@ class OuroRingTest {
         ring.performTouchInput { turn(0.0, -step, millis = 80) }
         rule.waitForIdle()
         assertEquals(listOf("l"), chosen)
+    }
+
+    /** Changes what the app has, as a button's press between two frames does. */
+    private fun change(what: () -> Unit) = rule.runOnUiThread {
+        what()
+        Snapshot.sendApplyNotifications()
+    }
+
+    /** What the screen shows now, as a number that differs when a mark has moved. */
+    private fun picture(): Int = rule.runOnUiThread {
+        val bitmap = Bitmap.createBitmap(view.width / 3, view.height / 3, Bitmap.Config.ARGB_8888)
+        view.draw(Canvas(bitmap).apply { scale(1 / 3f, 1 / 3f) })
+        val pixels = IntArray(bitmap.width * bitmap.height)
+        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+        pixels.contentHashCode()
+    }
+
+    @Test
+    fun a_flicked_ring_moves_on_the_frame_its_finger_lifts_and_every_one_after() {
+        draw()
+        rule.mainClock.autoAdvance = false
+        ring.performTouchInput {
+            down(on(0.0))
+            for (i in 1..10) moveTo(on(-step * i / 10), delayMillis = 8)
+        }
+        rule.mainClock.advanceTimeByFrame()
+        var last = picture()
+        assertEquals("a picture of the same thing is the same", last, picture())
+        ring.performTouchInput { up() }
+        for (frame in 1..12) {
+            rule.mainClock.advanceTimeByFrame()
+            val now = picture()
+            assertNotEquals("it stood still on frame $frame after the finger lifted", last, now)
+            last = now
+        }
+    }
+
+    @Test
+    fun what_the_app_sets_on_any_frame_of_a_flick_stands() {
+        draw()
+        for (set in listOf("xs", null)) for (gone in listOf(false, true)) for (frames in 0..40) {
+            rule.mainClock.autoAdvance = true
+            change { shown = true; value = "m" }
+            rule.waitForIdle()
+            rule.mainClock.autoAdvance = false
+            ring.performTouchInput { turn(0.0, -step, millis = 80) }
+            repeat(frames) { rule.mainClock.advanceTimeByFrame() }
+            // Set to what a flick just chose, it would be an answer and not a change.
+            if (value == set) continue
+            val asked = chosen.size
+            change { value = set; if (gone) shown = false }
+            rule.mainClock.autoAdvance = true
+            rule.waitForIdle()
+            val case = "$set set ${if (gone) "as the ring went" else "on the ring"}, $frames frames in"
+            assertEquals(case, set, value)
+            assertEquals("$case: it asked for more", asked, chosen.size)
+        }
+    }
+
+    @Test
+    fun one_turned_off_or_given_new_options_mid_flick_asks_for_nothing_more_and_works_again() {
+        draw()
+        rule.mainClock.autoAdvance = false
+        ring.performTouchInput { turn(0.0, -step, millis = 80) }
+        repeat(5) { rule.mainClock.advanceTimeByFrame() }
+        var had = value
+        var asked = chosen.size
+        change { enabled = false }
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        assertEquals("turned off", had to asked, value to chosen.size)
+
+        change { enabled = true; value = "m" }
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        ring.performTouchInput { turn(0.0, -step, millis = 80) }
+        repeat(5) { rule.mainClock.advanceTimeByFrame() }
+        had = value
+        asked = chosen.size
+        val ticked = ticks
+        change { options = sizes.reversed() }
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        assertEquals("new options", had to asked, value to chosen.size)
+        assertEquals("new options tick nothing", ticked, ticks)
+
+        change { value = "m" }
+        rule.waitForIdle()
+        ring.performTouchInput { click(on(step)) }
+        rule.waitForIdle()
+        assertEquals("the one after M is S now", "s", value)
+    }
+
+    @Test
+    fun what_the_app_sets_at_rest_turns_it_there_and_asks_for_nothing() {
+        draw()
+        change { value = "xl" }
+        rule.waitForIdle()
+        assertEquals(emptyList<String>(), chosen)
+        ring.performTouchInput { click(on(step)) }
+        rule.waitForIdle()
+        assertEquals("the one after XL is under the finger", listOf("2xl"), chosen)
+    }
+
+    @Test
+    fun the_ring_keeps_up_with_a_key_pressed_fast() {
+        draw()
+        ring.performSemanticsAction(SemanticsActions.RequestFocus)
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        ring.performKeyInput { repeat(10) { pressKey(Key.DirectionDown, pressDurationMillis = 48) } }
+        assertEquals("each press is one thing on", 10, chosen.size)
+        assertTrue("only $ticks things reached the top while the key went", ticks >= 7)
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        assertEquals("every thing reached the top once", 10, ticks)
+        assertEquals("2XL, 6 of 7", spoken)
     }
 
     @Test

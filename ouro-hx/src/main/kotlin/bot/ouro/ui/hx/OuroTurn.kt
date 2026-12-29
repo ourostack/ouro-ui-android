@@ -99,17 +99,20 @@ object OuroTurn {
         return turning.rotation + (start * (settings.friction.pow(time) - 1.0)) / ln(settings.friction)
     }
 
-    /** How far along Turn's spring is after [time], from 0 where it began to 1 at its stop, which it swings past. */
-    internal fun spring(time: Double): Double {
-        val omega = 2 * PI / defaults.springResponse
-        val damped = omega * sqrt(1 - defaults.springDamping * defaults.springDamping)
-        return 1 - exp(-defaults.springDamping * omega * time) *
-            (cos(damped * time) + defaults.springDamping * omega / damped * sin(damped * time))
-    }
+    private val omega = 2 * PI / defaults.springResponse
+    private val damped = omega * sqrt(1 - defaults.springDamping * defaults.springDamping)
+    private val fades = defaults.springDamping * omega
+
+    /**
+     * How far along Turn's spring is after [time], from 0 where it began to 1 at its stop, which it swings past. [push] is the
+     * speed it began with, in the same shares a second: 0 from rest.
+     */
+    internal fun spring(time: Double, push: Double = 0.0): Double =
+        1 - exp(-fades * time) * (cos(damped * time) + (fades - push) / damped * sin(damped * time))
 
     /** The most Turn's spring can still be from its stop after [time], as a share of where it began. */
-    internal fun swing(time: Double): Double =
-        exp(-defaults.springDamping * 2 * PI / defaults.springResponse * time) / sqrt(1 - defaults.springDamping * defaults.springDamping)
+    internal fun swing(time: Double, push: Double = 0.0): Double =
+        exp(-fades * time) * sqrt(1 + ((fades - push) / damped).pow(2))
 
     /** How far along the ease under reduced motion is after [time], from 0 to 1. */
     internal fun ease(time: Double): Double {

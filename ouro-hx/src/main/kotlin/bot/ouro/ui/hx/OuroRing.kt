@@ -18,8 +18,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -46,6 +46,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -90,7 +91,9 @@ data class OuroRingOption(val value: String, val label: String, val mark: String
  *
  * [onValueChange] is called for each thing that reaches the top under a finger or a flick, and once for a tap, a key or
  * TalkBack. Changing [value] turns the ring there, once a finger on it has lifted, and an app that turns a choice down gets the
- * ring back on what it kept. A null [value], or one that is no option's, shows nothing chosen.
+ * ring back on what it kept. A value the app sets while a flicked ring turns ends the flick and stands, and a ring taken off the
+ * screen while it turns leaves the app with the last thing that reached the top. A null [value], or one that is no option's,
+ * shows nothing chosen.
  *
  * Give each option a value of its own. Keep what shows on the ring short, or give a `mark`: the marks stop growing at 130%
  * text size, and the chosen label above the ring grows all the way. Use [OuroSelect] for a long list.
@@ -114,17 +117,18 @@ fun OuroRing(
     val haptics = LocalHapticFeedback.current
     val app by rememberUpdatedState(value)
     val tell by rememberUpdatedState(onValueChange)
-    val send = { chosen: String? -> if (chosen != null) tell(chosen) }
     val usable = enabled && options.isNotEmpty()
+    val takes by rememberUpdatedState(usable)
+    val send = { chosen: String? -> if (chosen != null && takes) tell(chosen) }
     val chosen = values.indexOf(value)
 
     // New options are a new ring: nothing on it turned, so nothing is chosen and nothing ticks.
     val choices = remember(values) { OuroRingChoices(values, value) }
     val turn = choices.turn
-    val current by rememberUpdatedState(choices)
+    val frame = 1.0 / (LocalView.current.display?.refreshRate?.toDouble() ?: 60.0).coerceIn(30.0, 240.0)
+    SideEffect { turn.frame = frame }
     LaunchedEffect(choices, value) { choices.appChose(value, reduced) }
     LaunchedEffect(choices, enabled) { if (!enabled) choices.disable(app, reduced) }
-    DisposableEffect(Unit) { onDispose { send(current.leave(app)) } }
 
     val top by remember(turn) { derivedStateOf { turn.top } }
     val ticked = remember(turn) { intArrayOf(turn.top) }
@@ -133,17 +137,18 @@ fun OuroRing(
         ticked[0] = top
     }
 
-    val move = turn.move
-    LaunchedEffect(turn, move) {
-        if (move == null) return@LaunchedEffect
-        val began = withFrameNanos { it }
-        while (true) {
-            val elapsed = (withFrameNanos { it } - began) / 1_000_000_000.0
-            if (elapsed >= move.lasts) break
-            turn.advance(elapsed)
-            send(choices.passed(app))
+    // One loop for as long as anything turns it, so a move that follows another misses no frame.
+    val moving = turn.move != null
+    LaunchedEffect(choices, moving) {
+        var before: Long? = null
+        while (moving) {
+            // Moved before the frame is drawn, and asked after, when `app` is what the app has on this frame.
+            withFrameNanos { now ->
+                turn.draw(before?.let { (now - it) / 1_000_000_000.0 })
+                before = now
+            }
+            send(choices.drawn(app, reduced))
         }
-        send(choices.ended(app, reduced))
     }
 
     /** A key or TalkBack never turns a ring that is under a finger. */
