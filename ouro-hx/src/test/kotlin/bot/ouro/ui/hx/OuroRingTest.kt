@@ -3,6 +3,7 @@ package bot.ouro.ui.hx
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.view.View
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Column
@@ -158,7 +159,8 @@ class OuroRingTest {
     /** What the screen shows now, as a number that differs when a mark has moved. */
     private fun picture(): Int = rule.runOnUiThread {
         val bitmap = Bitmap.createBitmap(view.width / 3, view.height / 3, Bitmap.Config.ARGB_8888)
-        view.draw(Canvas(bitmap).apply { scale(1 / 3f, 1 / 3f) })
+        // The first draw off the screen only brings Compose's layers up to date, and still shows them as they were.
+        repeat(2) { view.draw(Canvas(bitmap).apply { drawColor(Color.WHITE); scale(1 / 3f, 1 / 3f) }) }
         val pixels = IntArray(bitmap.width * bitmap.height)
         bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
         pixels.contentHashCode()
@@ -257,7 +259,14 @@ class OuroRingTest {
         ring.performSemanticsAction(SemanticsActions.RequestFocus)
         rule.waitForIdle()
         rule.mainClock.autoAdvance = false
-        ring.performKeyInput { repeat(10) { pressKey(Key.DirectionDown, pressDurationMillis = 48) } }
+        repeat(10) {
+            // One press at a time: the frames between are drawn only once its input is sent.
+            ring.performKeyInput {
+                keyDown(Key.DirectionDown)
+                keyUp(Key.DirectionDown)
+            }
+            rule.mainClock.advanceTimeBy(48)
+        }
         assertEquals("each press is one thing on", 10, chosen.size)
         assertTrue("only $ticks things reached the top while the key went", ticks >= 7)
         rule.mainClock.autoAdvance = true
