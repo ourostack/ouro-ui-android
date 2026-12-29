@@ -588,7 +588,7 @@ class HostRuntimeTest {
         assertEquals("the brain had started", 1, early.get())
     }
 
-    @Test fun `after another process's bad start a link that waited for the store goes straight to the brain`() = runBlocking {
+    @Test fun `after another process's bad start the first link that waited for the store waits on, and a later one goes at once`() = runBlocking {
         val other = storeIn(folder.root)
         assertTrue(other.tryLock())
         other.saveStarts(1)
@@ -599,6 +599,30 @@ class HostRuntimeTest {
         host.fallsBack(FallbackReason.StoreInUse)
         other.unlock()
         soon("it hears the second") { heard.any { "app:two" in it.toString() } }
+        assertTrue(heard.none { "app:one" in it.toString() })
+    }
+
+    @Test fun `a link another process answers while this one opens isn't given again`() = runBlocking {
+        val inbox = File(folder.root, "control/inbox")
+        val other = storeIn(folder.root)
+        assertTrue(other.tryLock())
+        val answered = AtomicInteger()
+        val host = host(syncFolder = {
+            if (it == inbox && answered.get() == 0 && inbox.list()!!.size == 2) {
+                other.delete(other.entries {}.single { entry -> "app:two" in entry.value.toString() })
+                answered.set(1)
+            }
+        }) { reply() }
+        host.openLink("app:one")
+        host.openLink("app:two")
+        host.foreground()
+        host.fallsBack(FallbackReason.StoreInUse)
+        host.hasLooked()
+        assertEquals(1, answered.get())
+        assertEquals(listOf(mapOf("link" to "app:one")), other.entries {}.map { it.value })
+        other.unlock()
+        soon("it hears the first") { heard.any { "app:one" in it.toString() } }
+        assertTrue(heard.none { "app:two" in it.toString() })
     }
 
     @Test fun `a link whose try was taken back still comes before a newer one`() = runBlocking {

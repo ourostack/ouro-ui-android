@@ -103,6 +103,8 @@ internal class HostRuntime(
     private var watchingDevice: Closeable? = null
     private var told: Json = emptyMap()
     private val ownEntries = HashSet<String>()
+    /** Those of them that got there. One that is gone since was answered, so it isn't written again. */
+    private val inInbox = mutableSetOf<String>()
 
     /** Where in the inbox each thing that isn't written yet goes, so that writing it late doesn't put it behind newer ones. */
     private val places = HashMap<String, String>()
@@ -245,8 +247,11 @@ internal class HostRuntime(
         // Seen in the inbox, it isn't another process's.
         ownEntries += entry.id
         // Even an append that fails can have left its file.
-        return runCatching { if (!store.has(entry.id)) store.append(entry, place) }
-            .onSuccess { forget(entry.id) }
+        return runCatching { if (entry.id !in inInbox && !store.has(entry.id)) store.append(entry, place) }
+            .onSuccess {
+                inInbox += entry.id
+                forget(entry.id)
+            }
             .onFailure { unwritten[entry.id] = Unwritten(entry, it) }
     }
 
@@ -281,8 +286,9 @@ internal class HostRuntime(
     }
 
     /**
-     * The person opened this app with these, so they don't wait as an errand does for a start to prove good. One that
-     * another process has answered is left out. One whose try still counts stays an errand, for a brain may have stopped with it.
+     * The person opened this app with these. The brain gets them at once, except the first while another process has the
+     * store: that one is an errand, which waits after a bad start. One that another process has answered is left out. One whose try still
+     * counts stays an errand, for a brain may have stopped with it.
      */
     private fun stillToGive(inbox: List<InboxEntry>): List<Link> {
         val tries = inbox.associate { it.id to (it.tries ?: 0) }
