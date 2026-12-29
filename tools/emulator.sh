@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Runs inside android-emulator-runner on CI: the X-ray on the emulator, then pictures of each screen as a person sees
-# it, and what Android itself lists for the app's AppFunctions. Everything goes to $EV.
+# Runs inside android-emulator-runner on CI: the X-ray on the emulator, pictures of each screen, a short Turn film,
+# and what Android itself lists for the app's AppFunctions. Everything goes to $EV.
 set -uo pipefail
 EV="${EV:-evidence}"
 mkdir -p "$EV"
@@ -60,6 +60,18 @@ shot composed-dark --es screen composed --ez dark true --ez contrast false
 shot list-light --es screen list --ez dark false --ez contrast false
 shot a2ui-light --es screen a2ui --ez dark false --ez contrast false
 adb shell am force-stop bot.ouro.shop
+adb shell am start -W -n bot.ouro.shop/.MainActivity --es screen gallery --ez turnFilm true --ez dark false > /dev/null
+sleep 1
+adb shell rm -f /sdcard/turn.mp4
+adb shell screenrecord --time-limit 5 /sdcard/turn.mp4 &
+recording=$!
+wait "$recording"
+if adb pull /sdcard/turn.mp4 "$EV/turn.mp4" && test -s "$EV/turn.mp4"; then
+  echo "Turn film: $EV/turn.mp4"
+else
+  echo "::error::The Turn film was not recorded on the CI emulator"
+  code=1
+fi
 adb logcat -d | grep -iE "appfunction|appsearch.*(index|app_?fun)" | tail -300 > "$EV/logcat-appfunctions.txt" || true
 adb logcat -b crash -d > "$EV/logcat-crash.txt" 2>&1 || true
 exit $code

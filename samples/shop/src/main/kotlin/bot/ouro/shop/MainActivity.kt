@@ -79,6 +79,8 @@ import bot.ouro.ui.hx.OuroTextField
 import bot.ouro.ui.hx.OuroTable
 import bot.ouro.ui.hx.OuroTheme
 import bot.ouro.ui.hx.OuroTone
+import bot.ouro.ui.hx.OuroTurnChoice
+import bot.ouro.ui.hx.OuroTurnRing
 import bot.ouro.ui.hx.OuroVariant
 import bot.ouro.ui.hx.systemIncreasedContrast
 import bot.ouro.ui.hx.tokens.OuroThemeName
@@ -89,6 +91,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val first = intent.getStringExtra("screen") ?: "shop"
+        val turnFilm = intent.getBooleanExtra("turnFilm", false)
         val theme = OuroThemeName.entries.firstOrNull { it.id == intent.getStringExtra("theme") } ?: OuroThemeName.Pearl
         val dark = if (intent.hasExtra("dark")) intent.getBooleanExtra("dark", false) else null
         val contrast = if (intent.hasExtra("contrast")) intent.getBooleanExtra("contrast", false) else null
@@ -104,7 +107,7 @@ class MainActivity : ComponentActivity() {
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     when (screen) {
-                        "gallery" -> Gallery()
+                        "gallery" -> Gallery(turnFilm)
                         "agent" -> AgentScreen()
                         "table" -> TableScreen()
                         "overlays" -> OverlaysScreen()
@@ -124,11 +127,15 @@ class MainActivity : ComponentActivity() {
         }
         // CI moves TalkBack's focus the way a person's swipe does, by asking the view for accessibility focus on a node, and
         // presses a node the way a double tap does, by asking for its click.
-        if (intent.getStringExtra("screen") in setOf("table", "overlays") && (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+        if (intent.getStringExtra("screen") in setOf("table", "overlays", "gallery") && (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
             val receiver = object : BroadcastReceiver() {
                 override fun onReceive(context: Context, received: Intent) {
                     received.getStringExtra("name")?.let { askNode(window.decorView, it, AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS) }
                     received.getStringExtra("click")?.let { askNode(window.decorView, it, AccessibilityNodeInfo.ACTION_CLICK) }
+                    received.getStringExtra("adjust")?.let {
+                        val action = if (it == "next") AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+                        askNode(window.decorView, "Size", action)
+                    }
                 }
             }
             androidx.core.content.ContextCompat.registerReceiver(this, receiver, IntentFilter("bot.ouro.shop.FOCUS"), androidx.core.content.ContextCompat.RECEIVER_EXPORTED)
@@ -200,9 +207,35 @@ private fun ShopScreen() {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Gallery() {
+private fun Gallery(turnFilm: Boolean) {
     val look = Ouro.look
+    var size by remember { mutableStateOf("m") }
+    LaunchedEffect(turnFilm) {
+        if (turnFilm) {
+            kotlinx.coroutines.delay(500)
+            size = "l"
+            kotlinx.coroutines.delay(1000)
+            size = "xl"
+            kotlinx.coroutines.delay(1000)
+            size = "m"
+        }
+    }
     Heading("Ouro HX: ${look.name.id}${if (look.dark) ", dark" else ""}${if (look.increasedContrast) ", increased contrast" else ""}")
+    OuroTurnRing(
+        "Size",
+        size,
+        listOf(
+            OuroTurnChoice("xs", "XS"),
+            OuroTurnChoice("s", "S"),
+            OuroTurnChoice("m", "M"),
+            OuroTurnChoice("l", "L"),
+            OuroTurnChoice("xl", "XL"),
+            OuroTurnChoice("2xl", "2XL"),
+            OuroTurnChoice("3xl", "3XL"),
+        ),
+        onValueChange = { size = it },
+        modifier = Modifier.testTag("gallery-turn-size"),
+    )
     for (v in OuroVariant.entries) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (t in OuroTone.entries) OuroButton(t.name, onPress = {}, tone = t, variant = v)
     }
