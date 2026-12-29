@@ -35,9 +35,10 @@ val catalog = OuroScreenRules.screenCatalog(
 OuroScreen(
     catalog = catalog,
     tree = screenTree,
-    appParts = mapOf("App.Recipe" to { node, emit ->
+    appParts = mapOf("App.Recipe" to { node, emit, children ->
         OuroCard(title = node.props["title"] as String) {
             OuroButton("Add ingredients", onPress = { emit("add", null) })
+            children()
         }
     }),
     onEvent = { event -> handleScreenEvent(event) },

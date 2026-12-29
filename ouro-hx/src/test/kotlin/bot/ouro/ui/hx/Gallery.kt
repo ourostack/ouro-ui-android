@@ -431,14 +431,15 @@ private fun ScreenGalleryContent(long: Boolean) {
             ),
         )
     }
-    val appParts: Map<String, @Composable (ComposedNode, (String, Map<String, Any?>?) -> Unit) -> Unit> =
-        mapOf("App.Recipe" to { node, emit ->
+    val appParts: Map<String, ScreenPartRenderer> =
+        mapOf("App.Recipe" to { node, emit, children ->
             OuroCard(
                 Modifier.fillMaxWidth(),
                 title = node.props["title"] as? String ?: "Recipe",
                 description = node.props["description"] as? String,
                 content = {
                     OuroButton("Add ingredients", onPress = { emit("add", null) }, tone = OuroTone.Primary)
+                    children()
                 },
             )
         })
