@@ -1,5 +1,6 @@
 package bot.ouro.ui.hx.composed
 
+import bot.ouro.ui.actions.OuroConsent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -51,6 +52,28 @@ class AgentCatalogTest {
         assertEquals(expected, (OuroComposed.read(bad, result) as OuroComposed.Read.Refused).problems)
         val updateResult = mapOf("version" to COMPOSED_VERSION, "catalogId" to "test", "update" to update)
         assertEquals(expected, (OuroComposed.read(bad, updateResult) as OuroComposed.Read.Refused).problems)
+    }
+
+    @Test
+    fun tree_validation_and_action_helpers_refuse_screen_parts_before_doing_other_work() {
+        val node = ComposedNode.fromJson(tree)
+        assertEquals(emptyList<TreeProblem>(), OuroComposed.validateTree(good, tree))
+        assertEquals(expected, OuroComposed.validateTree(bad, tree, "/card"))
+        assertEquals(expected, OuroComposed.validateTree(bad, node))
+        assertEquals(expected.first(), OuroComposed.agentPressProblem(bad, "send"))
+        assertEquals(expected.first(), OuroA2UI.functionCallProblem(bad, "send"))
+
+        val action = ComposedAction(OuroConsent.Consequential, ComposedPress.Confirm, "Send", "Send it", emptyMap())
+        val valid = good.copy(actions = mapOf("send" to action))
+        val invalid = bad.copy(actions = valid.actions)
+        val props = OuroComposed.actionButtonProps(valid, "send", emptyMap())
+        val button = ComposedNode("send", "ActionButton", props, emptyList())
+        assertEquals("Send", OuroComposed.confirmSheet(valid, button, null)!!.title)
+        for (error in listOf(
+            assertThrows(IllegalArgumentException::class.java) { OuroComposed.actionButtonProps(invalid, "send", emptyMap()) },
+            assertThrows(IllegalArgumentException::class.java) { OuroComposed.confirmSheet(invalid, button, null) },
+            assertThrows(IllegalArgumentException::class.java) { OuroComposed.confirmSheet(invalid, node, null) },
+        )) assertTrue(error.message!!.contains(expected.first().message))
     }
 
     @Test

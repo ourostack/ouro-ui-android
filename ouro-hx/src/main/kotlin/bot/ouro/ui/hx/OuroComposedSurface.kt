@@ -131,7 +131,7 @@ fun OuroComposedSurface(
     image: OuroComposedImage = { url, description, m -> OuroRemoteImage(url, description, m) },
     onRefused: (List<TreeProblem>) -> Unit = {},
 ) {
-    val problems = OuroComposed.agentCatalogProblems(catalog).ifEmpty { OuroComposed.validateTree(catalog, tree) }
+    val problems = OuroComposed.validateTree(catalog, tree)
     if (problems.isNotEmpty()) {
         LaunchedEffect(problems) { onRefused(problems) }
         CantShow(modifier)
@@ -196,7 +196,7 @@ class OuroComposedState(val catalog: ComposedCatalog) {
     fun show(tree: ComposedNode, data: Map<String, Any?> = emptyMap()): List<TreeProblem> {
         a2uiSurfaceId = null
         origin = null
-        val found = OuroComposed.agentCatalogProblems(catalog).ifEmpty { OuroComposed.validateTree(catalog, tree) }
+        val found = OuroComposed.validateTree(catalog, tree)
         if (found.isNotEmpty()) {
             this.tree = null
             problems = found

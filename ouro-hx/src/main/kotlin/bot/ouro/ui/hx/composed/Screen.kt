@@ -150,7 +150,7 @@ object OuroScreenRules {
 
     fun screenTreeProblems(catalog: ScreenCatalog, tree: Any?): List<TreeProblem> {
         val root = tree(tree)
-        val problems = OuroComposed.validateTree(ComposedCatalog("screen", catalog.components.mapValues { it.value.component }, emptyMap()), root).toMutableList()
+        val problems = OuroComposed.validateScreenTree(ComposedCatalog("screen", catalog.components.mapValues { it.value.component }, emptyMap()), root).toMutableList()
         if (OuroComposed.tooNested(root) != null) return problems
         val seen = mutableSetOf<String>()
         fun visit(value: Any?, at: String) {
