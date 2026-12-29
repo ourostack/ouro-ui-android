@@ -8,8 +8,6 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.assertExists
-import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -55,7 +53,7 @@ class OuroScreenTest {
         compose.setContent {
             inputMode = LocalInputModeManager.current
             OuroTheme {
-                OuroScreen(catalog, button("place-order", "Place order"), onEvent = { calls += it })
+                OuroScreen(catalog, button("place-order", "Place order"), onEvent = { calls += it.message })
             }
         }
         val target = compose.onNodeWithTag("screen.place-order")
@@ -87,7 +85,7 @@ class OuroScreenTest {
         compose.setContent {
             OuroTheme {
                 OuroScreen(catalog, tree.value, onEvent = {
-                    calls += it
+                    calls += it.message
                     tree.value = button("save", "Save", disabled = true)
                 })
             }
@@ -111,7 +109,7 @@ class OuroScreenTest {
         compose.setContent {
             OuroTheme {
                 OuroScreen(catalog, tree.value, onEvent = { event ->
-                    val id = event["id"] as String
+                    val id = event.id
                     if (id == "hold") {
                         started.complete(Unit)
                         release.await()
@@ -185,15 +183,15 @@ class OuroScreenTest {
                 OuroScreen(
                     appCatalog,
                     tree,
-                    appParts = mapOf("App.Chooser" to { node, emit, children ->
+                    parts = mapOf("App.Chooser" to {
                         OuroButton(
-                            "Pick ${node.props["label"]}",
-                            onPress = { emit("choose", mapOf("choice" to node.props["label"])) },
+                            "Pick ${props["label"]}",
+                            onPress = { send("choose", mapOf("choice" to props["label"])) },
                             modifier = Modifier.testTag("app-pick"),
                         )
                         children()
                     }),
-                    onEvent = { calls += it },
+                    onEvent = { calls += it.message },
                 )
             }
         }
@@ -274,10 +272,10 @@ class OuroScreenTest {
         val appCatalog = OuroScreenRules.screenCatalog(mapOf("App.Recipe" to part))
         val tree = ComposedNode("recipe", "App.Recipe", mapOf("title" to "Lemon orzo"), emptyList())
         val renderers = mutableStateOf<Map<String, ScreenPartRenderer>>(
-            mapOf("App.Recipe" to { node, _, children ->
+            mapOf("App.Recipe" to {
                 OuroCard(
                     Modifier.testTag("last-good-app-part"),
-                    title = node.props["title"] as String,
+                    title = props["title"] as String,
                     content = { children() },
                 )
             }),
@@ -288,7 +286,7 @@ class OuroScreenTest {
                 OuroScreen(
                     appCatalog,
                     tree,
-                    appParts = renderers.value,
+                    parts = renderers.value,
                     onEvent = {},
                     onProblems = { reports += it },
                 )

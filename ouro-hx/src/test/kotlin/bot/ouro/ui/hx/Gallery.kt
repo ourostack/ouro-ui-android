@@ -432,13 +432,13 @@ private fun ScreenGalleryContent(long: Boolean) {
         )
     }
     val appParts: Map<String, ScreenPartRenderer> =
-        mapOf("App.Recipe" to { node, emit, children ->
+        mapOf("App.Recipe" to {
             OuroCard(
                 Modifier.fillMaxWidth(),
-                title = node.props["title"] as? String ?: "Recipe",
-                description = node.props["description"] as? String,
+                title = props["title"] as String,
+                description = props["description"] as? String,
                 content = {
-                    OuroButton("Add ingredients", onPress = { emit("add", null) }, tone = OuroTone.Primary)
+                    OuroButton("Add ingredients", onPress = { send("add") }, tone = OuroTone.Primary)
                     children()
                 },
             )
@@ -450,9 +450,9 @@ private fun ScreenGalleryContent(long: Boolean) {
         OuroScreen(
             catalog = catalog,
             tree = tree,
-            appParts = appParts,
+            parts = appParts,
             onEvent = { event ->
-                result = when (event["event"]) {
+                result = when (event.name) {
                     "add" -> "Added ingredients for ${title}."
                     "press" -> "Saved ${title}."
                     else -> "Done."

@@ -420,8 +420,7 @@ class ComposedSurfaceTest {
     fun a_card_refuses_a_catalog_with_screen_parts_even_if_the_tree_is_supported() {
         val tree = ComposedNode.fromJson(surfaces(case("action-buttons.json"))["buttons"])
         val bad = app.copy(components = app.components + ("Screen.Header" to app.components.getValue("Card")))
-        assertTrue(OuroComposed.validateScreenTree(bad, tree.toJson()).isEmpty())
-        assertTrue(OuroComposed.validateScreenTree(bad, tree.copy(component = "Screen.Header").toJson()).isEmpty())
+        assertTrue(OuroComposed.validateTree(app, tree).isEmpty())
         draw(tree, bad)
         assertEquals(OuroComposed.agentCatalogProblems(bad), refused)
         rule.onNodeWithTag("composed.refused").assertExists()

@@ -21,7 +21,7 @@ class AgentCatalogTest {
 
     @Test
     fun agent_catalogs_match_the_shared_screen_cases() {
-        val cases = (ComposedJson.parse(File("../vendor/core/screens.cases.json").readText()) as Map<*, *>)["catalogs"] as List<*>
+        val cases = (ComposedJson.parse(File("../vendor/core/screens.cases.json").readText(), maxDepth = 1000) as Map<*, *>)["catalogs"] as List<*>
         assertEquals(4, cases.size)
         for (raw in cases) {
             val case = raw as Map<*, *>

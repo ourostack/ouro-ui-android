@@ -398,24 +398,47 @@ private val TONES = mapOf("info" to OuroTone.Primary, "success" to OuroTone.Succ
 private val GAPS = mapOf("none" to 0.dp, "small" to 8.dp, "medium" to 16.dp, "large" to 24.dp)
 private val ASPECTS = mapOf("landscape" to 4f / 3f, "square" to 1f, "portrait" to 3f / 4f, "wide" to 16f / 9f)
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Node(node: ComposedNode, ctx: ComposedContext) {
+    val p = node.props
+    val tag = Modifier.testTag("composed.${node.id}")
+    when (node.component) {
+        "TextField" -> ComposedTextField(node, ctx, tag)
+        "Checkbox" -> {
+            val pointer = p.text("value")
+            OuroCheckbox(
+                p.text("label"),
+                checked = OuroComposed.getPointer(ctx.data, pointer) == true,
+                onCheckedChange = { ctx.write(pointer, it) },
+                tag,
+                description = p["hint"] as? String,
+            )
+        }
+        "Select" -> ComposedSelect(node, ctx, tag)
+        // A button's test tag names its action, as OuroButton(action) does; its id stays in the tree.
+        "ActionButton" -> ComposedButton(node, ctx, Modifier)
+        else -> ComposedPart(node, tag, ctx.image) { Children(node, ctx) }
+    }
+}
+
+/** The parts a card and an app's own screen share. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun ComposedPart(node: ComposedNode, tag: Modifier, image: OuroComposedImage, children: @Composable () -> Unit) {
     val p = node.props
     val look = Ouro.look
     val c = look.colors
     val behind = Ouro.surface
-    val tag = Modifier.testTag("composed.${node.id}")
     when (node.component) {
         "Card" -> OuroCard(tag) {
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) { Children(node, ctx) }
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) { children() }
         }
         "Stack" -> {
             val gap = GAPS[p["gap"]] ?: 16.dp
             if (p["direction"] == "horizontal") {
-                FlowRow(tag, horizontalArrangement = Arrangement.spacedBy(gap), verticalArrangement = Arrangement.spacedBy(gap)) { Children(node, ctx) }
+                FlowRow(tag, horizontalArrangement = Arrangement.spacedBy(gap), verticalArrangement = Arrangement.spacedBy(gap)) { children() }
             } else {
-                Column(tag, verticalArrangement = Arrangement.spacedBy(gap)) { Children(node, ctx) }
+                Column(tag, verticalArrangement = Arrangement.spacedBy(gap)) { children() }
             }
         }
         "Heading" -> {
@@ -442,7 +465,7 @@ private fun Node(node: ComposedNode, ctx: ComposedContext) {
                 style = TextStyle(color = color, fontSize = 16.sp, lineHeight = 22.sp),
             )
         }
-        "Image" -> ctx.image(
+        "Image" -> image(
             p.text("url"),
             p.text("description"),
             tag.fillMaxWidth().aspectRatio(ASPECTS[p["aspect"]] ?: (4f / 3f)).clip(RoundedCornerShape(look.radius)),
@@ -455,20 +478,6 @@ private fun Node(node: ComposedNode, ctx: ComposedContext) {
         )
         "Separator" -> OuroSeparator(tag)
         "Alert" -> ComposedAlert(node, tag)
-        "TextField" -> ComposedTextField(node, ctx, tag)
-        "Checkbox" -> {
-            val pointer = p.text("value")
-            OuroCheckbox(
-                p.text("label"),
-                checked = OuroComposed.getPointer(ctx.data, pointer) == true,
-                onCheckedChange = { ctx.write(pointer, it) },
-                tag,
-                description = p["hint"] as? String,
-            )
-        }
-        "Select" -> ComposedSelect(node, ctx, tag)
-        // A button's test tag names its action, as OuroButton(action) does; its id stays in the tree.
-        "ActionButton" -> ComposedButton(node, ctx, Modifier)
     }
 }
 

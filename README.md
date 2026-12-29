@@ -12,40 +12,38 @@ Ouro UI's native kit for Android: core's components in Jetpack Compose for peopl
 
 The plan is core's [native-kits decision](https://github.com/ourostack/ouro-ui-core/blob/main/docs/decisions/2026-11-14-native-kits.md) and its [Android record](https://github.com/ourostack/ouro-ui-core/blob/main/docs/decisions/2026-11-14-android-kit.md). There is one Compose kit, component specs are vendored from core by hash, and only the rendering is written here.
 
-## Draw an app-owned screen (preview)
+## Draw your app's own screens (preview)
 
-`OuroScreen` draws a screen that your app owns, using the same HX components as an agent card without giving the agent a way to draw your app's controls. This is core's screen contract from v1.17.25, still at preview version 0; it may change before it ships across Ouro UI.
+`OuroScreen` draws a whole screen from the tree your app's code sends, with the same native parts as an agent's card, a button (`Screen.Button`), and parts of your own. The rules are core's [screen components](https://github.com/ourostack/ouro-ui-core/blob/main/docs/decisions/2026-12-29-screen-components.md). It is a preview: names and events can change in any release until an app has shipped with it on iPhone, Android and the web.
 
-Declare your app's `App.*` parts separately from the catalog you give agents, then provide their native Compose renderers and handle the events the person sends:
+Declare your own parts, draw each one, and answer what the person does:
 
 ```kotlin
 val catalog = OuroScreenRules.screenCatalog(
     mapOf(
         "App.Recipe" to mapOf(
-            "description" to "A recipe with its own ingredients action.",
+            "description" to "A recipe, with a button that adds what it needs to the list.",
             "namedBy" to "title",
-            "props" to mapOf(
-                "title" to mapOf("description" to "The recipe's name.", "required" to true, "type" to mapOf("kind" to "string")),
-            ),
+            "props" to mapOf("title" to mapOf("description" to "The recipe's name.", "required" to true, "type" to mapOf("kind" to "string"))),
             "events" to mapOf("add" to mapOf("description" to "A person added the ingredients.")),
         ),
     ),
 )
 
 OuroScreen(
-    catalog = catalog,
-    tree = screenTree,
-    appParts = mapOf("App.Recipe" to { node, emit, children ->
-        OuroCard(title = node.props["title"] as String) {
-            OuroButton("Add ingredients", onPress = { emit("add", null) })
-            children()
-        }
+    catalog,
+    tree,
+    parts = mapOf("App.Recipe" to {
+        OuroCard(title = props["title"] as String) { OuroButton("Add ingredients", onPress = { send("add") }) }
     }),
-    onEvent = { event -> handleScreenEvent(event) },
+    onEvent = { event -> tree = answer(event.id, event.name, event.value) },
 )
 ```
 
-Ouro's `Screen.Button` emits `press`; an app-owned renderer emits only events declared by its part. `OuroScreen` checks each event against the latest incoming tree and the tree the person acted on. It reports invalid incoming trees while keeping the last valid screen visible, and refuses events while an invalid tree is newest. The gallery demonstrates this boundary; `SnapshotTest` is set up to capture light, dark, contrast and 200% text, but the corresponding PNG baselines are not recorded yet, so visual snapshot verification is pending. These are test examples, not a ready-made app screen.
+- **Events come one at a time.** The next one is checked after `onEvent` returns, against the newest tree and the one the person saw. A second tap on a button you have just disabled does nothing, and with `"exact" to true` a tap on "Delete 3 photos" never deletes five.
+- **A tree with problems isn't drawn.** The last good one stays, and `onProblems` says what is wrong.
+- **Pass an `OuroScreenState` to move the focus** (`state.focus("title")`) or to tell a part that something it sent wasn't taken (`state.refuse("title")`), which raises the part's `refused` so a field can put the person's words back.
+- **An agent's card can't use these parts.** A catalog for agents that names one is refused.
 
 ## Agent cards
 

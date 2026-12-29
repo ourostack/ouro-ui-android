@@ -6,7 +6,7 @@ import org.junit.Test
 import java.io.File
 
 class ScreenCaseTest {
-    private val cases = ComposedJson.parse(File("../vendor/core/screens.cases.json").readText()) as Map<*, *>
+    private val cases = ComposedJson.parse(File("../vendor/core/screens.cases.json").readText(), maxDepth = 1000) as Map<*, *>
     @Suppress("UNCHECKED_CAST")
     private val parts = cases["parts"] as Map<String, Any?>
     private val catalog = OuroScreenRules.screenCatalog(parts)
