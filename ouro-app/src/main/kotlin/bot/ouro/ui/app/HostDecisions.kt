@@ -10,7 +10,10 @@ import java.util.ArrayDeque
  */
 class HostDecisions {
     private val queue = ArrayDeque<JsonObject>()
-    private val jobs = mutableSetOf<String>()
+    private enum class JobState { RUNNING, WAITING, DELIVERED }
+    private data class Job(val kind: String, var state: JobState)
+    private val jobs = mutableMapOf<String, Job>()
+    private var capabilities = emptySet<String>()
     private var active = false
     private var lockHeld = false
     private var generation = 0
@@ -40,28 +43,64 @@ class HostDecisions {
                 if (input.get("generation").asInt != generation) return effects
                 check(active) { "reply without an active message is not implemented" }
                 val reply = input.getAsJsonObject("reply")
-                require(reply.keySet().all { it == "v" || it == "jobs" }) { "reply part is not implemented" }
+                require(reply.keySet().all { it in setOf("v", "jobs", "cancel") }) { "reply part is not implemented" }
                 require(reply.get("v").asInt == 1) { "version fallback is not implemented" }
                 active = false
+                val newJobs = mutableListOf<JsonObject>()
                 for (element in reply.getAsJsonArray("jobs") ?: JsonArray()) {
                     val job = element.asJsonObject
-                    require(job.string("kind") == "file-read") { "job kind is not implemented" }
-                    check(jobs.add(job.string("id"))) { "reused job ids are not implemented" }
-                    effects += effect("start-job", "job", job)
+                    val id = job.string("id")
+                    val kind = job.string("kind")
+                    require(job.get("input")?.isJsonObject == true) { "invalid jobs are not implemented" }
+                    require(kind !in setOf("file-write", "file-delete", "setting-read", "setting-write", "key-read", "key-write", "random", "action")) {
+                        "job kind is not implemented"
+                    }
+                    if (jobs.containsKey(id)) {
+                        effects += effect("report")
+                    } else {
+                        jobs[id] = Job(kind, JobState.RUNNING)
+                        newJobs += job
+                    }
+                }
+                for (job in newJobs) {
+                    val kind = job.string("kind")
+                    if (kind == "file-read" || kind == "request" || (kind.startsWith("App.") && kind in capabilities)) {
+                        effects += effect("start-job", "job", job)
+                    } else {
+                        answer(job.string("id"), input.get("now"), error("unsupported"))
+                    }
+                }
+                for (element in reply.getAsJsonArray("cancel") ?: JsonArray()) {
+                    val id = element.asString
+                    val job = jobs[id] ?: continue
+                    if (job.state == JobState.DELIVERED) continue
+                    if (job.state == JobState.RUNNING) effects += effect("cancel-job", "id", id)
+                    queue.removeIf { it.string("type") == "answer" && it.string("id") == id }
+                    answer(id, input.get("now"), error("cancelled"))
                 }
                 sendNext(effects)
             }
             "job-result" -> {
                 if (input.get("generation").asInt != generation) return effects
-                check(jobs.remove(input.string("id"))) { "late job results are not implemented" }
-                val message = JsonObject().apply {
-                    addProperty("v", 1)
-                    add("now", input.get("now"))
-                    addProperty("type", "answer")
-                    add("id", input.get("id"))
-                    add("result", input.get("answer").deepCopy())
+                val id = input.string("id")
+                val job = jobs[id] ?: return effects
+                if (job.state != JobState.RUNNING) return effects
+                val result = input.getAsJsonObject("answer")
+                if (result.get("ok").asBoolean && job.kind == "file-read") {
+                    require(result.get("value")?.isJsonPrimitive == true && result.get("value").asJsonPrimitive.isString) {
+                        "invalid job results are not implemented"
+                    }
                 }
-                queue.add(message)
+                answer(id, input.get("now"), result)
+                sendNext(effects)
+            }
+            "job-timeout" -> {
+                if (input.get("generation").asInt != generation) return effects
+                val id = input.string("id")
+                val job = jobs[id] ?: return effects
+                if (job.state != JobState.RUNNING) return effects
+                effects += effect("cancel-job", "id", id)
+                answer(id, input.get("now"), error("timed-out"))
                 sendNext(effects)
             }
             else -> throw UnsupportedOperationException("${input.string("type")} is not implemented")
@@ -73,6 +112,7 @@ class HostDecisions {
         val store = input.getAsJsonObject("store")
         require(store.getAsJsonArray("inbox").isEmpty) { "inbox delivery is not implemented" }
         require(store.get("unprovedStarts").asInt == 0) { "bad starts are not implemented" }
+        capabilities = input.getAsJsonObject("start").getAsJsonArray("capabilities").map { it.asString }.toSet()
         lockHeld = true
         generation++
         active = true
@@ -82,12 +122,30 @@ class HostDecisions {
     private fun sendNext(effects: MutableList<JsonObject>) {
         if (lockHeld && !active && queue.isNotEmpty()) {
             active = true
-            effects += effect("send", "message", queue.remove())
+            val message = queue.remove()
+            if (message.string("type") == "answer") jobs[message.string("id")]?.state = JobState.DELIVERED
+            effects += effect("send", "message", message)
         }
+    }
+
+    private fun answer(id: String, now: com.google.gson.JsonElement, result: JsonObject) {
+        jobs.getValue(id).state = JobState.WAITING
+        queue.add(JsonObject().apply {
+            addProperty("v", 1)
+            add("now", now.deepCopy())
+            addProperty("type", "answer")
+            addProperty("id", id)
+            add("result", result.deepCopy())
+        })
     }
 }
 
 private fun JsonObject.string(name: String): String = get(name).asString
+
+private fun error(reason: String): JsonObject = JsonObject().apply {
+    addProperty("ok", false)
+    addProperty("error", reason)
+}
 
 private fun effect(type: String, vararg fields: Any): JsonObject = JsonObject().apply {
     addProperty("type", type)

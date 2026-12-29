@@ -6,7 +6,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HostCasesTest {
-    private val passing = setOf("messages-one-at-a-time", "second-tab-errand-dealt-with")
+    private val passing = setOf(
+        "messages-one-at-a-time",
+        "second-tab-errand-dealt-with",
+        "job-answered-once",
+        "late-result-dropped",
+        "unknown-jobs",
+        "job-id-used-twice",
+    )
 
     @Test
     fun replayEveryCase() {
