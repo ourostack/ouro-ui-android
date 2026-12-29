@@ -15,8 +15,10 @@ class HostDecisions {
     private val jobs = mutableMapOf<String, Job>()
     private var capabilities = emptySet<String>()
     private var active = false
+    private var runningMillis = 0L
     private var lockHeld = false
     private var generation = 0
+    private var wakeAt: Long? = null
 
     fun accept(input: JsonObject): List<JsonObject> {
         val effects = mutableListOf<JsonObject>()
@@ -43,9 +45,11 @@ class HostDecisions {
                 if (input.get("generation").asInt != generation) return effects
                 check(active) { "reply without an active message is not implemented" }
                 val reply = input.getAsJsonObject("reply")
-                require(reply.keySet().all { it in setOf("v", "jobs", "cancel") }) { "reply part is not implemented" }
+                require(reply.keySet().all { it in setOf("v", "jobs", "cancel", "wakeAt") }) { "reply part is not implemented" }
                 require(reply.get("v").asInt == 1) { "version fallback is not implemented" }
                 active = false
+                queue.removeIf { it.string("type") == "wake" }
+                wakeAt = reply.get("wakeAt")?.asBigDecimal?.longValueExact()
                 val newJobs = mutableListOf<JsonObject>()
                 for (element in reply.getAsJsonArray("jobs") ?: JsonArray()) {
                     val job = element.asJsonObject
@@ -103,6 +107,24 @@ class HostDecisions {
                 answer(id, input.get("now"), error("timed-out"))
                 sendNext(effects)
             }
+            "clock" -> {
+                if (active) {
+                    val ran = input.get("ran").asBigDecimal.longValueExact()
+                    require(ran >= 0 && ran < 10_000 - runningMillis) { "stopped brain is not implemented" }
+                    runningMillis += ran
+                }
+                val now = input.get("now").asBigDecimal.longValueExact()
+                if (wakeAt?.let { now >= it } == true) {
+                    wakeAt = null
+                    queue.add(JsonObject().apply {
+                        addProperty("v", 1)
+                        add("now", input.get("now").deepCopy())
+                        addProperty("type", "wake")
+                    })
+                    check(lockHeld) { "waking without the lock is not implemented" }
+                    sendNext(effects)
+                }
+            }
             else -> throw UnsupportedOperationException("${input.string("type")} is not implemented")
         }
         return effects
@@ -116,12 +138,14 @@ class HostDecisions {
         lockHeld = true
         generation++
         active = true
+        runningMillis = 0
         effects += effect("send", "message", input.getAsJsonObject("start"))
     }
 
     private fun sendNext(effects: MutableList<JsonObject>) {
         if (lockHeld && !active && queue.isNotEmpty()) {
             active = true
+            runningMillis = 0
             val message = queue.remove()
             if (message.string("type") == "answer") jobs[message.string("id")]?.state = JobState.DELIVERED
             effects += effect("send", "message", message)

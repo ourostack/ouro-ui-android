@@ -1,7 +1,9 @@
 package bot.ouro.ui.app
 
 import com.google.gson.JsonParser
+import com.google.gson.JsonElement
 import java.io.File
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -13,6 +15,11 @@ class HostCasesTest {
         "late-result-dropped",
         "unknown-jobs",
         "job-id-used-twice",
+        "wake-replaced-and-cleared",
+        "wake-overtaken",
+        "wake-cleared-while-waiting",
+        "sleep-is-not-silence",
+        "large-timestamps",
     )
 
     @Test
@@ -34,7 +41,9 @@ class HostCasesTest {
                 try {
                     val actual = host.accept(step.getAsJsonObject("input"))
                     val expected = step.getAsJsonObject("expect").getAsJsonArray("effects").map { it.asJsonObject }
-                    if (actual != expected) problems += "step ${index + 1}: expected $expected, got $actual"
+                    if (actual.size != expected.size || actual.zip(expected).any { (a, b) -> !sameJson(a, b) }) {
+                        problems += "step ${index + 1}: expected $expected, got $actual"
+                    }
                 } catch (error: Exception) {
                     problems += "step ${index + 1}: ${error.message}"
                 }
@@ -50,4 +59,26 @@ class HostCasesTest {
         assertTrue("Passing cases regressed:\n${regressions.joinToString("\n")}", regressions.isEmpty())
         assertTrue("Add newly passing cases to the regression set: ${passed.toSet() - passing}", passing.containsAll(passed))
     }
+
+    @Test
+    fun largeNumbersAreComparedExactly() {
+        assertFalse(sameJson(JsonParser.parseString("9007199254740992"), JsonParser.parseString("9007199254740993")))
+    }
+}
+
+private fun sameJson(left: JsonElement, right: JsonElement): Boolean {
+    if (left.isJsonObject && right.isJsonObject) {
+        val a = left.asJsonObject
+        val b = right.asJsonObject
+        return a.keySet() == b.keySet() && a.keySet().all { sameJson(a.get(it), b.get(it)) }
+    }
+    if (left.isJsonArray && right.isJsonArray) {
+        val a = left.asJsonArray
+        val b = right.asJsonArray
+        return a.size() == b.size() && a.zip(b).all { (x, y) -> sameJson(x, y) }
+    }
+    if (left.isJsonPrimitive && right.isJsonPrimitive &&
+        left.asJsonPrimitive.isNumber && right.asJsonPrimitive.isNumber
+    ) return left.asBigDecimal.compareTo(right.asBigDecimal) == 0
+    return left == right
 }
