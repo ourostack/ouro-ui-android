@@ -6,9 +6,9 @@ import android.os.Looper
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContract
-import androidx.compose.runtime.Composable
 import androidx.lifecycle.Lifecycle
 import bot.ouro.ui.actions.OuroPressOrigin
+import bot.ouro.ui.hx.ScreenPartRenderer
 import bot.ouro.ui.hx.composed.ComposedJson
 import java.io.File
 import java.net.URLEncoder
@@ -57,15 +57,18 @@ class OuroApp(
         val actions: (suspend (String, Any?, OuroPressOrigin?) -> Any?)?,
         val onProblem: (OuroAppProblem) -> Unit,
         val brain: () -> OuroBrain,
-    )
-
-    internal val setup = Setup(parts, jobs, actions, onProblem, brain)
-    internal val host = StoreHost.of(context, store)
+    ) {
+        val rules = AppScreenRules(parts.mapValues { it.value.shape })
+        val renderers = parts.mapValues { it.value.content }
+    }
 
     init {
         val wrong = (parts.keys + jobs.keys).filterNot { it.startsWith("App.") && it.length > 4 }
         require(wrong.isEmpty()) { "${wrong.joinToString()}: an app's own parts and jobs are named App.… Fix: put App. in front." }
     }
+
+    internal val setup = Setup(parts, jobs, actions, onProblem, brain)
+    internal val host = StoreHost.of(context, store)
 
     /**
      * Gives the brain something from outside the app's screen, such as a push notification's data, a press on a widget or
@@ -136,7 +139,7 @@ class OuroAppJobScope internal constructor(private val host: StoreHost, private 
 class OuroAppPart(
     /** The part as core writes one: `description`, `props`, and `events` if it has any. */
     val shape: Map<String, Any?>,
-    val content: @Composable OuroPartScope.() -> Unit,
+    val content: ScreenPartRenderer,
 )
 
 /** The one host of a store in this process. */
@@ -220,7 +223,6 @@ internal class StoreHost private constructor(private val context: Context, priva
 
     private fun make(setup: OuroApp.Setup): HostRuntime {
         val files = openStore(context, store)
-        val checks = ScreenChecks(setup.parts.mapValues { ScreenPart.fromJson(it.value.shape) })
         val jobs = setup.jobs.mapValues { (_, run) ->
             AppJob { input, asking -> named { plain(OuroAppJobScope(this, asking).run(input)) } }
         }
@@ -229,7 +231,7 @@ internal class StoreHost private constructor(private val context: Context, priva
             act
         }
         return HostRuntime(
-            files, AndroidDevice(context), setup.brain, checks, Dispatchers.IO,
+            files, AndroidDevice(context), setup.brain, setup.rules, Dispatchers.IO,
             problem = { what, cause -> tell(setup, what, cause) },
             after = ending,
         ) { host, scope ->

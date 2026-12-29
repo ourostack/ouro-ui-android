@@ -137,7 +137,7 @@ class ListBrain : OuroBrain {
         val rows = things.map { node(it.id, "App.Thing", mapOf("name" to it.name)) }
         return node(
             "list", "App.Page", mapOf("title" to "List"),
-            node("add", "App.Add", mapOf("text" to words, "edit" to "$edit")),
+            node("add", "App.Add", mapOf("label" to "Add to the list", "text" to words, "edit" to "$edit")),
             text("not-saved", "Your last change isn't saved yet. This keeps trying.").takeIf { saveAgainAt != null },
             text("nothing", "Nothing on it yet.").takeIf { rows.isEmpty() },
             *rows.toTypedArray(),

@@ -1,0 +1,13 @@
+package bot.ouro.ui.app
+
+import bot.ouro.ui.hx.composed.OuroScreenRules
+
+/** Core's checks of a screen, for an app with these parts of its own. A part that is written wrong throws here. */
+internal class AppScreenRules(shapes: Map<String, Any?> = emptyMap()) : ScreenRules {
+    private val catalog = OuroScreenRules.screenCatalog(shapes)
+
+    override fun treeProblems(tree: Any?) = OuroScreenRules.screenTreeProblems(catalog, tree).map { "${it.path}: ${it.message}" }
+
+    override fun eventProblems(tree: Json, event: Json, drawn: Json) =
+        OuroScreenRules.screenEventProblems(catalog, tree, event, drawn).map { "${it.path}: ${it.message}" }
+}

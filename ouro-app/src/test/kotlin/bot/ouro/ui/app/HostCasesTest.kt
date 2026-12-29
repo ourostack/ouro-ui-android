@@ -13,7 +13,7 @@ import org.junit.Test
 class HostCasesTest {
     private val file = obj(ComposedJson.parse(File("../vendor/core/app-host.cases.json").readText()))
     private val cases = (file["cases"] as List<*>).map(::obj)
-    private val rules = ScreenChecks(obj(file["parts"]).mapValues { ScreenPart.fromJson(obj(it.value)) })
+    private val rules = AppScreenRules(obj(file["parts"]))
 
     @Test
     fun everyCasePasses() {

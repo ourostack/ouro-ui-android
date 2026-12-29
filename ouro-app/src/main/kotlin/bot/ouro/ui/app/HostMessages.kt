@@ -242,3 +242,11 @@ private val jobShape: Check = { v, at, p ->
     val input = INPUTS[HostMessages.obj(v)?.get("kind")] ?: json
     shape(mapOf("id" to text, "kind" to text, "input" to input), mapOf("finish" to bool))(v, at, p)
 }
+
+/** Whether two JSON values are the same, whatever order their keys are in and however a number is written. */
+internal fun same(a: Any?, b: Any?): Boolean = when {
+    a is Number && b is Number -> java.math.BigDecimal(a.toString()).compareTo(java.math.BigDecimal(b.toString())) == 0
+    a is Map<*, *> && b is Map<*, *> -> a.keys == b.keys && a.all { (key, x) -> same(x, b[key]) }
+    a is List<*> && b is List<*> -> a.size == b.size && a.zip(b).all { (x, y) -> same(x, y) }
+    else -> a == b
+}

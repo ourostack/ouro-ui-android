@@ -118,7 +118,7 @@ class OuroAppTest {
     @Test fun a_screen_replaced_two_hundred_times_leaves_nothing_in_memory() {
         class Drawn
         val old = CopyOnWriteArrayList<WeakReference<*>>()
-        val part = OuroAppPart(mapOf("description" to "A page.", "props" to mapOf("name" to mapOf("description" to "Its name.", "type" to mapOf("kind" to "string"))))) {
+        val part = OuroAppPart(mapOf("description" to "A page.", "props" to mapOf("name" to mapOf("description" to "Its name.", "type" to mapOf("kind" to "string")), "children" to mapOf("description" to "What is on it.", "type" to mapOf("kind" to "children"))))) {
             remember { Drawn().also { old += WeakReference(it) } }
             children()
         }
@@ -255,7 +255,8 @@ class OuroAppTest {
         open().use {
             see("Pick").click()
             soon("asked") { AnswerActivity.current != null }
-            it.recreate()
+            // Turned while the question covers it, which the scenario's own recreate can't do.
+            it.onActivity { covered -> covered.recreate() }
             AnswerActivity.answer("a photo")
             see("picked a photo")
         }

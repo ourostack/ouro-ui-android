@@ -28,7 +28,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -54,6 +53,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import bot.ouro.ui.hx.Ouro
 import bot.ouro.ui.hx.OuroButton
 import bot.ouro.ui.hx.OuroPageHeader
+import bot.ouro.ui.hx.OuroScreenDrawing
+import bot.ouro.ui.hx.OuroScreenState
 import kotlinx.coroutines.launch
 
 /** Why an app can't show its screen. */
@@ -99,16 +100,15 @@ fun OuroAppScreen(
     HoldLaunchScreen(screen)
     Back(runtime, activity, screen is HostScreen.Tree)
 
-    val refused = remember(runtime) { mutableStateMapOf<String, Int>() }
-    var focus by remember(runtime) { mutableStateOf<FocusAsk?>(null) }
+    val state = remember(runtime) { OuroScreenState() }
     var said by remember(runtime) { mutableStateOf("") }
     LaunchedEffect(runtime) {
         runtime?.signals?.collect { signal ->
             when (signal) {
-                is HostSignal.Focus -> focus = FocusAsk(signal.id, (focus?.turn ?: 0) + 1)
+                is HostSignal.Focus -> state.focus(signal.id)
                 // The same words twice are still said twice.
                 is HostSignal.Say -> said = if (said == signal.words) signal.words + "\u200B" else signal.words
-                is HostSignal.Refuse -> refused[signal.id] = (refused[signal.id] ?: 0) + 1
+                is HostSignal.Refuse -> state.refuse(signal.id)
                 HostSignal.Leave -> Unit
             }
         }
@@ -117,11 +117,18 @@ fun OuroAppScreen(
     Box(modifier.fillMaxSize().background(Ouro.surface)) {
         when (screen) {
             HostScreen.Nothing -> waiting()
-            is HostScreen.Tree -> ScreenDrawing.current.Draw(
-                DrawnScreen(screen.tree, app.setup.parts, refused, focus) { id, event, value, origin ->
-                    runtime?.event(id, event, value, origin, screen.tree)
-                },
-            )
+            is HostScreen.Tree -> {
+                // An app that draws its own page lets it run under the bars; any other page keeps clear of them.
+                val ownPage = (screen.tree["component"] as String).startsWith("App.")
+                OuroScreenDrawing(
+                    screen.tree, app.setup.renderers,
+                    onEvent = { event ->
+                        runtime?.event(event.id, event.name, HostMessages.obj(event.message["value"]), event.message["origin"] as? String, HostMessages.obj(event.drawn)!!)
+                    },
+                    if (ownPage) Modifier else Modifier.fillMaxSize().verticalScroll(rememberScrollState()).safeDrawingPadding().padding(16.dp),
+                    state,
+                )
+            }
             is HostScreen.Fallback -> trouble(
                 OuroAppTrouble(
                     when (screen.reason) {

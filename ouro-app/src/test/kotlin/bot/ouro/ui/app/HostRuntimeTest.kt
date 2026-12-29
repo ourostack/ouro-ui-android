@@ -77,7 +77,7 @@ class HostRuntimeTest {
                 heard += given
                 ComposedJson.stringify(brain(given))
             } },
-            ScreenChecks(), Dispatchers.IO, { what, _ -> problems += what }, after?.stopped,
+            AppScreenRules(), Dispatchers.IO, { what, _ -> problems += what }, after?.stopped,
         ) { host, scope ->
             HostJobs(scope, Dispatchers.IO, store, HttpRequests(), action, emptyMap(), emptyMap(), { what, cause -> host.tell(what, cause) }, host::jobResult, host::jobTimeout)
         }.also { hosts += it }

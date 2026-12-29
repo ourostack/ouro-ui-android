@@ -24,11 +24,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import bot.ouro.ui.app.OuroAppPart
-import bot.ouro.ui.app.OuroPartScope
 import bot.ouro.ui.hx.OuroButton
 import bot.ouro.ui.hx.OuroConfirmDialog
 import bot.ouro.ui.hx.OuroItem
 import bot.ouro.ui.hx.OuroPageHeader
+import bot.ouro.ui.hx.OuroScreenPart
 import bot.ouro.ui.hx.OuroSize
 import bot.ouro.ui.hx.OuroTextField
 import bot.ouro.ui.hx.OuroTone
@@ -40,14 +40,20 @@ private val typed = mapOf(
 )
 
 private fun words(description: String) = mapOf("description" to description, "required" to true, "type" to mapOf("kind" to "string"))
-private fun event(description: String, value: Map<String, Any?> = emptyMap()) = mapOf("description" to description, "value" to value)
+private fun event(description: String, value: Map<String, Any?>? = null) = mapOf("description" to description) + (value?.let { mapOf("value" to it) }.orEmpty())
 
 val listParts = mapOf(
-    "App.Page" to OuroAppPart(mapOf("description" to "The page.", "props" to mapOf("title" to words("What it is called.")))) { Page() },
+    "App.Page" to OuroAppPart(
+        mapOf(
+            "description" to "The page.",
+            "props" to mapOf("title" to words("What it is called."), "children" to mapOf("description" to "What is on it.", "type" to mapOf("kind" to "children"))),
+        ),
+    ) { Page() },
     "App.Add" to OuroAppPart(
         mapOf(
             "description" to "Where a person types the next thing.",
-            "props" to mapOf("text" to words("What is typed."), "edit" to words("The number of the last edit the app has heard.")),
+            "namedBy" to "label",
+            "props" to mapOf("label" to words("What it is called."), "text" to words("What is typed."), "edit" to words("The number of the last edit the app has heard.")),
             "events" to mapOf("change" to event("They typed.", typed), "add" to event("They added it.", typed)),
         ),
     ) { Add() },
@@ -73,7 +79,7 @@ val listParts = mapOf(
 )
 
 @Composable
-private fun OuroPartScope.Page() {
+private fun OuroScreenPart.Page() {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).safeDrawingPadding().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -84,7 +90,7 @@ private fun OuroPartScope.Page() {
 }
 
 @Composable
-private fun OuroPartScope.Add() {
+private fun OuroScreenPart.Add() {
     val text = props["text"] as String
     val heard = (props["edit"] as String).toLong()
     var words by remember { mutableStateOf(text) }
@@ -99,7 +105,7 @@ private fun OuroPartScope.Add() {
     val add = { if (words.isNotBlank()) send("add", mapOf("text" to words, "edit" to edit)) }
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.Bottom) {
         OuroTextField(
-            "Add to the list", words,
+            props["label"] as String, words,
             onValueChange = {
                 words = it
                 edit++
@@ -113,7 +119,7 @@ private fun OuroPartScope.Add() {
 }
 
 @Composable
-private fun OuroPartScope.Thing() {
+private fun OuroScreenPart.Thing() {
     val name = props["name"] as String
     OuroItem(name, actions = {
         OuroButton(
@@ -124,7 +130,7 @@ private fun OuroPartScope.Thing() {
 }
 
 @Composable
-private fun OuroPartScope.Confirm() {
+private fun OuroScreenPart.Confirm() {
     OuroConfirmDialog(
         open = true,
         onConfirm = { send("confirm") },
