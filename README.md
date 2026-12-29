@@ -14,7 +14,7 @@ The plan is core's [native-kits decision](https://github.com/ourostack/ouro-ui-c
 
 ## Draw your app's own screens (preview)
 
-`OuroScreen` draws a whole screen from the tree your app's code sends, with the parts an agent's card has except its form fields, a button (`Screen.Button`), and parts of your own. The rules are core's [screen components](https://github.com/ourostack/ouro-ui-core/blob/main/docs/decisions/2026-12-29-screen-components.md). It is a preview: names and events can change in any release until an app has shipped with it on iPhone, Android and the web.
+`OuroScreen` draws a whole screen from the tree your app's code sends, with the parts an agent's card has except its form fields, a button (`Screen.Button`), and parts of your own. The rules are core's [screen components](https://github.com/ourostack/ouro-ui-core/blob/main/docs/decisions/2026-12-29-screen-components.md). It is a preview: names and events can change in any release until an app has shipped with it on iPhone, Android and the web. An app that runs on `OuroApp`, below, doesn't call it: `OuroAppScreen` does.
 
 Declare your own parts, draw each one, and answer what the person does:
 
@@ -52,7 +52,7 @@ OuroScreen(
 Add it, make the app once in your `Application`, and show it. This one counts walks, and saves the count:
 
 ```kotlin
-// build.gradle.kts. It brings ouro-hx with it.
+// build.gradle.kts. This one line is enough: it brings ouro-hx with it.
 dependencies { implementation("bot.ouro.ui:ouro-app:0.19.0") }
 ```
 
@@ -63,9 +63,14 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import bot.ouro.ui.app.OuroApp
 import bot.ouro.ui.app.OuroAppPart
 import bot.ouro.ui.app.OuroAppScreen
@@ -98,7 +103,10 @@ val walksParts = mapOf(
             ),
         ),
     ) {
-        Column(Modifier.safeDrawingPadding()) {
+        Column(
+            Modifier.verticalScroll(rememberScrollState()).safeDrawingPadding().padding(16.dp),
+            Arrangement.spacedBy(16.dp),
+        ) {
             OuroPageHeader(props["title"] as String)
             children()
         }
@@ -124,6 +132,7 @@ class WalksBrain : OuroBrain {
             }
             "event" -> if (m["id"] == "add") walks?.let {
                 walks = it + 1
+                // Each job needs an id of its own.
                 jobs += job("save-${it + 1}", "setting-write", mapOf("key" to "walks", "value" to it + 1))
             }
         }
@@ -152,21 +161,26 @@ class WalksBrain : OuroBrain {
 
 | `type` | When, and what comes with it |
 |---|---|
-| `start` | First. `link` if one opened the app, `device`, `seed` (random, for making ids), and `capabilities`: the job kinds this host does |
+| `start` | First. `link` if one opened the app, `device` (`timeZone`, `language`, `network` as `online` or `offline`, `textSize`, `reducedMotion`), `seed` (random, for making ids), and `capabilities`: the job kinds this host does |
 | `event` | The person used a part: `id`, `event`, and `value` if the part sent one |
 | `answer` | A job ended: its `id`, and `result`, which is `{ok: true, value}` or `{ok: false, error}`, with `error` one of the words below |
 | `device` | Something changed. `change` says what, and `value` to what: `link`, `push`, `back`, `timeZone`, `language`, `network`, `textSize`, `reducedMotion` |
-| `errand` | Something kept while no brain could take it: `id`, and `value`, which is `{link}` or `{push}` when it was one. It comes again until a reply lists the id in `errandsDone` |
+| `errand` | Something kept while no brain could take it: `id`, and `value`, which is `{link}` or `{push}` when it was one. List the id in `errandsDone` in the same reply as the job that saves it: the host waits for that save, and keeps the errand if it fails. One you don't list goes to the next brain, and one can come twice, with the same id |
 | `wake` | The time the brain asked for with `wakeAt` |
 | `life` | `state` is `foreground`, `background`, or `closing` |
 
-**What it answers.** `v` (1), and any of these: `tree`, the new screen; `jobs`, each `{id, kind, input}`, with `finish: true` for one to finish after the person leaves; `cancel`, ids of jobs; `wakeAt`; `errandsDone`; `focus`, the id of a part; `say`, words for a screen reader.
+**What it answers.** `v` (1), and any of these: `tree`, the new screen; `jobs`, each `{id, kind, input}`; `cancel`, ids of jobs; `wakeAt`, a time to be woken; `errandsDone`; `focus`, the id of a part; `say`, words for a screen reader.
+
+- **Give each job an id this brain hasn't used since its `start`.** One with a used id is left out, so a second `save` wouldn't be saved.
+- **Put `wakeAt` in every reply while you still want it.** A reply without it cancels the last one.
+- **Jobs on the same file, setting or key run in the order you asked.** Others run side by side.
+- **A job may have `finish: true`,** to carry on when your app calls `close()`. A save always does.
 
 | Job | `input` | Its value |
 |---|---|---|
-| `request` | `url`, `method`, `headers` and `retryable`; `body` in base64 and `idempotencyKey` if you have them | `{status, headers, body}`, with `body` in base64 |
+| `request` | `url`, `method`, `headers` (names to text) and `retryable`; `body` in base64 if there is one. With `retryable: true`, an `idempotencyKey` too | `{status, headers, body}`, with header names in lower case and `body` in base64. Any status is `ok` |
 | `file-read`, `file-write`, `file-delete` | `path`, and `bytes` in base64 to write | The bytes, for a read |
-| `setting-read`, `setting-write` | `key`, and `value` to write | The value, for a read |
+| `setting-read`, `setting-write` | `key`, and `value` to write: anything JSON can hold | The value, for a read |
 | `key-read`, `key-write` | `key`, and `bytes` in base64 to write | The bytes, for a read. Sealed by the Android Keystore |
 | `random` | `count` | That many bytes |
 | `action` | `name`, `input` | What your `actions` gives back |
@@ -177,8 +191,10 @@ A job fails with `missing`, `damaged`, `locked`, `offline`, `refused`, `timed-ou
 **What an app adds:**
 
 - **A link that opens the app** needs its `intent-filter`, and `android:launchMode="singleTask"` for an open window to take it. `OuroAppScreen` gives it to the brain. An `https` link opens the browser instead until your site [says the app is yours](https://developer.android.com/training/app-links). For another intent, such as something shared to the app or a tapped notification's data, pass `errand = { intent -> … }`.
-- **A push, a widget's button or a sync that is due:** `app.push(value)`, with the app open or not. The brain hears it as `device` with `change: "push"`. In the back it ends once every job that began is done, those of later replies too, so a `CoroutineWorker` for an hourly sync is `walks.push("sync"); Result.success()`. Android gives a widget's or a notification's button only seconds, so have it start a worker that pushes. From a process of your app that can't run a brain, use `OuroApp.leaveErrand(context, value)`.
-- **One of Android's own screens,** such as the photo picker, is a job of yours: `jobs = mapOf("App.pick-photo" to { copyOf(ask(ActivityResultContracts.PickVisualMedia(), PickVisualMediaRequest()) ?: throw OuroJobFailed(OuroJobFailure.Cancelled)) })`. `copyOf` is yours: it copies the photo into the app, because Android's leave to read it ends with the process, and gives back what the brain should know, such as the copy's name. The answer survives a turned phone, but not Android ending the app while the person chooses.
+- **Requests** need `<uses-permission android:name="android.permission.INTERNET" />` in your manifest. Without it each one fails with `refused`.
+- **A push, a widget's button or a sync that is due:** `app.push(value)`, with the app open or not. The brain hears it as `device` with `change: "push"`. In the back it ends once every job that began is done, those of later replies too, so a `CoroutineWorker` for an hourly sync is `walks.push("sync"); Result.success()`. Android gives a widget's or a notification's button only seconds, so have it start a worker that pushes. Android can run a worker twice, so put its `id` in the push when doing it twice would matter. From a process of your app that can't run a brain, use `OuroApp.leaveErrand(context, value)`.
+- **A job of your own** is a suspending function that takes the job's `input`, as `ComposedJson.parse` gives it, and gives back what JSON can hold. It runs off the main thread and has 30 seconds. Throw `OuroJobFailed(OuroJobFailure.Missing)`, or another of its reasons, to say why it can't be done; anything else thrown is `refused` and goes to `onProblem`.
+- **One of Android's own screens,** such as the photo picker, is a job of your own that asks: `jobs = mapOf("App.pick-photo" to { copyOf(ask(ActivityResultContracts.PickVisualMedia(), PickVisualMediaRequest()) ?: throw OuroJobFailed(OuroJobFailure.Cancelled)) })`. `copyOf` is yours: it copies the photo into the app, because Android's leave to read it ends with the process, and gives back what the brain should know, such as the copy's name. The answer survives a turned phone, but not Android ending the app while the person chooses.
 - **Accounts:** give each its own `store`, and `close()` the one a person signs out of after taking its screen away.
 - **Faults:** pass `onProblem` to your error report. A debug build shows the newest on screen.
 
@@ -188,7 +204,7 @@ A job fails with `missing`, `damaged`, `locked`, `offline`, `refused`, `timed-ou
 
 - **Back goes to the brain first.** The app leaves when the reply asks for nothing: no `jobs`, `focus` or `say`, and no `tree` or the same one again. Android's back preview doesn't show while a screen of yours is up.
 - **A stopped brain starts again in a new process,** once the person has left the app. An app with a service running keeps the stopped page until that ends.
-- **A crash within seconds of a link or a push can lose it.** After that it is kept.
+- **A crash can lose a link or a push that has just come,** or one that is waiting while the page says the app is open elsewhere. Once the person leaves, it is kept.
 - **Keys don't move to a new phone.** Files and settings are in Android's backup unless your app turns it off; keys never are.
 
 ## Agent cards

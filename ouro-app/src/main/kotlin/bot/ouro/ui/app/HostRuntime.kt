@@ -348,7 +348,8 @@ internal class HostRuntime(
     private fun lookInInbox() {
         if (!opened || stopped.isCompleted) return
         if (store.holdsLock && store.takeAsk()) {
-            handOverAt = device.awake() + HAND_OVER_MS
+            // Tapping again doesn't put it off.
+            handOverAt = handOverAt ?: (device.awake() + HAND_OVER_MS)
             step(HostInput.TakeoverAsked(device.now()))
         }
         val found = store.entries { tell(it) }

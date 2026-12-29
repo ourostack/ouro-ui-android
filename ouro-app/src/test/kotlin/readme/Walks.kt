@@ -7,9 +7,14 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import bot.ouro.ui.app.OuroApp
 import bot.ouro.ui.app.OuroAppPart
 import bot.ouro.ui.app.OuroAppScreen
@@ -42,7 +47,10 @@ val walksParts = mapOf(
             ),
         ),
     ) {
-        Column(Modifier.safeDrawingPadding()) {
+        Column(
+            Modifier.verticalScroll(rememberScrollState()).safeDrawingPadding().padding(16.dp),
+            Arrangement.spacedBy(16.dp),
+        ) {
             OuroPageHeader(props["title"] as String)
             children()
         }
@@ -68,6 +76,7 @@ class WalksBrain : OuroBrain {
             }
             "event" -> if (m["id"] == "add") walks?.let {
                 walks = it + 1
+                // Each job needs an id of its own.
                 jobs += job("save-${it + 1}", "setting-write", mapOf("key" to "walks", "value" to it + 1))
             }
         }
