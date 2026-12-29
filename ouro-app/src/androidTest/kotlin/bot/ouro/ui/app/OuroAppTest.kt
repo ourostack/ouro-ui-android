@@ -164,7 +164,7 @@ class OuroAppTest {
             soon("it has ended") { !File("/proc/$pid").exists() }
             if (making.listFiles().orEmpty().any { it.length() > 1_000 }) inTheMiddle++
 
-            val after = OuroApp.openStore(context, name)
+            val after = StoreHost.openStore(context, name)
             assertTrue("the lock went with it", after.tryLock())
             after.read { error(it) }
             val saved = after.readFile("log")
@@ -182,7 +182,7 @@ class OuroAppTest {
     @Test fun of_two_processes_only_one_writes_and_the_link_the_other_was_opened_with_arrives() {
         val pid = OtherProcess.call(context, "use", store).getInt("pid")
         try {
-            soon("the other has the store") { OuroApp.openStore(context, store).let { mine -> !mine.tryLock().also { got -> if (got) mine.unlock() } } }
+            soon("the other has the store") { StoreHost.openStore(context, store).let { mine -> !mine.tryLock().also { got -> if (got) mine.unlock() } } }
             val heard = CopyOnWriteArrayList<Json>()
             app { m ->
                 heard += m
