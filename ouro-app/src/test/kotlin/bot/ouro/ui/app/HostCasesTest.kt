@@ -18,6 +18,8 @@ class HostCasesTest {
         "wake-replaced-and-cleared",
         "wake-overtaken",
         "wake-cleared-while-waiting",
+        "brain-refuses-the-version",
+        "host-refuses-the-version",
         "sleep-is-not-silence",
         "large-timestamps",
     )

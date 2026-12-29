@@ -15,6 +15,7 @@ class HostDecisions {
     private val jobs = mutableMapOf<String, Job>()
     private var capabilities = emptySet<String>()
     private var active = false
+    private var activeType: String? = null
     private var runningMillis = 0L
     private var lockHeld = false
     private var generation = 0
@@ -45,9 +46,20 @@ class HostDecisions {
                 if (input.get("generation").asInt != generation) return effects
                 check(active) { "reply without an active message is not implemented" }
                 val reply = input.getAsJsonObject("reply")
+                if (activeType == "start" && (reply.has("unsupportedVersion") || (reply.has("v") && reply.get("v").asInt != 1))) {
+                    check(queue.isEmpty() && jobs.isEmpty()) { "version fallback with waiting work is not implemented" }
+                    active = false
+                    activeType = null
+                    lockHeld = false
+                    effects += effect("drop-brain")
+                    effects += effect("fallback", "reason", "version")
+                    effects += effect("lock", "action", "release")
+                    return effects
+                }
                 require(reply.keySet().all { it in setOf("v", "jobs", "cancel", "wakeAt") }) { "reply part is not implemented" }
                 require(reply.get("v").asInt == 1) { "version fallback is not implemented" }
                 active = false
+                activeType = null
                 queue.removeIf { it.string("type") == "wake" }
                 wakeAt = reply.get("wakeAt")?.asBigDecimal?.longValueExact()
                 val newJobs = mutableListOf<JsonObject>()
@@ -138,6 +150,7 @@ class HostDecisions {
         lockHeld = true
         generation++
         active = true
+        activeType = "start"
         runningMillis = 0
         effects += effect("send", "message", input.getAsJsonObject("start"))
     }
@@ -147,6 +160,7 @@ class HostDecisions {
             active = true
             runningMillis = 0
             val message = queue.remove()
+            activeType = message.string("type")
             if (message.string("type") == "answer") jobs[message.string("id")]?.state = JobState.DELIVERED
             effects += effect("send", "message", message)
         }
