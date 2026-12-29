@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.sp
 import bot.ouro.ui.hx.composed.ComposedCatalog
 import bot.ouro.ui.hx.composed.ComposedJson
 import bot.ouro.ui.hx.composed.ComposedNode
+import bot.ouro.ui.hx.composed.OuroScreenRules
 import bot.ouro.ui.hx.tokens.OuroThemeName
 
 /** One setting a claim is checked under. */
@@ -383,9 +384,54 @@ fun Gallery(setting: Setting, only: String? = null, long: Boolean = false, reope
                         Modifier.testTag("gallery-description-list"),
                     )
                 }
+                if (only == "screen") {
+                    ScreenGalleryContent(long)
+                }
             }
         }
     }
+}
+
+private val SCREEN_PARTS: Map<String, Any?> = mapOf(
+    "App.Recipe" to mapOf(
+        "description" to "A recipe with its own ingredients action.",
+        "namedBy" to "title",
+        "props" to linkedMapOf(
+            "title" to mapOf("description" to "The recipe's name.", "required" to true, "type" to mapOf("kind" to "string")),
+            "description" to mapOf("description" to "A short summary.", "type" to mapOf("kind" to "string")),
+        ),
+        "events" to mapOf("add" to mapOf("description" to "A person added the ingredients to their list.")),
+    ),
+)
+
+@Composable
+private fun ScreenGalleryContent(long: Boolean) {
+    val catalog = remember { OuroScreenRules.screenCatalog(SCREEN_PARTS) }
+    val tree = remember(long) {
+        ComposedNode(
+            "recipe-screen", "Stack", mapOf("direction" to "vertical", "gap" to "medium"),
+            listOf(
+                ComposedNode("recipe-title", "Heading", mapOf("text" to "Tonight's dinner", "level" to 1), emptyList()),
+                ComposedNode(
+                    "recipe", "App.Recipe",
+                    mapOf("title" to if (long) LONG else "Lemon orzo with peas", "description" to if (long) LONG else "Bright, quick and made in one pot."),
+                    emptyList(),
+                ),
+                ComposedNode("words", "Text", mapOf("text" to if (long) LONG else "Serves four, and keeps for two days."), emptyList()),
+                ComposedNode("save", "Screen.Button", mapOf("label" to "Save recipe", "variant" to "outline"), emptyList()),
+                ComposedNode("sent", "Screen.Button", mapOf("label" to "Shared", "disabled" to true), emptyList()),
+                ComposedNode("delete", "Screen.Button", mapOf("label" to "Delete 3 photos", "tone" to "destructive", "exact" to true), emptyList()),
+            ),
+        )
+    }
+    val appParts: Map<String, ScreenPartRenderer> = remember {
+        mapOf("App.Recipe" to {
+            OuroCard(Modifier.fillMaxWidth(), title = props["title"] as String, description = props["description"] as? String) {
+                OuroButton("Add ingredients", onPress = { send("add") })
+            }
+        })
+    }
+    OuroScreen(catalog, tree, appParts, onEvent = {}, Modifier.testTag("gallery-screen").fillMaxWidth())
 }
 
 /** A tree from core's own cases, as an agent composed it: fields, a write button and a consequential one, then every button kind. */

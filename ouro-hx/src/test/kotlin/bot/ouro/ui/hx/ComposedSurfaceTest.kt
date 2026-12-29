@@ -417,6 +417,59 @@ class ComposedSurfaceTest {
     }
 
     @Test
+    fun a_card_refuses_a_catalog_with_screen_parts_even_if_the_tree_is_supported() {
+        val tree = ComposedNode.fromJson(surfaces(case("action-buttons.json"))["buttons"])
+        val bad = app.copy(components = app.components + ("Screen.Header" to app.components.getValue("Card")))
+        assertTrue(OuroComposed.validateTree(app, tree).isEmpty())
+        draw(tree, bad)
+        assertEquals(OuroComposed.agentCatalogProblems(bad), refused)
+        rule.onNodeWithTag("composed.refused").assertExists()
+        assertTrue(!exists("Open recipe"))
+    }
+
+    @Test
+    fun state_refuses_a_catalog_with_screen_parts_for_trees_updates_and_a2ui() {
+        val tree = ComposedNode.fromJson(surfaces(case("action-buttons.json"))["buttons"])
+        val bad = app.copy(components = app.components + ("Screen.Header" to app.components.getValue("Card")))
+        val expected = OuroComposed.agentCatalogProblems(bad)
+        val state = OuroComposedState(bad)
+        assertEquals(expected, state.show(tree))
+        assertEquals(expected, state.update(emptyMap<String, Any?>()))
+        assertEquals(expected, state.receiveA2UI(emptyList<Any?>()).map { it.toTreeProblem() })
+        assertEquals(expected, state.receive(mapOf("version" to "1", "catalogId" to bad.catalogId, "tree" to tree.toJson())))
+        assertEquals(expected, state.receive(mapOf("structuredContent" to mapOf("a2ui" to mapOf("messages" to emptyList<Any?>())))))
+        rule.setContent {
+            OuroTheme(dark = false, increasedContrast = false, reduceMotion = false) {
+                OuroComposedSurface(state, onPress = {}, onHandoff = { _, _ -> }, onRefused = { refused += it })
+            }
+        }
+        rule.waitForIdle()
+        assertEquals(expected, refused)
+        rule.onNodeWithTag("composed.refused").assertExists()
+        assertTrue(!exists("Open recipe"))
+    }
+
+    @Test
+    fun state_renderer_refuses_a_screen_part_added_after_the_card_was_accepted() {
+        val tree = ComposedNode.fromJson(surfaces(case("action-buttons.json"))["buttons"])
+        val components = app.components.toMutableMap()
+        val catalog = app.copy(components = components)
+        val state = OuroComposedState(catalog)
+        assertTrue(state.show(tree).isEmpty())
+        components["Screen.Header"] = components.getValue("Card")
+        val expected = OuroComposed.agentCatalogProblems(catalog)
+        rule.setContent {
+            OuroTheme(dark = false, increasedContrast = false, reduceMotion = false) {
+                OuroComposedSurface(state, onPress = {}, onHandoff = { _, _ -> }, onRefused = { refused += it })
+            }
+        }
+        rule.waitForIdle()
+        assertEquals(expected, refused)
+        rule.onNodeWithTag("composed.refused").assertExists()
+        assertTrue(!exists("Open recipe"))
+    }
+
+    @Test
     fun nothing_in_the_surface_lets_an_agent_press_every_door_is_the_person_s_click() {
         draw(ComposedNode.fromJson(surfaces(case("action-buttons.json"))["buttons"]), app)
         val doors = rule.onAllNodes(SemanticsMatcher.keyIsDefined(OuroActionKey)).fetchSemanticsNodes()

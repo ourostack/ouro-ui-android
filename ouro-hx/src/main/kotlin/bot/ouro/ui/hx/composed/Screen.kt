@@ -1,0 +1,281 @@
+package bot.ouro.ui.hx.composed
+
+import bot.ouro.ui.hx.OuroAccessibleName
+
+const val SCREEN_VERSION = 0
+
+/** A screen part retains its full declaration as well as the composed props used to validate its nodes. */
+data class ScreenPart(val component: ComposedComponent, val raw: Map<String, Any?>)
+
+/** Deliberately separate from an agent's catalog. */
+data class ScreenCatalog(val components: Map<String, ScreenPart>, val screen: Int = SCREEN_VERSION)
+
+/** Core's screen rules. Trees and event messages are the original JSON values, without filling defaults. */
+object OuroScreenRules {
+    private val builtins = setOf("constructor", "toString", "valueOf", "hasOwnProperty", "isPrototypeOf", "propertyIsEnumerable", "toLocaleString", "__proto__", "__defineGetter__", "__defineSetter__", "__lookupGetter__", "__lookupSetter__")
+    private val localKinds = listOf("string", "strings", "children", "enum", "boolean", "level", "terms")
+    private val origins = listOf("pointer", "keyboard", "assistive-technology")
+
+    @Suppress("UNCHECKED_CAST")
+    private fun obj(value: Any?): Map<String, Any?>? = value as? Map<String, Any?>
+    private fun field(value: Any?, key: String): Any? = obj(value)?.get(key)
+    private fun text(value: Any?) = value is String && value.isNotEmpty()
+    private fun json(value: Any?) = ComposedJson.stringify(value)
+
+    private fun localProblems(spec: Any?, at: String): List<String> {
+        val out = mutableListOf<String>()
+        val s = obj(spec)
+        val props = obj(s?.get("props"))
+        if (s == null || !text(s["description"]) || props == null) return listOf("$at: is { description, props }.")
+        for ((key, prop) in props) {
+            if (!key.matches(Regex("[a-z][A-Za-z0-9]*")) || key in builtins) {
+                out += "$at: prop $key starts with a lower-case letter, holds letters and digits, and isn't a built-in such as constructor or toString."
+                continue
+            }
+            val p = obj(prop)
+            val t = obj(p?.get("type"))
+            val kind = t?.get("kind") as? String
+            when {
+                p == null || p["description"] !is String || kind == null -> out += "$at: prop $key is { description, type: { kind } }."
+                kind !in localKinds -> out += "$at: prop $key is $kind; a local component's props are ${localKinds.joinToString(", ")}."
+                kind == "enum" && !((t["values"] as? List<*>)?.let { it.isNotEmpty() && it.all { v -> v is String } && it.contains(t["default"]) } == true) -> out += "$at: prop $key is an enum with values and a default among them."
+                kind == "boolean" && t["default"] !is Boolean || kind == "level" && (t["default"] !is Number || (t["default"] as Number).toDouble() !in listOf(1.0, 2.0, 3.0)) -> out += "$at: prop $key needs its default."
+            }
+        }
+        return out
+    }
+
+    fun screenPartProblems(parts: Any?): List<String> {
+        val all = obj(parts) ?: return listOf("parts is an object of { name: spec }.")
+        val out = mutableListOf<String>()
+        fun unknown(o: Map<String, Any?>, known: List<String>, where: String) {
+            for (key in o.keys) if (key !in known) out += "$where has no $key; it holds ${known.joinToString(", ")}."
+        }
+        for ((name, value) in all) {
+            val at = "component $name"
+            if (!name.matches(Regex("App\\.[A-Z][A-Za-z0-9]*"))) out += "$at: a screen part of your own is named App. and then a capital letter, letters and digits, such as App.Wheel."
+            out += localProblems(value, at)
+            val spec = obj(value) ?: continue
+            val props = obj(spec["props"]) ?: continue
+            unknown(spec, listOf("description", "props", "events", "namedBy", "covers", "exact"), at)
+            fun kindOf(key: Any?): Any? = if (key is String) field(field(props[key], "type"), "kind") else null
+            for (key in listOf("disabled", "exact")) {
+                val type = obj(field(props[key], "type"))
+                if (props.containsKey(key) && !(type?.get("kind") == "boolean" && type["default"] == false)) out += "$at: prop $key is a boolean that is false when left out, because an event's check reads it."
+            }
+            for (flag in listOf("covers", "exact")) if (spec.containsKey(flag) && spec[flag] !is Boolean) out += "$at: $flag is true or false."
+            if (spec.containsKey("namedBy") && kindOf(spec["namedBy"]) != "string") out += "$at: namedBy is one of its string props."
+            if (!spec.containsKey("namedBy") && spec["covers"] == true) out += "$at: it covers the screen, so namedBy says which prop a screen reader speaks."
+            if (!spec.containsKey("events")) continue
+            val events = obj(spec["events"])
+            if (events == null) {
+                out += "$at: events is an object of { name: { description, value? } }."
+                continue
+            }
+            if (!spec.containsKey("namedBy") && spec["covers"] != true && events.isNotEmpty()) out += "$at: a person can use it, so namedBy says which prop a screen reader speaks."
+            for ((event, rawEvent) in events) {
+                val there = "$at: event $event"
+                val e = obj(rawEvent)
+                if (e != null) unknown(e, listOf("description", "value"), there)
+                if (!event.matches(Regex("[a-z][a-zA-Z]*")) || event in builtins) out += "$there starts with a lower-case letter, holds letters, and isn't a built-in such as constructor or toString."
+                if (e == null || !text(e["description"])) {
+                    out += "$there is { description, value? }."
+                    continue
+                }
+                val fields = obj(e["value"])
+                if (e.containsKey("value") && (fields == null || fields.isEmpty())) {
+                    out += "$there's value is an object of { field: { description, type } }; leave it out when it sends nothing."
+                    continue
+                }
+                for ((key, rawField) in fields.orEmpty()) {
+                    val where = "$there's $key"
+                    val f = obj(rawField)
+                    if (f != null) unknown(f, listOf("description", "type", "names", "all"), where)
+                    if (!key.matches(Regex("[a-z][a-zA-Z]*")) || key in builtins) out += "$where starts with a lower-case letter, holds letters, and isn't a built-in such as constructor or toString."
+                    if (event == "change" && key == "edit" && f != null && f["type"] != "number") out += "$where is a number: a change with an edit is what a person typed."
+                    if (f == null || !text(f["description"]) || f["type"] !in listOf("string", "strings", "boolean", "number")) {
+                        out += "$where is { description, type }, and its type is string, strings, boolean or number."
+                    } else {
+                        if (f.containsKey("names") && !(f["type"] in listOf("string", "strings") && kindOf(f["names"]) == if (f["names"] == "children") "children" else "strings")) out += "$where names children or one of its strings props, and is text or a list of text."
+                        if (f.containsKey("all") && (f["all"] !is Boolean || (f["all"] == true && (f["type"] != "strings" || !f.containsKey("names"))))) out += "$where can say all only for a list of text with names."
+                    }
+                }
+            }
+        }
+        return out
+    }
+
+    private val button: Map<String, Any?> = mapOf(
+        "description" to "A control a person presses to do one thing, such as Add to list or Send.",
+        "namedBy" to "label",
+        "props" to linkedMapOf(
+            "label" to mapOf("description" to "The words on it, which are also its spoken name.", "required" to true, "type" to mapOf("kind" to "string")),
+            "tone" to mapOf("description" to "The colour role, from the theme.", "type" to mapOf("kind" to "enum", "values" to listOf("primary", "secondary", "destructive", "success", "warning"), "default" to "primary")),
+            "variant" to mapOf("description" to "Visual weight: solid fills with the tone, soft tints, outline draws the edge, plain draws text only.", "type" to mapOf("kind" to "enum", "values" to listOf("solid", "soft", "outline", "plain"), "default" to "solid")),
+            "size" to mapOf("description" to "Height. Every size keeps a 44-point target on touch.", "type" to mapOf("kind" to "enum", "values" to listOf("sm", "md", "lg"), "default" to "md")),
+            "disabled" to mapOf("description" to "Can't be pressed, and says so to assistive technology.", "type" to mapOf("kind" to "boolean", "default" to false)),
+            "busy" to mapOf("description" to "What it started is still running: it keeps its width and can't be pressed again.", "type" to mapOf("kind" to "boolean", "default" to false)),
+            "exact" to mapOf("description" to "A press counts only if the button hasn't changed since the person pressed it, such as Delete 3 photos.", "type" to mapOf("kind" to "boolean", "default" to false)),
+        ),
+        "events" to mapOf("press" to mapOf("description" to "A person pressed it.")),
+    )
+
+    private fun part(raw: Map<String, Any?>): ScreenPart {
+        val props = obj(raw["props"]).orEmpty().mapValues { (_, v) ->
+            val p = obj(v)!!
+            val t = obj(p["type"])!!
+            ComposedProp(p["description"] as String, PropKind(t["kind"] as String, (t["values"] as? List<*>)?.filterIsInstance<String>().orEmpty(), t["default"]), p["required"] == true)
+        }
+        return ScreenPart(ComposedComponent(raw["description"] as String, props), raw)
+    }
+
+    fun screenCatalog(parts: Map<String, Any?> = emptyMap()): ScreenCatalog {
+        val problems = screenPartProblems(parts)
+        require(problems.isEmpty()) { problems.joinToString(" ") }
+        val components = linkedMapOf<String, ScreenPart>()
+        for ((name, component) in OuroComposed.COMPONENTS) if (name !in OuroComposed.INPUT_COMPONENTS) components[name] = ScreenPart(component, emptyMap())
+        components["Screen.Button"] = part(button)
+        for ((name, value) in parts) components[name] = part(obj(value)!!)
+        return ScreenCatalog(components)
+    }
+
+    private fun tree(value: Any?): Any? = if (value is ComposedNode) value.toJson() else value
+    private fun node(value: Any?): Map<String, Any?>? {
+        val n = obj(value) ?: return null
+        return if (n["id"] is String && n["component"] is String && obj(n["props"]) != null && n["children"] is List<*>) n else null
+    }
+    private fun children(n: Map<String, Any?>): List<Map<String, Any?>> = (n["children"] as List<*>).mapNotNull(::node)
+    private fun events(p: ScreenPart?) = obj(p?.raw?.get("events")).orEmpty()
+    private fun fields(event: Any?) = obj(field(event, "value")).orEmpty()
+
+    fun screenTreeProblems(catalog: ScreenCatalog, tree: Any?): List<TreeProblem> {
+        val root = tree(tree)
+        val problems = OuroComposed.validateScreenTree(ComposedCatalog("screen", catalog.components.mapValues { it.value.component }, emptyMap()), root).toMutableList()
+        if (OuroComposed.tooNested(root) != null) return problems
+        val seen = mutableSetOf<String>()
+        fun visit(value: Any?, at: String) {
+            val n = node(value) ?: return
+            val id = n["id"] as String
+            val component = n["component"] as String
+            val props = obj(n["props"])!!
+            if (!seen.add(id)) problems += TreeProblem("$at/id", "${json(id)} is another node's id. Fix: give each its own, and never one that meant something else.")
+            val part = catalog.components[component]
+            val namedBy = part?.raw?.get("namedBy") as? String
+            if (namedBy != null) {
+                val words = props[namedBy]
+                val label = props["@label"]
+                if (label is String) {
+                    if (component.startsWith("Screen.") && words is String && OuroAccessibleName.fault(label) == null) OuroAccessibleName.fault(label, words)?.let { problems += TreeProblem("$at/props/@label", "@label $it") }
+                } else if (words is String) {
+                    OuroAccessibleName.fault(words)?.let { problems += TreeProblem("$at/props/$namedBy", "$namedBy $it") }
+                } else if (!props.containsKey(namedBy) && part.component.props[namedBy]?.required == false) {
+                    problems += TreeProblem("$at/props/$namedBy", "$component needs $namedBy or an @label: a screen reader speaks it.")
+                }
+            }
+            for (e in events(part).values) for (f in fields(e).values) {
+                val names = field(f, "names") as? String
+                val list = if (names != null && names != "children") props[names] as? List<*> else null
+                if (list != null && list.toSet().size != list.size && problems.none { it.path == "$at/props/$names" }) problems += TreeProblem("$at/props/$names", "$names holds the same id twice. Fix: give each its own.")
+            }
+            (n["children"] as List<*>).forEachIndexed { i, child -> visit(child, "$at/children/$i") }
+        }
+        visit(root, "")
+        return problems
+    }
+
+    private fun pathTo(n: Map<String, Any?>, id: String): List<Map<String, Any?>> {
+        if (n["id"] == id) return listOf(n)
+        for (c in children(n)) {
+            val rest = pathTo(c, id)
+            if (rest.isNotEmpty()) return listOf(n) + rest
+        }
+        return emptyList()
+    }
+    private fun topCover(catalog: ScreenCatalog, n: Map<String, Any?>): Map<String, Any?>? {
+        for (c in children(n).asReversed()) topCover(catalog, c)?.let { return it }
+        return if (catalog.components[n["component"]]?.raw?.get("covers") == true) n else null
+    }
+    private fun typing(part: ScreenPart?, event: String): Boolean = event == "change" && fields(events(part)[event]).containsKey("edit")
+
+    internal fun holds(tree: Any?, id: String): Boolean = node(tree(tree))?.let { pathTo(it, id).isNotEmpty() } == true
+
+    /** Whether an event is what a person typed in a field of the tree they saw. */
+    internal fun typed(catalog: ScreenCatalog, event: Map<String, Any?>, drawn: Any?): Boolean {
+        val field = node(tree(drawn))?.let { pathTo(it, event["id"] as String).lastOrNull() } ?: return false
+        return typing(catalog.components[field["component"]], event["event"] as String)
+    }
+
+    private fun same(a: Any?, b: Any?): Boolean = when {
+        a is Number && b is Number -> a.toDouble() == b.toDouble()
+        a is List<*> && b is List<*> -> a.size == b.size && a.indices.all { same(a[it], b[it]) }
+        a is Map<*, *> && b is Map<*, *> -> a.keys == b.keys && a.keys.all { same(a[it], b[it]) }
+        else -> a == b
+    }
+    private fun sameToThem(catalog: ScreenCatalog, a: Map<String, Any?>, b: Map<String, Any?>): Boolean {
+        if (a["id"] != b["id"] || a["component"] != b["component"] || (a["children"] as List<*>).size != (b["children"] as List<*>).size) return false
+        val ap = obj(a["props"])!!
+        val bp = obj(b["props"])!!
+        val typed = typing(catalog.components[a["component"]], "change") && !same(ap["edit"], bp["edit"])
+        val left = if (typed) ap + mapOf("text" to null, "edit" to null) else ap
+        val right = if (typed) bp + mapOf("text" to null, "edit" to null) else bp
+        val others = children(b)
+        return same(left, right) && children(a).withIndex().all { (i, c) -> i < others.size && sameToThem(catalog, c, others[i]) }
+    }
+
+    private fun fieldFault(field: Map<String, Any?>, node: Map<String, Any?>, value: Any?): String? {
+        val type = field["type"]
+        if (type == "boolean") return if (value is Boolean) null else "is true or false."
+        if (type == "number") return if (value is Number && value.toDouble().isFinite()) null else "is a finite number."
+        val texts = if (type == "string") listOf(value) else value as? List<*>
+        if (texts == null || texts.any { it !is String }) return if (type == "string") "is text." else "is a list of text."
+        val names = field["names"] as? String ?: return null
+        val now = if (names == "children") children(node).map { it["id"] } else obj(node["props"])?.get(names) as? List<*> ?: emptyList<Any?>()
+        val gone = texts.firstOrNull { it !in now }
+        if (gone != null) return "names ${json(gone)}, which isn't there now."
+        if (field["all"] == true && (texts.size != now.size || texts.toSet().size != texts.size)) return "holds each one that is there now, once."
+        return null
+    }
+
+    fun screenEventProblems(catalog: ScreenCatalog, tree: Any?, event: Any?, drawn: Any?): List<TreeProblem> {
+        fun no(path: String, message: String) = listOf(TreeProblem(path, message))
+        val latest = tree(tree)
+        val beforeTree = tree(drawn)
+        val root = node(latest)
+        val drawnRoot = node(beforeTree)
+        if (root == null || drawnRoot == null || OuroComposed.tooNested(latest) != null || OuroComposed.tooNested(beforeTree) != null) return no("", "The newest screen and the one the person acted on are both trees that passed their check.")
+        val e = obj(event)
+        if (e == null || e["id"] !is String || e["event"] !is String) return no("", "An event is { id, event, value?, origin? }.")
+        val extra = e.keys.firstOrNull { it !in listOf("id", "event", "value", "origin") }
+        if (extra != null) return no("/$extra", "An event has no $extra.")
+        if (e.containsKey("origin") && e["origin"] !in origins) return no("/origin", "origin is one of ${origins.joinToString(", ")}.")
+        val id = e["id"] as String
+        val eventName = e["event"] as String
+        val path = pathTo(root, id)
+        val n = path.lastOrNull() ?: return no("/id", "${json(id)} is no longer on the screen.")
+        val component = n["component"] as String
+        val part = catalog.components[component]
+        val declared = events(part)[eventName] ?: return no("/event", "$component has no event ${json(eventName)}.")
+        if (!typing(part, eventName)) {
+            val props = obj(n["props"])!!
+            if (props["disabled"] == true) return no("/id", "${json(id)} is disabled.")
+            if (component == "Screen.Button" && props["busy"] == true) return no("/id", "${json(id)} is busy.")
+            val cover = topCover(catalog, root)
+            if (cover != null && path.none { it === cover }) return no("/id", "${json(id)} is behind ${json(cover["id"])}.")
+            fun exact(x: Map<String, Any?>) = catalog.components[x["component"]]?.raw?.get("exact") == true || field(x["props"], "exact") == true
+            val before = pathTo(drawnRoot, id)
+            if (before.lastOrNull()?.get("component") != component) return no("/id", "${json(id)} wasn't on the screen the person acted on.")
+            val now = path.firstOrNull(::exact)
+            val then = before.firstOrNull(::exact)
+            if ((now != null || then != null) && !(now != null && then != null && sameToThem(catalog, now, then))) return no("/id", "${json((now ?: then)!!["id"])} changed after the person acted.")
+        }
+        val value = if (e.containsKey("value")) obj(e["value"]) ?: return no("/value", "value is an object of the event's fields.") else emptyMap()
+        val fields = fields(declared)
+        val stray = value.keys.firstOrNull { !fields.containsKey(it) }
+        if (stray != null) return no("/value/$stray", "$eventName has no $stray.")
+        for ((key, f) in fields) {
+            val fault = fieldFault(obj(f)!!, n, value[key])
+            if (fault != null) return no("/value/$key", "$key $fault")
+        }
+        return emptyList()
+    }
+}

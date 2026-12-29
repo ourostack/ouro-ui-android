@@ -48,6 +48,13 @@ panel() { # <case> <button> [touch]: by keyboard unless touch, when nothing has 
   spoken > "$EV/speech-$1.txt"; adb logcat -d | grep -E OuroFocus >> "$EV/focus-calls.txt"
 }
 panel dialog "Edit recipe"; panel confirm "Delete recipe"; panel confirm-touch "Delete recipe" touch; panel sheet "Save to cookbook"
+# a screen an app draws from its tree: its button, and where the app moves the focus when a press takes that button away
+adb shell am force-stop bot.ouro.shop; sleep 1
+adb shell am start -W -n bot.ouro.shop/.MainActivity --es screen photos > /dev/null; sleep 6
+focus screen-button "Delete 3 photos"
+adb logcat -c
+adb shell am broadcast -a bot.ouro.shop.FOCUS -p bot.ouro.shop --es click "'Delete 3 photos'" > /dev/null; sleep 6
+spoken > "$EV/speech-screen-focus.txt"; adb logcat -d | grep -E OuroFocus >> "$EV/focus-calls.txt"
 adb logcat -d | grep -iE "talkback|accessib" | cut -c1-240 > "$EV/tb-log.txt"
 status=0
 if grep -qE "no node|no root" "$EV/focus-calls.txt"; then echo "TalkBack focus hook found no node"; status=1; fi
@@ -58,6 +65,8 @@ check() { # <case> <expected phrase>
 check header "Recipe, Column heading"
 check sorted "Serves, sorted descending"
 check row "Herb salad, 10 min, 2, Row 3"
+check screen-button "Delete 3 photos, Button"
+check screen-focus "Undo, Button"
 # the title is said first, and the description once, second or, when a text box takes focus, after that box
 checkpanel() { # <case> <title> <description> [text box]
   if [ "$(head -"$([ -n "${4:-}" ] && echo 3 || echo 2)" "$EV/speech-$1.txt")" = "$2"$'\n'"${4:+$4$'\n'}$3" ] && [ "$(grep -cF "$3" "$EV/speech-$1.txt")" = 1 ]; then echo "TalkBack case $1: PASS expected \"$2\", ${4:+then \"$4\", }then \"$3\" once"
@@ -79,7 +88,7 @@ checknav 4 "Herb salad, 10 min, 2, Row 3"
 checknav 5 "Braised short ribs"
 checknav 6 "Herb salad, 10 min, 2, Row 3"
 checknav 7 "Rye bread, 18 h, 8, Row 2"
-for f in header sorted row dialog confirm confirm-touch sheet; do echo "== $f"; cat "$EV/speech-$f.txt"; done
+for f in header sorted row dialog confirm confirm-touch sheet screen-button screen-focus; do echo "== $f"; cat "$EV/speech-$f.txt"; done
 adb logcat -d > "$EV/logcat-full.txt" 2>&1
 adb shell dumpsys input | grep -iE "keyboard|Device [0-9-]+:" | head -30 > "$EV/a11y.txt"; adb shell dumpsys activity service com.android.talkback/com.google.android.marvin.talkback.TalkBackService | head -80 >> "$EV/a11y.txt"; adb shell dumpsys accessibility | head -30 >> "$EV/a11y.txt" 2>&1
 exit $status
