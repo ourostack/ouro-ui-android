@@ -94,7 +94,8 @@ class OuroScreenDoorTest {
         var tree by mutableStateOf(page(box("a")))
         rule.setContent { OuroTheme { OuroScreen(catalog, tree, parts, onEvent = { taken += it.id }, onProblems = { problems = it }) } }
         rule.runOnIdle { tree = page(node("a", "App.Nothing", emptyMap())) }
-        rule.waitUntil(5_000) { problems.isNotEmpty() }
+        rule.waitForIdle()
+        assertEquals(1, problems.size)
         rule.onNodeWithText("Send a, refused 0").performClick()
         rule.waitUntil(5_000) { taken == listOf("a") }
     }
