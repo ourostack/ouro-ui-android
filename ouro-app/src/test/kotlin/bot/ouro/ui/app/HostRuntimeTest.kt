@@ -258,7 +258,7 @@ class HostRuntimeTest {
         work.cancel()
         val other = storeIn(folder.root)
         soon("lets go") { other.tryLock() }
-        assertEquals(setOf("sync", mapOf("push" to "wake")), other.entries {}.map { it.value }.toSet())
+        assertEquals("sync", other.entries {}.single().value)
         other.unlock()
     }
 
@@ -294,6 +294,15 @@ class HostRuntimeTest {
         assertFalse(withTimeout(15_000) { host { reply() }.push("later") })
         assertEquals(mapOf("push" to "later"), other.entries {}.single().value)
         other.unlock()
+    }
+
+    @Test fun `what comes once a host has closed is kept for the next`() = runBlocking {
+        val host = host { reply() }
+        host.close()
+        withTimeout(10_000) { host.stopped.await() }
+        assertFalse(host.push("late"))
+        host.openLink("app:late")
+        assertEquals(setOf(mapOf("push" to "late"), mapOf("link" to "app:late")), storeIn(folder.root).entries {}.map { it.value }.toSet())
     }
 
     @Test fun `a push that stops the brain is kept`() = runBlocking {

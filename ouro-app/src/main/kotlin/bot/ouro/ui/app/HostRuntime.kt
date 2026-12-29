@@ -136,18 +136,20 @@ internal class HostRuntime(
     fun close() = post {
         closing = true
         if (opened) return@post life("closing")
-        link?.let { store.append(InboxEntry(UUID.randomUUID().toString(), mapOf("link" to it)), device.now()) }
+        link?.let { keep(mapOf("link" to it)) }
         finish()
     }
 
     /** The link the app was opened with goes in `start`. A later one is a message of its own. */
-    fun openLink(value: String) = post { if (opened) call("link", value) else link = value }
+    fun openLink(value: String) {
+        if (!post { if (opened) call("link", value) else link = value }) keep(mapOf("link" to value))
+    }
 
     /** The brain hears of it. One whose reply asks for nothing had no use for it, and then Android does what it does for back. */
     fun back() = post {
         if (screen.value is HostScreen.Tree && store.holdsLock) message("device", "change" to "back") else signals.tryEmit(HostSignal.Leave)
     }
-    
+
     fun deviceChanged() = post { if (opened && (decisions.inForeground || store.holdsLock)) refreshDevice() }
 
     fun carryOn() = post { step(HostInput.CarryOn(device.now())) }
@@ -165,10 +167,14 @@ internal class HostRuntime(
      */
     suspend fun push(value: Any?): Boolean {
         val mine = Push(UUID.randomUUID().toString(), device.awake())
-        post {
+        val taken = post {
             pushes += mine
             if (!opened) open(inBack = true) else refreshDevice()
             call("push", value, mine.id)
+        }
+        if (!taken) {
+            keep(mapOf("push" to value))
+            return false
         }
         try {
             return mine.done.await()
@@ -180,7 +186,13 @@ internal class HostRuntime(
         }
     }
 
-    private class Push(val id: String, val since: Long, val done: CompletableDeferred<Boolean> = CompletableDeferred())
+    private class Push(val id: String, val since: Long) {
+        val done = CompletableDeferred<Boolean>()
+        var kept = false
+    }
+
+    /** What comes once this host has closed is for the next one. */
+    private fun keep(value: Json) = store.append(InboxEntry(UUID.randomUUID().toString(), value), device.now())
 
     private fun lookAtPushes() {
         // Another process has the store. That one hears of these, or the next brain here does.
@@ -189,10 +201,9 @@ internal class HostRuntime(
         ) step(HostInput.TimeUp(device.now()))
         for (push in pushes) {
             if (decisions.waitsHere(push.id)) continue
-            val kept = decisions.inbox.any { it.id == push.id }
             val nobodyWorks = decisions.lock == HostDecisions.LockState.Released || decisions.phase == HostDecisions.Phase.Fallback
-            if (!kept && (decisions.inForeground || nobodyWorks)) push.done.complete(true)
-            else if (kept && nobodyWorks) push.done.complete(false)
+            if (!push.kept && (decisions.inForeground || nobodyWorks)) push.done.complete(true)
+            else if (push.kept && nobodyWorks) push.done.complete(false)
         }
     }
 
@@ -205,7 +216,7 @@ internal class HostRuntime(
         }
     }
 
-    private fun post(what: () -> Unit) { mail.trySend(what) }
+    private fun post(what: () -> Unit): Boolean = mail.trySend(what).isSuccess
 
     private suspend fun loop() {
         while (!stopped.isCompleted) {
@@ -408,6 +419,7 @@ internal class HostRuntime(
                 InboxAction.Append -> {
                     ownEntries += effect.entry.id
                     store.append(effect.entry, device.now())
+                    pushes.find { it.id == effect.entry.id }?.kept = true
                 }
                 InboxAction.Count -> store.count(effect.entry)
                 InboxAction.Delete -> store.delete(effect.entry)
@@ -436,6 +448,7 @@ internal class HostRuntime(
     private fun finish() {
         if (finishing) return
         finishing = true
+        mail.close()
         // A link or a push that came as it closed still goes in the inbox.
         while (true) runCatching(mail.tryReceive().getOrNull() ?: break)
         jobs.stopAll()
@@ -446,9 +459,8 @@ internal class HostRuntime(
         watchingDevice?.close()
         watchingDevice = null
         store.unlock()
-        for (push in pushes) push.done.complete(decisions.inbox.none { it.id == push.id })
+        for (push in pushes) push.done.complete(!push.kept)
         stopped.complete(Unit)
-        mail.close()
         scope.cancel()
     }
 
