@@ -11,6 +11,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
@@ -316,7 +317,7 @@ class HostRuntimeTest {
         host.foreground()
         host.fallsBack(FallbackReason.StoreInUse)
         val sender = launch(start = CoroutineStart.UNDISPATCHED) { host.push("later") }
-        sender.cancel()
+        sender.cancelAndJoin()
         soon("kept") { other.entries {}.singleOrNull()?.value == mapOf("push" to "later") }
         assertTrue(heard.isEmpty())
         other.unlock()
