@@ -67,6 +67,8 @@ jobs:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
+      - name: App host decision cases
+        run: ./gradlew --no-daemon -p ouro-app test
       - name: Unit tests, claims and snapshots
         id: test
         run: |
