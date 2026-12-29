@@ -39,13 +39,23 @@ class OuroScreenDoorTest {
             "label" to mapOf("description" to "Its name.", "required" to true, "type" to mapOf("kind" to "string")),
             "disabled" to mapOf("description" to "It takes nothing.", "type" to mapOf("kind" to "boolean", "default" to false)),
         ),
-        "events" to mapOf("submit" to mapOf("description" to "A person sent it.")),
+        "events" to mapOf(
+            "submit" to mapOf("description" to "A person sent it."),
+            "change" to mapOf(
+                "description" to "A person typed.",
+                "value" to mapOf(
+                    "text" to mapOf("description" to "The words.", "type" to "string"),
+                    "edit" to mapOf("description" to "Which edit it is.", "type" to "number"),
+                ),
+            ),
+        ),
     )
     private val catalog = OuroScreenRules.screenCatalog(mapOf("App.Box" to shape))
     private val parts: Map<String, ScreenPartRenderer> = mapOf(
         "App.Box" to {
             Box(Modifier.testTag("box-$id").size(48.dp).focusRequester(focus).focusable())
             OuroButton("Send $id, refused $refused", onPress = { send("submit") })
+            OuroButton("Type in $id", onPress = { send("change", mapOf("text" to "milk", "edit" to 1)) })
         },
     )
 
@@ -75,6 +85,41 @@ class OuroScreenDoorTest {
 
         rule.runOnIdle { state.refuse("a") }
         rule.onNodeWithText("Send a, refused 1").assertExists()
+    }
+
+    @Test
+    fun the_last_good_screen_still_works_after_a_tree_that_was_refused() {
+        val taken = mutableListOf<String>()
+        var problems = emptyList<Any>()
+        var tree by mutableStateOf(page(box("a")))
+        rule.setContent { OuroTheme { OuroScreen(catalog, tree, parts, onEvent = { taken += it.id }, onProblems = { problems = it }) } }
+        rule.runOnIdle { tree = page(node("a", "App.Nothing", emptyMap())) }
+        rule.waitUntil(5_000) { problems.isNotEmpty() }
+        rule.onNodeWithText("Send a, refused 0").performClick()
+        rule.waitUntil(5_000) { taken == listOf("a") }
+    }
+
+    @Test
+    fun what_a_person_typed_in_a_field_that_has_gone_counts_once_and_a_press_there_does_not() {
+        val state = OuroScreenState()
+        val taken = mutableListOf<String>()
+        val answered = CompletableDeferred<Unit>()
+        var tree by mutableStateOf(page(box("a"), box("b")))
+        rule.setContent {
+            OuroTheme {
+                OuroScreen(catalog, tree, parts, onEvent = { taken += "${it.name} ${it.id}"; if (it.id == "a") answered.await() }, state = state)
+            }
+        }
+        rule.onNodeWithText("Send a, refused 0").performClick()
+        rule.waitUntil(5_000) { taken.size == 1 }
+        rule.onNodeWithText("Type in b").performClick()
+        rule.onNodeWithText("Type in b").performClick()
+        rule.onNodeWithText("Send b, refused 0").performClick()
+        tree = page(box("a"))
+        rule.waitForIdle()
+        answered.complete(Unit)
+        rule.waitUntil(5_000) { state.refused["b"] == 2 }
+        assertEquals(listOf("submit a", "change b"), taken)
     }
 
     @Test

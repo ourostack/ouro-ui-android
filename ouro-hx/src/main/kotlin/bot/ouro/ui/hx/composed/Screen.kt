@@ -196,6 +196,15 @@ object OuroScreenRules {
         return if (catalog.components[n["component"]]?.raw?.get("covers") == true) n else null
     }
     private fun typing(part: ScreenPart?, event: String): Boolean = event == "change" && fields(events(part)[event]).containsKey("edit")
+
+    internal fun holds(tree: Any?, id: String): Boolean = node(tree(tree))?.let { pathTo(it, id).isNotEmpty() } == true
+
+    /** Whether an event is what a person typed in a field of the tree they saw. */
+    internal fun typed(catalog: ScreenCatalog, event: Map<String, Any?>, drawn: Any?): Boolean {
+        val field = node(tree(drawn))?.let { pathTo(it, event["id"] as String).lastOrNull() } ?: return false
+        return typing(catalog.components[field["component"]], event["event"] as String)
+    }
+
     private fun same(a: Any?, b: Any?): Boolean = when {
         a is Number && b is Number -> a.toDouble() == b.toDouble()
         a is List<*> && b is List<*> -> a.size == b.size && a.indices.all { same(a[it], b[it]) }

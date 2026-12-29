@@ -80,24 +80,31 @@ class OuroScreenTest {
 
     @Test
     fun a_second_tap_cannot_reach_a_button_after_the_app_disables_it() {
+        val release = CompletableDeferred<Unit>()
         val calls = CopyOnWriteArrayList<Map<String, Any?>>()
-        val tree = mutableStateOf(button("save", "Save"))
+        val tree = mutableStateOf(screenTree(button("save", "Save"), button("next", "Next")))
         compose.setContent {
             OuroTheme {
                 OuroScreen(catalog, tree.value, onEvent = {
                     calls += it.message
-                    tree.value = button("save", "Save", disabled = true)
+                    release.await()
+                    tree.value = screenTree(button("save", "Save", disabled = true), button("next", "Next"))
                 })
             }
         }
         val target = compose.onNodeWithTag("screen.save")
         target.performTouchInput { click() }
         await { calls.size == 1 }
-        compose.onNodeWithTag("screen.save").assertIsNotEnabled()
+        // The button still looks ready, so this one is sent and waits its turn.
+        target.performTouchInput { click() }
+        compose.onNodeWithTag("screen.next").performTouchInput { click() }
+        release.complete(Unit)
+        await { calls.any { it["id"] == "next" } }
+        target.assertIsNotEnabled()
 
-        compose.onNodeWithTag("screen.save").performTouchInput { click() }
+        target.performTouchInput { click() }
         compose.waitForIdle()
-        assertEquals(1, calls.size)
+        assertEquals(listOf("save", "next"), calls.map { it["id"] })
     }
 
     @Test
