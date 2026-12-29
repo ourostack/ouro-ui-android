@@ -30,6 +30,8 @@ class OuroNamesTest(private val part: String) {
             "OuroTextField name" to { OuroTextField(it, "", {}) },
             "OuroField name" to { n -> OuroField(n) { m, on -> FieldTextBox(m, on) } },
             "OuroSelect name" to { OuroSelect(it, null, {}, COURSES) },
+            "OuroRing name" to { OuroRing(it, null, {}, listOf(OuroRingOption("s", "Small"), OuroRingOption("m", "Medium"))) },
+            "OuroRing option" to { OuroRing("Size", null, {}, listOf(OuroRingOption("s", "Small"), OuroRingOption("m", it))) },
             "OuroSeparator name" to { OuroSeparator(label = it) },
             "OuroItemGroup name" to { n -> OuroItemGroup(n) { item { OuroItem("Miso soup") } } },
             "OuroDialog name" to { OuroDialogPanel(it, false, null, "Close", {}) },

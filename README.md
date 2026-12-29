@@ -55,23 +55,23 @@ The maintainer owns no Android phone or tablet. Everything in this repository is
 
 | Part | What it is |
 |---|---|
-| `ouro-hx` (`bot.ouro.ui:ouro-hx`) | `OuroTheme` from core's tokens (six themes, light and dark, increased contrast, reduce motion), `OuroButton`, `OuroBadge`, `OuroCard` and `OuroItem` (Apple's first set), and `OuroCheckbox`, `OuroTextField`, `OuroSwitch`, `OuroSelect`, `OuroField`, `OuroSeparator` and `OuroDescriptionList` and `OuroTabs`, `OuroTabBar` and `OuroSidebar`, `OuroPageHeader`, `OuroUpdateSurface`, `OuroItemGroup`, `OuroSwipeActions`, `OuroReorderable`, `OuroTurnRing` (preview), `OuroConversationList`, `OuroMessage`, `OuroReactionBar`, `OuroMessageList`, `OuroComposer`, `OuroTable`, and the overlays `OuroDialog`, `OuroSheet` and `OuroConfirmDialog` (platform windows drawn from the theme, not Material's `AlertDialog` or `ModalBottomSheet`, so the kit stays free of Material; each has a pane title, a heading and the dismiss action). `OuroComposedSurface` draws an agent's card, as Ouro's composed tree or as A2UI messages (`OuroA2UI`, core's adapter ported). |
-
-`OuroTurnRing` is a preview and may change. It turns choices under a finger, settles on the one at the top and exposes the same selection through arrows and screen-reader adjustment:
-
-```kotlin
-var size by remember { mutableStateOf("m") }
-OuroTurnRing(
-    "Size",
-    size,
-    listOf(OuroTurnChoice("s", "Small"), OuroTurnChoice("m", "Medium"), OuroTurnChoice("l", "Large")),
-    onValueChange = { size = it },
-)
-```
+| `ouro-hx` (`bot.ouro.ui:ouro-hx`) | `OuroTheme` from core's tokens (six themes, light and dark, increased contrast, reduce motion), `OuroButton`, `OuroBadge`, `OuroCard` and `OuroItem` (Apple's first set), and `OuroCheckbox`, `OuroTextField`, `OuroSwitch`, `OuroSelect`, `OuroField`, `OuroSeparator` and `OuroDescriptionList` and `OuroTabs`, `OuroTabBar` and `OuroSidebar`, `OuroPageHeader`, `OuroUpdateSurface`, `OuroItemGroup`, `OuroSwipeActions`, `OuroReorderable`, `OuroRing` (preview), `OuroConversationList`, `OuroMessage`, `OuroReactionBar`, `OuroMessageList`, `OuroComposer`, `OuroTable`, and the overlays `OuroDialog`, `OuroSheet` and `OuroConfirmDialog` (platform windows drawn from the theme, not Material's `AlertDialog` or `ModalBottomSheet`, so the kit stays free of Material; each has a pane title, a heading and the dismiss action). `OuroComposedSurface` draws an agent's card, as Ouro's composed tree or as A2UI messages (`OuroA2UI`, core's adapter ported). |
 | `ouro-actions` (`bot.ouro.ui:ouro-actions`) | The runtime behind every action. A person's press and an agent's AppFunction call take one path. A person-only action refuses agents with core's typed refusal, and a consequential one asks the person first with a built-in confirmation (`OuroConfirm`), which an app can replace with its own `confirm`. |
 | `vendor/core/ouro-actions-android.mts` | Core's Android generator, vendored from its release by SHA-256: action declarations become `OuroActions.kt` (an AppFunction per action an agent may call, none for person-only) and `doors.json` (which door carries which action, and why not). |
 | `vendor/core/composed` | Core's composed-tree catalogs and conformance cases. The catalog comes from the release's dist and the cases from the tag's commit, each pinned by SHA-256 in `core-provenance.json`. `ouro-hx`'s ports of core's `composed.mts` and `a2ui.mts` (`bot.ouro.ui.hx.composed`) are tested against every case they hold. |
 | `samples/shop` | A shopping list that declares its actions once and opens both doors. Its `composed` screen draws a card an agent composed (`agent-card.mts`) from the app's catalog, and its `a2ui` screen the same card arriving as A2UI messages. CI runs its X-ray and both cards on an emulator. |
+
+`OuroRing` is core's Turn rule as a control: things round a centre, turned until one is at the top. **It's a preview and may change in any release.** A finger turns it and a flick lets it coast; a tap, the arrow keys, and TalkBack's swipe up and down each choose a thing too. It only ever stops where it was sent, never at random.
+
+```kotlin
+var size by remember { mutableStateOf<String?>("m") }
+OuroRing(
+    "Size",
+    size,
+    onValueChange = { size = it },
+    options = listOf(OuroRingOption("s", "Small", "S"), OuroRingOption("m", "Medium", "M"), OuroRingOption("l", "Large", "L")),
+)
+```
 
 In `OuroSheet`, a vertical drag inside overflowing content scrolls first. At the scroll edge, the remaining drag toward the sheet's edge moves the sheet; releasing past a third of its size closes it with `OuroCloseReason.Drag`, otherwise it settles back. Side sheets use horizontal drags. The handle and padding still drag to dismiss, including when the body is scrolled; modal and non-modal sheets follow the same rule. CI prints `behaviour sheet/drag-scrollable-body: pass` (or `FAIL`) from a local regression test. Core's shared Sheet behaviour case and the Sheet rows in `ouro-ui`'s cross-kit grid still need adding upstream; this is not a vendored core case.
 

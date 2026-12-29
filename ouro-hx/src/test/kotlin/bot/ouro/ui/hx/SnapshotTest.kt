@@ -35,7 +35,7 @@ class SnapshotTest {
         var kind by mutableStateOf("button")
         rule.setContent { Gallery(setting, only = kind) }
         // One component at a time: all of them at 200% run past the window, and what is past it can't be pictured.
-        for (k in listOf("button", "badge", "card", "page-header", "item", "checkbox", "text-field", "select", "switch", "field", "separator", "description-list", "tabs", "tab-bar", "sidebar", "item-group", "swipe-actions", "reorderable", "conversation-list")) for (s in listOf(LIGHT, DARK, CONTRAST, CONTRAST_DARK, TEXT_200)) {
+        for (k in listOf("button", "badge", "card", "page-header", "item", "checkbox", "text-field", "select", "switch", "field", "separator", "description-list", "tabs", "tab-bar", "sidebar", "item-group", "swipe-actions", "reorderable", "conversation-list", "ring")) for (s in listOf(LIGHT, DARK, CONTRAST, CONTRAST_DARK, TEXT_200)) {
             kind = k
             setting = s
             rule.waitForIdle()

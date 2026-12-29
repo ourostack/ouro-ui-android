@@ -6,7 +6,6 @@ import org.junit.Test
 import java.io.File
 
 class OuroTurnTest {
-    private val coreRelease = "v1.17.21"
     private val cases = JSONObject(File("../vendor/core/turn.cases.json").readText())
 
     @Test
@@ -21,7 +20,7 @@ class OuroTurnTest {
             assertEquals("${case.getString("why")}: output fields", expected.length(), actual.size)
             for (key in expected.keys()) {
                 assertEquals(
-                    "${case.getString("why")}: $key (core $coreRelease)",
+                    "${case.getString("why")}: $key",
                     expected.getDouble(key),
                     actual.getValue(key),
                     tolerance,

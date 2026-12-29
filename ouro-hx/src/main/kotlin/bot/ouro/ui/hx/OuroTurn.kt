@@ -3,17 +3,23 @@ package bot.ouro.ui.hx
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.math.PI
 
 /**
- * Core HX Turn ported from ouro-ui-core v1.17.21's dist/hx/ouro-turn.mts (SHA-256
- * 5b52fa5ec008a3a380c80921b93a1ea5f365cb8dfe7b5abda97dcc3f8eb893a2).
+ * Core's Turn rule for things laid out round a centre and turned until one comes to rest at the top, ported from
+ * ouro-ui-core's turn.mts (`vendor/core/ouro-turn.mts`), whose cases it passes. The rule's page is core's
+ * standard/hx/turn.md. **A preview:** it may change in any release until an app has shipped with Turn on iPhone, Android and
+ * the web.
+ *
+ * Angles are degrees clockwise from the top, times are seconds and speeds are degrees a second.
  */
 object OuroTurn {
     data class Settings(
@@ -49,11 +55,7 @@ object OuroTurn {
 
     fun angleOf(x: Double, y: Double): Double = atan2(x, -y) * 180.0 / PI
 
-    fun onTop(rotation: Double, count: Int): Int = wrap(topPosition(rotation, count), count).toInt()
-
-    internal fun topPosition(rotation: Double, count: Int): Double = round(-rotation * count / 360.0)
-
-    internal fun wrapIndex(index: Double, count: Int): Int = wrap(index, count).toInt()
+    fun onTop(rotation: Double, count: Int): Int = wrap(round(-rotation * count / 360.0), count).toInt()
 
     fun under(angle: Double, rotation: Double, count: Int): Int =
         wrap(round((angle - rotation) * count / 360.0), count).toInt()
@@ -97,6 +99,23 @@ object OuroTurn {
         return turning.rotation + (start * (settings.friction.pow(time) - 1.0)) / ln(settings.friction)
     }
 
+    /** How far along Turn's spring is after [time], from 0 where it began to 1 at its stop, which it swings past. */
+    internal fun spring(time: Double): Double {
+        val omega = 2 * PI / defaults.springResponse
+        val damped = omega * sqrt(1 - defaults.springDamping * defaults.springDamping)
+        return 1 - exp(-defaults.springDamping * omega * time) *
+            (cos(damped * time) + defaults.springDamping * omega / damped * sin(damped * time))
+    }
+
+    /** The most Turn's spring can still be from its stop after [time], as a share of where it began. */
+    internal fun swing(time: Double): Double =
+        exp(-defaults.springDamping * 2 * PI / defaults.springResponse * time) / sqrt(1 - defaults.springDamping * defaults.springDamping)
+
+    /** How far along the ease under reduced motion is after [time], from 0 to 1. */
+    internal fun ease(time: Double): Double {
+        val left = 1 - (time / defaults.reducedFor).coerceIn(0.0, 1.0)
+        return 1 - left * left
+    }
 }
 
 private val Double.sign: Double get() = when {

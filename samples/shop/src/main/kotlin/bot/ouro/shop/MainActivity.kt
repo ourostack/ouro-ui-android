@@ -71,6 +71,8 @@ import bot.ouro.ui.hx.OuroCard
 import bot.ouro.ui.hx.OuroConfirmDialog
 import bot.ouro.ui.hx.OuroDialog
 import bot.ouro.ui.hx.OuroPresentation
+import bot.ouro.ui.hx.OuroRing
+import bot.ouro.ui.hx.OuroRingOption
 import bot.ouro.ui.hx.OuroSheet
 import bot.ouro.ui.hx.OuroFrame
 import bot.ouro.ui.hx.OuroItem
@@ -79,8 +81,6 @@ import bot.ouro.ui.hx.OuroTextField
 import bot.ouro.ui.hx.OuroTable
 import bot.ouro.ui.hx.OuroTheme
 import bot.ouro.ui.hx.OuroTone
-import bot.ouro.ui.hx.OuroTurnChoice
-import bot.ouro.ui.hx.OuroTurnRing
 import bot.ouro.ui.hx.OuroVariant
 import bot.ouro.ui.hx.systemIncreasedContrast
 import bot.ouro.ui.hx.tokens.OuroThemeName
@@ -91,7 +91,6 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val first = intent.getStringExtra("screen") ?: "shop"
-        val turnFilm = intent.getBooleanExtra("turnFilm", false)
         val theme = OuroThemeName.entries.firstOrNull { it.id == intent.getStringExtra("theme") } ?: OuroThemeName.Pearl
         val dark = if (intent.hasExtra("dark")) intent.getBooleanExtra("dark", false) else null
         val contrast = if (intent.hasExtra("contrast")) intent.getBooleanExtra("contrast", false) else null
@@ -107,7 +106,7 @@ class MainActivity : ComponentActivity() {
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     when (screen) {
-                        "gallery" -> Gallery(turnFilm)
+                        "gallery" -> Gallery()
                         "agent" -> AgentScreen()
                         "table" -> TableScreen()
                         "overlays" -> OverlaysScreen()
@@ -207,34 +206,15 @@ private fun ShopScreen() {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Gallery(turnFilm: Boolean) {
+private fun Gallery() {
     val look = Ouro.look
     var size by remember { mutableStateOf("m") }
-    LaunchedEffect(turnFilm) {
-        if (turnFilm) {
-            kotlinx.coroutines.delay(500)
-            size = "l"
-            kotlinx.coroutines.delay(1000)
-            size = "xl"
-            kotlinx.coroutines.delay(1000)
-            size = "m"
-        }
-    }
     Heading("Ouro HX: ${look.name.id}${if (look.dark) ", dark" else ""}${if (look.increasedContrast) ", increased contrast" else ""}")
-    OuroTurnRing(
+    OuroRing(
         "Size",
         size,
-        listOf(
-            OuroTurnChoice("xs", "XS"),
-            OuroTurnChoice("s", "S"),
-            OuroTurnChoice("m", "M"),
-            OuroTurnChoice("l", "L"),
-            OuroTurnChoice("xl", "XL"),
-            OuroTurnChoice("2xl", "2XL"),
-            OuroTurnChoice("3xl", "3XL"),
-        ),
         onValueChange = { size = it },
-        modifier = Modifier.testTag("gallery-turn-size"),
+        options = listOf("XS", "S", "M", "L", "XL", "2XL", "3XL").map { OuroRingOption(it.lowercase(), it) },
     )
     for (v in OuroVariant.entries) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (t in OuroTone.entries) OuroButton(t.name, onPress = {}, tone = t, variant = v)

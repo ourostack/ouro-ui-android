@@ -144,6 +144,13 @@ fun Gallery(setting: Setting, only: String? = null, long: Boolean = false, reope
                         OuroTextField("Serves", value = "4", onValueChange = {}, Modifier.testTag("text-field-large"), size = OuroTextFieldSize.Lg)
                     }
                 }
+                // Pictured by itself: a preview, which the pictures of every theme and core's claims leave out.
+                if (only == "ring") {
+                    Column(Modifier.testTag("gallery-ring"), verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                        OuroRing("Size", "m", {}, listOf("XS", "S", "M", "L", "XL", "2XL", "3XL").map { OuroRingOption(it.lowercase(), it) })
+                        OuroRing("Reaction", "party", {}, listOf(OuroRingOption("love", "Love", "❤️"), OuroRingOption("thanks", "Thank you"), OuroRingOption("party", "Celebrate", "🎉"), OuroRingOption("no", "No thanks")))
+                    }
+                }
                 if (only == null || only == "select") {
                     Column(Modifier.testTag("gallery-select"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         OuroSelect(
