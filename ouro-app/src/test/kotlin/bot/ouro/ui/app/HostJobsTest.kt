@@ -1,6 +1,7 @@
 package bot.ouro.ui.app
 
 import com.sun.net.httpserver.HttpServer
+import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.util.concurrent.CountDownLatch
@@ -69,6 +70,12 @@ class HostJobsTest {
         assertTrue(late.isEmpty())
         jobs.ask("App.hang", null)
         assertEquals("App.hang", late.poll(10, TimeUnit.SECONDS))
+    }
+
+    @Test fun `what an app's own job throws is refused, whatever its name and the kind of fault`() {
+        val jobs = jobs(own = mapOf("App.photo-read" to AppJob { _, _ -> throw IOException("gone") }))
+        jobs.ask("App.photo-read", null)
+        assertEquals("App.photo-read" to failed("refused"), next())
     }
 
     @Test fun `each job answers in the shape core gives it`() {

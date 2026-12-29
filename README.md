@@ -202,7 +202,7 @@ A job fails with `missing`, `damaged`, `locked`, `offline`, `refused`, `timed-ou
 
 **What to know before you use it:**
 
-- **Back goes to the brain first.** The app leaves when the reply asks for nothing: no `jobs`, `focus` or `say`, and no `tree` or the same one again. Android's back preview doesn't show while a screen of yours is up.
+- **Back goes to the brain first,** except while a dialog or sheet with a window of its own is up, such as `OuroConfirmDialog`: that takes back and calls its `onClose`. The app leaves when the reply asks for nothing: no `jobs`, `focus` or `say`, and no `tree` or the same one again. Android's back preview doesn't show while a screen of yours is up.
 - **A stopped brain starts again in a new process,** once the person has left the app. An app with a service running keeps the stopped page until that ends.
 - **A crash can lose a link or a push that has just come,** or one that is waiting while the page says the app is open elsewhere. Once the person leaves, it is kept.
 - **Keys don't move to a new phone.** Files and settings are in Android's backup unless your app turns it off; keys never are.

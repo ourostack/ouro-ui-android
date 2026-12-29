@@ -125,7 +125,12 @@ internal class HostJobs(
         // Running out of memory over one large file is that job's failure too: what it held is let go of here.
         if (failure is VirtualMachineError && failure !is OutOfMemoryError) throw failure
         if (failure !is JobFailed) problem("$kind: $failure", failure)
-        mapOf("ok" to false, "error" to HostStore.reasonFor(failure, reading = kind.endsWith("-read")))
+        val reason = when {
+            failure is JobFailed -> failure.reason
+            kind in appJobs -> "refused"
+            else -> HostStore.reasonFor(failure, reading = kind.endsWith("-read"))
+        }
+        mapOf("ok" to false, "error" to reason)
     }
 
     private suspend fun run(kind: String, input: Any?, item: Running): Any? {

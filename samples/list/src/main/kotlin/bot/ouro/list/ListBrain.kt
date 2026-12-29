@@ -38,7 +38,6 @@ class ListBrain : OuroBrain {
             "start" -> read()
             "answer" -> answered(m["id"] as String, m["result"] as Fields, m["now"] as Long)
             "event" -> did(m["id"] as String, m["event"] as String, m["value"] as? Fields)
-            "device" -> if (m["change"] == "back") deleting = null
             "wake" -> saveAgainAt = null
         }
         if (changed && !saving && saveAgainAt == null) save()
