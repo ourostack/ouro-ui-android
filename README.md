@@ -53,7 +53,7 @@ Add it, make the app once in your `Application`, and show it. This one counts wa
 
 ```kotlin
 // build.gradle.kts. This one line is enough: it brings ouro-hx with it.
-dependencies { implementation("bot.ouro.ui:ouro-app:0.20.0") }
+dependencies { implementation("bot.ouro.ui:ouro-app:0.20.1") }
 ```
 
 ```kotlin
@@ -198,13 +198,13 @@ A job fails with `missing`, `damaged`, `locked`, `offline`, `refused`, `timed-ou
 - **Accounts:** give each its own `store`, and `close()` the one a person signs out of after taking its screen away.
 - **Faults:** pass `onProblem` to your error report. A debug build shows the newest on screen.
 
-**What it does by itself:** it keeps the last good screen when a new one has problems, checks each press against the newest screen, saves whole files or none, lets only one process write a store and tells the person when another has it, and keeps for the next brain each link and push that this one didn't answer.
+**What it does by itself:** it keeps the last good screen when a new one has problems, checks each press against the newest screen, saves whole files or none, lets only one process write a store and tells the person when another has it, and, once it is open, writes each link and push down as it comes, so the next brain gets any that this one didn't answer, after a crash too.
 
 **What to know before you use it:**
 
 - **Back goes to the brain first,** except while a dialog or sheet with a window of its own is up, such as `OuroConfirmDialog`: that takes back and calls its `onClose`. The app leaves when the reply asks for nothing: no `jobs`, `focus` or `say`, and no `tree` or the same one again. Android's back preview doesn't show while a screen of yours is up.
 - **A stopped brain starts again in a new process,** once the person has left the app. An app with a service running keeps the stopped page until that ends.
-- **A crash can lose a link or a push that has just come,** or one that is waiting while the page says the app is open elsewhere. Once the person leaves, it is kept.
+- **A link or a push can come twice.** One that the brain hadn't answered, or whose save failed, comes to the next brain as an `errand`. One that two brains stopped with waits for an update of the app.
 - **Keys don't move to a new phone.** Files and settings are in Android's backup unless your app turns it off; keys never are.
 
 ## Agent cards
@@ -284,12 +284,12 @@ dependencyResolutionManagement {
     }
 }
 // build.gradle.kts
-dependencies { implementation("bot.ouro.ui:ouro-hx:0.20.0") }
+dependencies { implementation("bot.ouro.ui:ouro-hx:0.20.1") }
 ```
 
 Each file on Maven Central carries a signature from the release key in [docs/signing-key.asc](docs/signing-key.asc) (fingerprint `1FAE E44D 0235 4B8B 7AC2  72B7 1801 CC31 80C7 0262`).
 
-From v0.5.0 on, [the release workflow](.github/workflows/release.yml) gives each file it attaches a GitHub build attestation, so you can check that a library was built from its tag: `gh attestation verify ouro-hx-0.20.0.aar --repo ourostack/ouro-ui-android`.
+From v0.5.0 on, [the release workflow](.github/workflows/release.yml) gives each file it attaches a GitHub build attestation, so you can check that a library was built from its tag: `gh attestation verify ouro-hx-0.20.1.aar --repo ourostack/ouro-ui-android`.
 
 ```kotlin
 OuroTheme(OuroThemeName.Pearl, dark = isSystemInDarkTheme()) {

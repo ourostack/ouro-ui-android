@@ -60,6 +60,9 @@ internal class HostDecisions(private val screen: ScreenRules) {
     /** Whether a link or a push kept under this id still waits here for a brain's answer. */
     fun waitsHere(id: String) = activeCall?.keepAs == id || queue.any { it is QueuedCall && it.keepAs == id }
 
+    /** Whether the brain has answered what is kept under this id, and nothing it saved then has failed. Its entry may wait for those saves. */
+    fun isDoneWith(id: String) = leaving.any { it.entry == id }
+
     private var backWork = false
     private var nextStart: Json? = null
     private var openedWith: OpenedWith? = null
@@ -207,14 +210,20 @@ internal class HostDecisions(private val screen: ScreenRules) {
         effects += HostEffect.OfferTakeover
     }
 
+    private fun busyWith(id: String) = (active?.get("type") == "errand" && active?.get("id") == id) || keptInFlight == id
+
+    /** A brain that hasn't stopped did no harm with what it isn't still busy with. */
+    private fun takeBackTries() {
+        if (lock == LockState.Held) for (entry in inbox) if (entry.id in counted && !busyWith(entry.id)) count(entry.id, -1)
+    }
+
     private fun letGo() {
         backWork = false
         lockBusy = false
-        val busyWith = active?.takeIf { it["type"] == "errand" }?.get("id")
         // It ended in good order, so what it was given did no harm, except perhaps what it's still busy with.
-        if (lock == LockState.Held) for (entry in inbox) if (entry.id in counted && entry.id != busyWith) count(entry.id, -1)
-        // The errand it's still busy with keeps its count until the brain answers, so one brain never counts twice.
-        counted.retainAll { it == busyWith }
+        takeBackTries()
+        // What it's still busy with keeps its count until the brain answers, so one brain never counts twice.
+        counted.retainAll { busyWith(it) }
         // Letting go also takes back a request that hasn't been met.
         if (lock != LockState.Released) effects += HostEffect.Lock(LockAction.Release)
         lock = LockState.Released
@@ -230,6 +239,8 @@ internal class HostDecisions(private val screen: ScreenRules) {
         revision = store.revision
         entries.clear()
         entries.addAll(store.inbox)
+        // A phone's waiting links and pushes are in the inbox, where another process may have dealt with them meanwhile.
+        if (platform == HostPlatform.Phone) queue.removeAll { item -> item is QueuedCall && entries.none { it.id == item.keepAs && mayGive(it) } }
         // A phone's count outlives a crash, which takes the app with it. In a browser the host outlives its brain and counts for itself.
         if (platform == HostPlatform.Phone) unprovedStarts = store.unprovedStarts
         // Another process has changed what this brain read, so it's out of date.
@@ -257,19 +268,25 @@ internal class HostDecisions(private val screen: ScreenRules) {
 
     private fun keepCall(call: Json, id: String, tries: Int = 0) = keep(call["change"] as String, call["value"], id, tries)
 
-    /** No brain here can take these, so they go in the inbox for the next one. That needs no lock. */
-    private fun keepWaitingCalls(which: (id: String) -> Boolean = { true }) {
-        openedWith?.takeIf { which(it.keepAs) }?.let {
-            keep("link", it.link, it.keepAs, it.tries)
-            openedWith = null
+    /** A phone writes a link or a push down the moment it comes, so a crash can't lose it. */
+    private fun keepOnArrival(change: String, value: Any?, id: String) { entries += keep(change, value, id) }
+
+    /** No brain here can take these, so they go in the inbox for the next one. That needs no lock. A phone's are there already. */
+    private fun keepWaitingCalls() {
+        if (platform == HostPlatform.Web) {
+            openedWith?.let { keep("link", it.link, it.keepAs, it.tries) }
+            for (item in queue) if (item is QueuedCall) keepCall(item.message, item.keepAs)
         }
-        val leaving = queue.filterIsInstance<QueuedCall>().filter { which(it.keepAs) }
-        for (item in leaving) keepCall(item.message, item.keepAs)
-        queue.removeAll(leaving)
+        openedWith = null
+        queue.removeAll { it is QueuedCall }
     }
 
     /** The app may be ended in its sleep, so what the brain hasn't answered goes in the inbox, and out again if it does answer. */
     private fun keepCallInFlight() {
+        if (platform == HostPlatform.Phone) {
+            activeCall = null
+            return
+        }
         val id = activeCall?.keepAs ?: openedWith?.keepAs
         if (active == null || id == null) return
         activeCall?.let { keepCall(it.message, id) }
@@ -305,9 +322,10 @@ internal class HostDecisions(private val screen: ScreenRules) {
         }
         queue.removeAll { it is Plain && it.message["type"] != "device" && it.message["type"] != "life" }
         val call = activeCall
+        if (!stopped) takeBackTries()
         if (stopped) {
-            // It may be what stopped it, so it waits its turn among the errands.
-            if (call != null) entries += keepCall(call.message, call.keepAs, 1)
+            // It may be what stopped it, so it waits its turn among the errands. A phone's is in the inbox already, its try counted.
+            if (call != null && platform == HostPlatform.Web) entries += keepCall(call.message, call.keepAs, 1)
             if (asked?.get("type") == "start") openedWith?.let { it.tries += 1 }
             if (lock == LockState.Held) for (entry in inbox) if (entry.id in given && entry.id !in counted) count(entry.id, 1)
             backWork = false
@@ -334,6 +352,8 @@ internal class HostDecisions(private val screen: ScreenRules) {
     }
 
     private fun showFallback(reason: FallbackReason) {
+        // A brain that says it can't run has answered, so it isn't busy with the link that opened the app.
+        if (reason == FallbackReason.Version) keptInFlight = null
         forgetBrain()
         emptyQueue()
         phase = Phase.Fallback
@@ -459,6 +479,14 @@ internal class HostDecisions(private val screen: ScreenRules) {
             val type = next.message["type"]
             active = next.message
             activeCall = next as? QueuedCall
+            val call = activeCall?.keepAs ?: openedWith?.keepAs?.takeIf { type == "start" }
+            if (platform == HostPlatform.Phone && call != null) {
+                // Its try is counted before it's given, as an errand's is.
+                keptInFlight = call
+                given += call
+                counted += call
+                count(call, 1)
+            }
             if (type == "answer") findJob(next.message["id"], generation)?.let { it.state = JobState.AnswerDelivered }
             if (!inForeground && (type == "wake" || type == "errand" || next is QueuedCall)) backWork = true
             activeMilliseconds = 0
@@ -651,7 +679,6 @@ internal class HostDecisions(private val screen: ScreenRules) {
                 askForLock()
                 effects += HostEffect.AskTakeover
             }
-            is HostInput.CallLeft -> if (lock != LockState.Held) keepWaitingCalls { it == input.id }
             is HostInput.TimeUp -> timeUp(now)
             is HostInput.Clock -> {
                 nextStart = input.start
@@ -675,16 +702,21 @@ internal class HostDecisions(private val screen: ScreenRules) {
             return
         }
         effects += HostEffect.Lock(LockAction.Acquire)
-        (input.start["link"] as? String)?.let { openedWith = OpenedWith(it, input.keepAs!!, 0) }
-        gotLock(input.store)
+        val link = input.start["link"] as? String
+        if (link != null) {
+            openedWith = OpenedWith(link, input.keepAs!!, 0)
+            if (platform == HostPlatform.Phone) keepOnArrival("link", link, input.keepAs)
+        }
+        gotLock(input.store.copy(inbox = input.store.inbox + entries))
     }
 
     private fun takeMessage(message: Json, keepAs: String?) {
         val life = if (message["type"] == "life") message["state"] else null
         if (life != null) inForeground = life == "foreground"
         if (isCall(message)) {
+            if (platform == HostPlatform.Phone) keepOnArrival(message["change"] as String, message["value"], keepAs!!)
             if (ended || (isClosing && lock != LockState.Held)) {
-                keepCall(message, keepAs!!)
+                if (platform == HostPlatform.Web) keepCall(message, keepAs!!)
             } else {
                 queue += QueuedCall(message, keepAs!!)
                 wakeForWork()
