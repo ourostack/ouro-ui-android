@@ -119,7 +119,7 @@ class ListBrain : OuroBrain {
                 nextThing = saved["nextThing"] as Long
                 words = saved["words"] as String
             }
-            result["reason"] == "missing" -> things = emptyList()
+            result["error"] == "missing" -> things = emptyList()
             // Anything else may be there still, so it is never taken for an empty list and saved over.
             else -> unreadable = true
         }
