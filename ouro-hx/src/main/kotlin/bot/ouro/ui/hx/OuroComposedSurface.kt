@@ -131,7 +131,7 @@ fun OuroComposedSurface(
     image: OuroComposedImage = { url, description, m -> OuroRemoteImage(url, description, m) },
     onRefused: (List<TreeProblem>) -> Unit = {},
 ) {
-    val problems = remember(tree, catalog) { OuroComposed.validateTree(catalog, tree) }
+    val problems = OuroComposed.agentCatalogProblems(catalog).ifEmpty { OuroComposed.validateTree(catalog, tree) }
     if (problems.isNotEmpty()) {
         LaunchedEffect(problems) { onRefused(problems) }
         CantShow(modifier)
@@ -196,7 +196,7 @@ class OuroComposedState(val catalog: ComposedCatalog) {
     fun show(tree: ComposedNode, data: Map<String, Any?> = emptyMap()): List<TreeProblem> {
         a2uiSurfaceId = null
         origin = null
-        val found = OuroComposed.validateTree(catalog, tree)
+        val found = OuroComposed.agentCatalogProblems(catalog).ifEmpty { OuroComposed.validateTree(catalog, tree) }
         if (found.isNotEmpty()) {
             this.tree = null
             problems = found
@@ -211,6 +211,11 @@ class OuroComposedState(val catalog: ComposedCatalog) {
 
     /** An update to the tree shown (core's `TreeUpdate`, `{ nodes?, data? }`): applied whole, or not at all. */
     fun update(update: Any?): List<TreeProblem> {
+        val catalogProblems = OuroComposed.agentCatalogProblems(catalog)
+        if (catalogProblems.isNotEmpty()) {
+            problems = catalogProblems
+            return problems
+        }
         val shown = tree
         if (shown == null) {
             problems = listOf(TreeProblem("/update", "An update changes the composed tree the view shows, and it shows none yet; send the whole tree first, in structuredContent.ouro.tree."))
@@ -328,7 +333,7 @@ fun OuroComposedSurface(
     onA2UIAction: (suspend (Map<String, Any?>) -> Unit)? = null,
     onRefused: (List<TreeProblem>) -> Unit = {},
 ) {
-    val problems = state.problems
+    val problems = OuroComposed.agentCatalogProblems(state.catalog).ifEmpty { state.problems }
     if (problems.isNotEmpty()) {
         LaunchedEffect(problems) { onRefused(problems) }
         CantShow(modifier)

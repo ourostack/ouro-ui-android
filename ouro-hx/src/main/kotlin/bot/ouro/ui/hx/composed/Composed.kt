@@ -205,6 +205,12 @@ data class ComposedCatalog(val catalogId: String, val components: Map<String, Co
 
 /** Core's composed.mts: the components, the button rules, the validator, the data model and the press. */
 object OuroComposed {
+    /** Screen parts cannot be included in an agent's catalog (core's `agentCatalogProblems`). */
+    fun agentCatalogProblems(cat: ComposedCatalog): List<TreeProblem> =
+        cat.components.keys.filter { '.' in it }.map { name ->
+            TreeProblem("/components/$name", "$name is a screen part, not for an agent's catalog. Fix: remove it from the agent's catalog.")
+        }
+
     private val TONES = listOf("neutral", "info", "success", "warning", "danger")
 
     /** Ouro HX's catalog components, named as on web (core's `COMPONENTS`). */
@@ -824,6 +830,7 @@ object OuroComposed {
      * leave the data model nested past it. An update is `{ nodes?, data? }`, as core's `TreeUpdate`.
      */
     fun treeUpdateProblems(cat: ComposedCatalog, update: Any?): List<TreeProblem> {
+        agentCatalogProblems(cat).let { if (it.isNotEmpty()) return it }
         if (update !is Map<*, *>) return listOf(TreeProblem("", UPDATE_SHAPE))
         // Checked first, without recursion, so the walks below can't exhaust the stack.
         tooNested(update)?.let { return listOf(it) }
@@ -960,6 +967,7 @@ object OuroComposed {
      * refused here: [OuroA2UI] resolves those, and [bot.ouro.ui.hx.OuroComposedState.receive] takes either.
      */
     fun read(cat: ComposedCatalog, result: Any?): Read {
+        agentCatalogProblems(cat).let { if (it.isNotEmpty()) return Read.Refused(it) }
         val r = result as? Map<*, *>
         val structured = (r?.get("structuredContent") as? Map<*, *>) ?: r
         val ouro = (structured?.get("ouro") as? Map<*, *>) ?: structured?.takeIf { (it.containsKey("tree") || it.containsKey("update")) && it.containsKey("version") }
