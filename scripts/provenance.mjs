@@ -39,6 +39,8 @@ const MAP = {
   "vendor/core/ouro-replay.mts": "dist/hx/ouro-replay.mts",
   "vendor/core/replay.cases.json": "dist/hx/replay.cases.json",
   "vendor/core/ouro-same-screen.mts": "dist/hx/ouro-same-screen.mts",
+  "vendor/core/ouro-turn.mts": "dist/hx/ouro-turn.mts",
+  "vendor/core/turn.cases.json": "dist/hx/turn.cases.json",
   "vendor/core/journeys/": "standard/hx/journeys/",
   "vendor/core/components/component.schema.json": "dist/hx/components/component.schema.json",
   "vendor/core/components/button.spec.json": "dist/hx/components/button.spec.json",

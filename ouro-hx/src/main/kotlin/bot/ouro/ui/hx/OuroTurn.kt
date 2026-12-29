@@ -12,8 +12,8 @@ import kotlin.math.sin
 import kotlin.math.PI
 
 /**
- * Core HX Turn, ported from https://github.com/ourostack/ouro-ui-core/blob/a33982ff20001b87e6b33d332930ae0213e7aa69/src/turn.mts.
- * Replace its provisional test vectors with the first released Turn cases and pin that release before merging.
+ * Core HX Turn ported from ouro-ui-core v1.17.21's dist/hx/ouro-turn.mts (SHA-256
+ * 5b52fa5ec008a3a380c80921b93a1ea5f365cb8dfe7b5abda97dcc3f8eb893a2).
  */
 object OuroTurn {
     data class Settings(

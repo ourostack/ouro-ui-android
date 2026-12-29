@@ -6,12 +6,11 @@ import org.junit.Test
 import java.io.File
 
 class OuroTurnTest {
-    private val coreSource = "a33982ff20001b87e6b33d332930ae0213e7aa69"
-    private val cases = JSONObject(File("src/test/resources/turn.cases.json").readText())
+    private val coreRelease = "v1.17.21"
+    private val cases = JSONObject(File("../vendor/core/turn.cases.json").readText())
 
     @Test
-    fun every_provisional_core_case_matches_within_its_tolerance() {
-        assertEquals(coreSource.length, 40)
+    fun every_released_core_case_matches_within_its_tolerance() {
         val tolerance = cases.getDouble("tolerance")
         val vectors = cases.getJSONArray("cases")
         assertEquals(20, vectors.length())
@@ -22,7 +21,7 @@ class OuroTurnTest {
             assertEquals("${case.getString("why")}: output fields", expected.length(), actual.size)
             for (key in expected.keys()) {
                 assertEquals(
-                    "${case.getString("why")}: $key (core $coreSource)",
+                    "${case.getString("why")}: $key (core $coreRelease)",
                     expected.getDouble(key),
                     actual.getValue(key),
                     tolerance,
