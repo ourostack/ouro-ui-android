@@ -189,7 +189,7 @@ class OuroRingTest {
     @Test
     fun what_the_app_sets_on_any_frame_of_a_flick_stands() {
         draw()
-        for (set in listOf("xs", null)) for (gone in listOf(false, true)) for (frames in 0..40) {
+        for (set in listOf("xs", null)) for (gone in listOf(false, true)) for (frames in 0..if (set == null) 100 else 40) {
             rule.mainClock.autoAdvance = true
             change { shown = true; value = "m" }
             rule.waitForIdle()
@@ -209,25 +209,32 @@ class OuroRingTest {
     }
 
     @Test
-    fun one_turned_off_or_given_new_options_mid_flick_asks_for_nothing_more_and_works_again() {
+    fun one_turned_off_on_any_frame_of_a_flick_asks_for_nothing_more() {
+        draw()
+        for (frames in 0..100) {
+            rule.mainClock.autoAdvance = true
+            change { enabled = true; value = "m" }
+            rule.waitForIdle()
+            rule.mainClock.autoAdvance = false
+            ring.performTouchInput { turn(0.0, -step, millis = 80) }
+            repeat(frames) { rule.mainClock.advanceTimeByFrame() }
+            val had = value
+            val asked = chosen.size
+            change { enabled = false }
+            rule.mainClock.autoAdvance = true
+            rule.waitForIdle()
+            assertEquals("turned off $frames frames in", had to asked, value to chosen.size)
+        }
+    }
+
+    @Test
+    fun one_given_new_options_mid_flick_asks_for_nothing_more_and_works_again() {
         draw()
         rule.mainClock.autoAdvance = false
         ring.performTouchInput { turn(0.0, -step, millis = 80) }
         repeat(5) { rule.mainClock.advanceTimeByFrame() }
-        var had = value
-        var asked = chosen.size
-        change { enabled = false }
-        rule.mainClock.autoAdvance = true
-        rule.waitForIdle()
-        assertEquals("turned off", had to asked, value to chosen.size)
-
-        change { enabled = true; value = "m" }
-        rule.waitForIdle()
-        rule.mainClock.autoAdvance = false
-        ring.performTouchInput { turn(0.0, -step, millis = 80) }
-        repeat(5) { rule.mainClock.advanceTimeByFrame() }
-        had = value
-        asked = chosen.size
+        val had = value
+        val asked = chosen.size
         val ticked = ticks
         change { options = sizes.reversed() }
         rule.mainClock.autoAdvance = true
