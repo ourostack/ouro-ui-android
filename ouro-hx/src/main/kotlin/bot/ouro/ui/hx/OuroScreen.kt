@@ -4,8 +4,10 @@ import android.view.accessibility.AccessibilityManager
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.RememberObserver
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
@@ -86,7 +88,10 @@ class OuroScreenPart internal constructor(
     fun send(event: String, value: Map<String, Any?>? = null) = sending(event, value)
 }
 
-/** Draws one of an app's own parts. */
+/**
+ * Draws one of an app's own parts. It is drawn again when its props or a part inside it changed, and otherwise left as it
+ * is, so read anything else that changes from Compose state.
+ */
 typealias ScreenPartRenderer = @Composable OuroScreenPart.() -> Unit
 
 /** A tree as it came, and what is wrong with it. */
@@ -163,6 +168,9 @@ fun OuroScreen(
 /**
  * [OuroScreen] without its checks, for a host that makes them itself: [tree] has passed `screenTreeProblems`, and [onEvent]
  * gets everything the person does, at once and in order. Check each with `screenEventProblems` when its turn comes.
+ *
+ * A new tree draws only the parts that say something new and those they sit in, so give it a new tree and never alter one
+ * it has.
  */
 @Composable
 fun OuroScreenDrawing(
@@ -173,20 +181,36 @@ fun OuroScreenDrawing(
     state: OuroScreenState = remember { OuroScreenState() },
     image: OuroComposedImage = { url, description, m -> OuroRemoteImage(url, description, m) },
 ) {
-    val root = remember(tree) { tree as? ComposedNode ?: ComposedNode.fromJson(tree) }
+    val last = remember { object { var root: ComposedNode? = null } }
+    val root = remember(tree) { keeping(last.root, tree as? ComposedNode ?: ComposedNode.fromJson(tree)) }
     val tell by rememberUpdatedState(onEvent)
-    val context = ScreenContext(tree, parts, state, image) { tell(it) }
+    val context = remember(parts, state, image) { ScreenContext(tree, parts, state, image) { tell(it) } }
+    SideEffect {
+        last.root = root
+        context.drawn = tree
+    }
     Box(modifier) { key(root.id) { ScreenNode(root, context) } }
 }
 
+/** [new], in which each node that says what it said in [old] is that very node, so Compose skips it. */
+private fun keeping(old: ComposedNode?, new: ComposedNode): ComposedNode {
+    if (old == null) return new
+    val byId by lazy(LazyThreadSafetyMode.NONE) { old.children.associateBy { it.id } }
+    val children = new.children.mapIndexed { i, child -> keeping(old.children.getOrNull(i)?.takeIf { it.id == child.id } ?: byId[child.id], child) }
+    val same = children.size == old.children.size && children.indices.all { children[it] === old.children[it] }
+    return if (same && old.id == new.id && old.component == new.component && old.props == new.props) old else new.copy(children = children)
+}
+
+/** One for as long as the screen is up: a new one would draw every part again. */
 private class ScreenContext(
-    val drawn: Any,
+    /** The tree on the screen. */
+    var drawn: Any,
     val parts: Map<String, ScreenPartRenderer>,
     val state: OuroScreenState,
     val image: OuroComposedImage,
     val tell: (OuroScreenEvent) -> Unit,
 ) {
-    fun send(id: String, event: String, value: Map<String, Any?>?, origin: OuroPressOrigin?) = tell(
+    fun send(id: String, event: String, value: Map<String, Any?>?, origin: OuroPressOrigin?, drawn: Any = this.drawn) = tell(
         OuroScreenEvent(
             buildMap {
                 put("id", id)
@@ -199,15 +223,34 @@ private class ScreenContext(
     )
 }
 
+/** The newest tree that showed a part as it is: what a part sends once it has gone or changed is about the tree the person saw. */
+private class Showing(private val ctx: ScreenContext) : RememberObserver {
+    private var last: Any? = null
+    val tree: Any get() = last ?: ctx.drawn
+
+    override fun onRemembered() = Unit
+    override fun onAbandoned() = Unit
+
+    // Compose says this before it runs the side effect that puts the next tree in the context.
+    override fun onForgotten() {
+        last = ctx.drawn
+    }
+}
+
 @Composable
 private fun ScreenNode(node: ComposedNode, ctx: ScreenContext) {
     val props = node.props
     val children: @Composable () -> Unit = { for (child in node.children) key(child.id) { ScreenNode(child, ctx) } }
     val own = ctx.parts[node.component]
     when {
-        own != null -> OuroScreenPart(node.id, props, ctx.state.refused[node.id] ?: 0, focusFor(node.id, ctx.state), children) { event, value ->
-            ctx.send(node.id, event, value, OuroPress.origin)
-        }.own()
+        own != null -> {
+            val showing = remember(node, ctx) { Showing(ctx) }
+            // Derived, so that a refusal elsewhere doesn't draw this part again.
+            val refused by remember(node.id, ctx) { derivedStateOf { ctx.state.refused[node.id] ?: 0 } }
+            OuroScreenPart(node.id, props, refused, focusFor(node.id, ctx.state), children) { event, value ->
+                ctx.send(node.id, event, value, OuroPress.origin, showing.tree)
+            }.own()
+        }
         node.component == "Screen.Button" -> OuroButton(
             props["label"] as String,
             onPress = { ctx.send(node.id, "press", null, OuroPress.origin ?: OuroPressOrigin.Pointer) },
@@ -229,16 +272,16 @@ private fun ScreenNode(node: ComposedNode, ctx: ScreenContext) {
 @Composable
 private fun focusFor(id: String, state: OuroScreenState): FocusRequester {
     val requester = remember { FocusRequester() }
-    val asked = state.focus?.takeIf { it.id == id }
+    val asked by remember(id, state) { derivedStateOf { state.focus?.takeIf { it.id == id } } }
     val mode = LocalInputModeManager.current
     val context = LocalContext.current
     LaunchedEffect(asked) {
-        if (asked == null) return@LaunchedEffect
+        val now = asked ?: return@LaunchedEffect
         withFrameNanos {}
         // A button takes no focus while the screen is being touched, and a screen reader's own focus follows this one.
         if (context.getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled == true) mode.requestInputMode(InputMode.Keyboard)
         runCatching { requester.requestFocus() }
-        if (state.focus === asked) state.focus = null
+        if (state.focus === now) state.focus = null
     }
     return requester
 }

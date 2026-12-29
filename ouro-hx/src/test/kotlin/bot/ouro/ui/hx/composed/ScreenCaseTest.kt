@@ -28,6 +28,46 @@ class ScreenCaseTest {
     }
 
     @Test
+    fun a_tree_has_the_same_problems_after_any_good_one() {
+        val trees = (cases["trees"] as List<*>).map { (it as Map<*, *>)["tree"] } + (cases["screens"] as Map<*, *>).values
+        val good = trees.filter { OuroScreenRules.screenTreeProblems(catalog, it).isEmpty() }
+        assertTrue(good.size > 1)
+        for (tree in trees) for (before in good) assertEquals(OuroScreenRules.screenTreeProblems(catalog, tree), OuroScreenRules.screenTreeProblems(catalog, tree, before))
+    }
+
+    @Test
+    fun a_mistake_is_found_in_a_page_that_is_otherwise_the_last_good_one() {
+        fun node(id: String, component: String, props: Map<String, Any?>, vararg children: Any?) = mapOf("id" to id, "component" to component, "props" to props, "children" to children.toList())
+        fun text(id: String, words: Any? = id) = node(id, "Text", mapOf("text" to words))
+        fun page(vararg children: Any?) = node("page", "Stack", emptyMap(), node("list", "Stack", emptyMap(), *children), text("end"))
+        val good = page(text("a"), text("b"))
+        fun paths(tree: Any?) = OuroScreenRules.screenTreeProblems(catalog, tree, good).also { assertEquals(OuroScreenRules.screenTreeProblems(catalog, tree), it) }.map { it.path }
+        assertEquals("the same", emptyList<String>(), paths(page(text("a"), text("b"))))
+        assertEquals("moved", emptyList<String>(), paths(page(text("b"), text("a"))))
+        assertEquals("added", emptyList<String>(), paths(page(text("a"), text("c"), text("b"))))
+        assertEquals("removed", emptyList<String>(), paths(page(text("b"))))
+        assertEquals("changed", listOf("/children/0/children/1/props/text"), paths(page(text("a"), text("b", 1L))))
+        assertEquals("added wrong", listOf("/children/0/children/1/props/text"), paths(page(text("a"), text("c", 1L), text("b"))))
+        assertEquals("an id twice", listOf("/children/0/children/2/id"), paths(page(text("a"), text("b"), text("a"))))
+        assertEquals("an id from elsewhere", listOf("/children/1/id"), paths(page(text("a"), text("b"), text("end"))))
+        assertEquals("a child where none was", listOf("/children/0/children/0/children"), paths(page(node("a", "Text", mapOf("text" to "a"), text("c")), text("b"))))
+    }
+
+    @Test
+    fun a_tree_too_deep_to_walk_is_refused_after_a_good_one_and_as_what_a_person_saw() {
+        val good = (cases["screens"] as Map<*, *>)["home"]
+        var deep: Any? = mapOf("id" to "n", "component" to "Stack", "props" to emptyMap<String, Any?>(), "children" to emptyList<Any?>())
+        repeat(200_000) { deep = mapOf("id" to "n$it", "component" to "Stack", "props" to emptyMap<String, Any?>(), "children" to listOf(deep)) }
+        val problems = OuroScreenRules.screenTreeProblems(catalog, deep, good)
+        assertEquals(listOf("This value is more than 256 lists and objects deep; nest less."), problems.map { it.message })
+        assertEquals(problems, OuroScreenRules.screenTreeProblems(catalog, deep))
+        assertEquals(1, OuroScreenRules.screenEventProblems(catalog, good, mapOf("id" to "send", "event" to "press"), deep).size)
+        val itself = mutableMapOf<String, Any?>("id" to "n", "component" to "Stack", "props" to emptyMap<String, Any?>())
+        itself["children"] = listOf(itself)
+        assertEquals(problems.map { it.message }, OuroScreenRules.screenTreeProblems(catalog, itself, good).map { it.message })
+    }
+
+    @Test
     fun all_core_event_cases() {
         val screens = cases["screens"] as Map<*, *>
         val events = cases["events"] as List<*>

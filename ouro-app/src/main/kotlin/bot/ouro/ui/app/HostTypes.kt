@@ -2,8 +2,8 @@ package bot.ouro.ui.app
 
 /** Checks a screen and what a person did on it. The part that draws has these rules, so the decisions only ask. */
 internal interface ScreenRules {
-    /** Why this tree can't be drawn, or an empty list when it can. */
-    fun treeProblems(tree: Any?): List<String>
+    /** Why this tree can't be drawn, or an empty list when it can. [lastGood] is the newest one that could. */
+    fun treeProblems(tree: Any?, lastGood: Json?): List<String>
 
     /** Why this event doesn't count on [tree], the newest one, given the tree [drawn] when the person acted. */
     fun eventProblems(tree: Json, event: Json, drawn: Json): List<String>
