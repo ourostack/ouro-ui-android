@@ -167,8 +167,8 @@ internal class HostRuntime(
 
     /**
      * Gives the brain [value]. Ends with true once the brain has answered it and, in the back, once the work that began is
-     * done too; or with false once it is kept in the inbox for the next brain. Throws when it can't be kept either. Stopping
-     * the wait means the system's time is up: the store is let go at once, and what isn't answered is kept.
+     * done too; or with false once it is left in the inbox for the next brain. Throws when it couldn't be put there either.
+     * Stopping the wait means the system's time is up: the store is let go at once, and what isn't answered stays there.
      */
     suspend fun push(value: Any?): Boolean {
         val mine = Push(UUID.randomUUID().toString(), device.awake())
@@ -186,10 +186,7 @@ internal class HostRuntime(
         } finally {
             post {
                 pushes -= mine
-                if (!mine.done.isCompleted) {
-                    step(HostInput.CallLeft(mine.id, device.now()))
-                    if (pushes.isEmpty()) step(HostInput.TimeUp(device.now()))
-                }
+                if (!mine.done.isCompleted && pushes.isEmpty()) step(HostInput.TimeUp(device.now()))
             }
         }
     }
@@ -197,12 +194,17 @@ internal class HostRuntime(
     private class Push(val id: String, val since: Long) {
         val done = CompletableDeferred<Boolean>()
 
-        /** Whether it is in the inbox, or why it couldn't be put there; null while neither was needed. */
-        var kept: Result<Unit>? = null
+        /** Why it couldn't be put in the inbox. Null once a brain has answered it, because then it needn't be there. */
+        var unkept: Throwable? = null
+    }
 
-        fun end() {
-            val kept = kept ?: return run { done.complete(true) }
-            kept.fold({ done.complete(false) }, { done.completeExceptionally(it) })
+    private fun end(push: Push) {
+        val unkept = push.unkept
+        when {
+            decisions.isDoneWith(push.id) -> push.done.complete(true)
+            unkept != null -> push.done.completeExceptionally(unkept)
+            // One that is gone was answered, here or by the process that had the store.
+            else -> push.done.complete(decisions.inbox.none { it.id == push.id })
         }
     }
 
@@ -221,7 +223,7 @@ internal class HostRuntime(
         for (push in pushes) {
             if (decisions.waitsHere(push.id)) continue
             val nobodyWorks = decisions.lock == HostDecisions.LockState.Released || decisions.phase == HostDecisions.Phase.Fallback
-            if (nobodyWorks || (push.kept == null && decisions.inForeground)) push.end()
+            if (nobodyWorks || decisions.inForeground) end(push)
         }
     }
 
@@ -448,12 +450,16 @@ internal class HostRuntime(
             is HostEffect.Inbox -> when (effect.action) {
                 InboxAction.Append -> {
                     ownEntries += effect.entry.id
-                    val kept = runCatching { store.append(effect.entry, device.now()) }
-                    pushes.find { it.id == effect.entry.id }?.kept = kept
-                    kept.getOrThrow()
+                    runCatching { store.append(effect.entry, device.now()) }.onFailure { failure ->
+                        pushes.find { it.id == effect.entry.id }?.unkept = failure
+                        throw failure
+                    }
                 }
                 InboxAction.Count -> store.count(effect.entry)
-                InboxAction.Delete -> store.delete(effect.entry)
+                InboxAction.Delete -> {
+                    pushes.find { it.id == effect.entry.id }?.unkept = null
+                    store.delete(effect.entry)
+                }
             }
             is HostEffect.Draw -> screen.value = HostScreen.Tree(effect.tree)
             is HostEffect.Fallback -> screen.value = HostScreen.Fallback(effect.reason, canCarryOn = false)
@@ -490,7 +496,7 @@ internal class HostRuntime(
         watchingDevice?.close()
         watchingDevice = null
         store.unlock()
-        for (push in pushes) push.end()
+        pushes.forEach(::end)
         stopped.complete(Unit)
         scope.cancel()
     }

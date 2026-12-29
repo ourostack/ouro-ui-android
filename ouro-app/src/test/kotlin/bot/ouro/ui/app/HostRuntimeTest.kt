@@ -355,9 +355,40 @@ class HostRuntimeTest {
         soon("kept") { other.entries {}.singleOrNull()?.value == mapOf("push" to "later") }
         assertTrue(heard.isEmpty())
         other.unlock()
-        soon("the brain hears it") { heard("errand").isNotEmpty() }
+        soon("the brain hears it") { heard("device").isNotEmpty() }
+        soon("it is gone") { other.entries {}.isEmpty() }
         Thread.sleep(100)
         assertEquals(1, heard("errand").size + heard("device").size)
+    }
+
+    @Test fun `a link and a push are written down with their try before the brain gets them, and gone once it has answered`() = runBlocking {
+        val written = CopyOnWriteArrayList<Pair<Any?, Int?>>()
+        val host = host { m ->
+            val mine = if (m["type"] == "start") mapOf("link" to m["link"]) else mapOf(m["change"] to m["value"])
+            if (m["type"] == "start" || m["type"] == "device") written += storeIn(folder.root).entries {}.filter { it.value == mine }.map { it.value to it.tries }
+            reply()
+        }
+        host.openLink("app:one")
+        assertTrue(withTimeout(15_000) { host.push("sync") })
+        host.openLink("app:two")
+        soon("all are gone") { written.size == 3 && storeIn(folder.root).entries {}.isEmpty() }
+        assertEquals(listOf(mapOf("link" to "app:one") to 1, mapOf("push" to "sync") to 1, mapOf("link" to "app:two") to 1), written.toList())
+        assertEquals(emptyList<String>(), problems)
+    }
+
+    @Test fun `a push whose save fails is left for the next brain, and says so`() = runBlocking {
+        val host = host { m -> if (m["change"] == "push") reply("jobs" to listOf(mapOf("id" to "s", "kind" to "file-delete", "input" to mapOf("path" to "/none")))) else reply() }
+        assertFalse(withTimeout(15_000) { host.push("sync") })
+        assertEquals(mapOf("push" to "sync"), storeIn(folder.root).entries {}.single().value)
+    }
+
+    @Test fun `a push that can't be written down still reaches the brain`() = runBlocking {
+        val host = host { reply() }
+        host.foreground()
+        soon("it runs") { heard("start").size == 1 }
+        assertTrue(File(folder.root, "control/arriving").deleteRecursively())
+        assertTrue(withTimeout(15_000) { host.push("sync") })
+        assertEquals("sync", heard("device").single()["value"])
     }
 
     @Test fun `a link that waits while another process has the store is kept when the person leaves`() {
@@ -415,7 +446,9 @@ class HostRuntimeTest {
     @Test fun `a push that stops the brain is kept`() = runBlocking {
         val host = host { m -> if (m["change"] == "push") error("broken") else reply() }
         assertFalse(withTimeout(15_000) { host.push("bad") })
-        assertEquals(mapOf("push" to "bad"), storeIn(folder.root).entries {}.single().value)
+        val left = storeIn(folder.root).entries {}.single()
+        assertEquals(mapOf("push" to "bad"), left.value)
+        assertEquals(1, left.tries)
     }
 
     @Test fun `back stays when the brain has something to do for it`() {
