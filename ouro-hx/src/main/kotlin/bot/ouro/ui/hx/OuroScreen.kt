@@ -62,7 +62,7 @@ class OuroScreenState {
         refused[id] = (refused[id] ?: 0) + 1
     }
 
-    /** Moves the focus to the part with this id, once, as soon as it is on the screen. */
+    /** Moves the focus to the button, or the part of your own that uses [OuroScreenPart.focus], with this id: once, as soon as it is on the screen. */
     fun focus(id: String) {
         focus = Focus(id)
     }
@@ -90,17 +90,18 @@ class OuroScreenPart internal constructor(
 typealias ScreenPartRenderer = @Composable OuroScreenPart.() -> Unit
 
 /** A tree as it came, and what is wrong with it. */
-private class IncomingScreen(val raw: Any?, val problems: List<TreeProblem>, val parts: Map<String, ScreenPartRenderer>)
+private class IncomingScreen(val catalog: ScreenCatalog, val raw: Any?, val problems: List<TreeProblem>, val parts: Map<String, ScreenPartRenderer>)
 
 /**
  * A preview: draws an app's own screen (core's screen components) with Ouro HX. It has its own [catalog] and [parts], so
  * nothing here gives an agent's card a way to draw them.
  *
- * A tree with problems isn't drawn. The last good one stays, and [onProblems] gets the problems, or none once a good tree
+ * A tree with problems isn't drawn. The last good one stays and still works, and [onProblems] gets the problems, or none once a good tree
  * is back.
  *
  * [onEvent] gets each event that counts, one at a time: the next is checked only once this one has returned, so give the
  * new tree before returning. An event that no longer counts does nothing, except that its part is told ([OuroScreenPart.refused]).
+ * Events still waiting when the whole screen leaves are dropped.
  */
 @Composable
 fun OuroScreen(
@@ -114,23 +115,38 @@ fun OuroScreen(
     onProblems: (List<TreeProblem>) -> Unit = {},
 ) {
     val incoming = remember(catalog, tree, parts) {
-        IncomingScreen(tree, OuroScreenRules.screenTreeProblems(catalog, tree).ifEmpty { undrawable(tree, parts) }, parts)
+        IncomingScreen(catalog, tree, OuroScreenRules.screenTreeProblems(catalog, tree).ifEmpty { undrawable(tree, parts) }, parts)
     }
-    val held = remember { object { var newest = incoming; var lastGood: IncomingScreen? = null } }
+    val held = remember {
+        object {
+            var lastGood: IncomingScreen? = null
+
+            /** The words last taken from each field. */
+            val lastWords = HashMap<String, Any?>()
+        }
+    }
     SideEffect {
-        held.newest = incoming
-        if (incoming.problems.isEmpty()) held.lastGood = incoming
+        val before = held.lastGood
+        if (incoming.problems.isEmpty() && before !== incoming) {
+            held.lastGood = incoming
+            // A field that comes back numbers its edits from the start again.
+            held.lastWords.keys.removeAll { OuroScreenRules.holds(incoming.raw, it) && !OuroScreenRules.holds(before?.raw, it) }
+        }
     }
     val tellProblems by rememberUpdatedState(onProblems)
     LaunchedEffect(incoming.problems) { tellProblems(incoming.problems) }
 
-    val rules by rememberUpdatedState(catalog)
     val answer by rememberUpdatedState(onEvent)
     val waiting = remember { Channel<OuroScreenEvent>(Channel.UNLIMITED) }
     LaunchedEffect(state) {
         for (event in waiting) {
-            val newest = held.newest
-            if (newest.problems.isEmpty() && OuroScreenRules.screenEventProblems(rules, newest.raw, event.message, event.drawn).isEmpty()) {
+            val shown = held.lastGood ?: continue
+            // What a person typed in a field that has gone still counts, once, checked against the tree that held it.
+            val typed = OuroScreenRules.typed(shown.catalog, event.message, event.drawn)
+            val gone = typed && !OuroScreenRules.holds(shown.raw, event.id)
+            val again = gone && held.lastWords[event.id] == event.value
+            if (!again && OuroScreenRules.screenEventProblems(shown.catalog, if (gone) event.drawn else shown.raw, event.message, event.drawn).isEmpty()) {
+                if (typed) held.lastWords[event.id] = event.value
                 answer(event)
                 // The tree the app gave as its answer is on the screen by the next frame.
                 withFrameNanos {}

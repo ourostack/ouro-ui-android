@@ -14,7 +14,7 @@ The plan is core's [native-kits decision](https://github.com/ourostack/ouro-ui-c
 
 ## Draw your app's own screens (preview)
 
-`OuroScreen` draws a whole screen from the tree your app's code sends, with the same native parts as an agent's card, a button (`Screen.Button`), and parts of your own. The rules are core's [screen components](https://github.com/ourostack/ouro-ui-core/blob/main/docs/decisions/2026-12-29-screen-components.md). It is a preview: names and events can change in any release until an app has shipped with it on iPhone, Android and the web.
+`OuroScreen` draws a whole screen from the tree your app's code sends, with the parts an agent's card has except its form fields, a button (`Screen.Button`), and parts of your own. The rules are core's [screen components](https://github.com/ourostack/ouro-ui-core/blob/main/docs/decisions/2026-12-29-screen-components.md). It is a preview: names and events can change in any release until an app has shipped with it on iPhone, Android and the web.
 
 Declare your own parts, draw each one, and answer what the person does:
 
@@ -41,8 +41,8 @@ OuroScreen(
 ```
 
 - **Events come one at a time.** The next one is checked after `onEvent` returns, against the newest tree and the one the person saw. A second tap on a button you have just disabled does nothing, and with `"exact" to true` a tap on "Delete 3 photos" never deletes five.
-- **A tree with problems isn't drawn.** The last good one stays, and `onProblems` says what is wrong.
-- **Pass an `OuroScreenState` to move the focus** (`state.focus("title")`) or to tell a part that something it sent wasn't taken (`state.refuse("title")`), which raises the part's `refused` so a field can put the person's words back.
+- **A tree with problems isn't drawn.** The last good one stays, and `onProblems` says what is wrong. Its buttons still work.
+- **Pass an `OuroScreenState` to move the focus** to a button or a part of yours (`state.focus("save")`; a part of yours says what takes it with `Modifier.focusRequester(focus)`) or to tell a part that something it sent wasn't taken (`state.refuse("title")`), which raises the part's `refused` so a field can put the person's words back.
 - **An agent's card can't use these parts.** A catalog for agents that names one is refused.
 
 ## Agent cards
