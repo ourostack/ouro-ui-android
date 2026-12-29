@@ -5,18 +5,18 @@ import java.io.Closeable
 import java.io.File
 import java.io.IOException
 import java.lang.ref.WeakReference
+import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -102,7 +102,7 @@ class HostRuntimeTest {
 
     /** Waits until a host without the store has done all that was due. It answers back at once, and looks after each call. */
     private fun HostRuntime.hasLooked() = runBlocking {
-        repeat(2) { withTimeout(15_000) { signals.onSubscription { back() }.first { it == HostSignal.Leave } } }
+        repeat(2) { CompletableDeferred<Unit>().let { looked -> back { looked.complete(Unit) }; withTimeout(15_000) { looked.await() } } }
     }
     private fun heard(type: String) = heard.filter { it["type"] == type }
     private fun save(id: String, words: String) = mapOf("id" to id, "kind" to "setting-write", "input" to mapOf("key" to "words", "value" to words))
@@ -274,22 +274,40 @@ class HostRuntimeTest {
         assertEquals(1, heard("start").size)
     }
 
-    @Test fun `back leaves the app only when the brain has no use for it`() {
+    @Test fun `back is the brain's only on a screen where it says so`() {
         val left = AtomicInteger()
         val host = host { m ->
-            if (m["type"] == "start") reply("tree" to text("t", "page"))
-            else reply("tree" to text("t", "list"))
+            if (m["type"] == "start") reply("tree" to text("t", "page"), "canBack" to true)
+            else reply("tree" to text("t", "list"), "canBack" to false)
         }
-        val listening = CoroutineScope(Dispatchers.Default).launch { host.signals.collect { if (it == HostSignal.Leave) left.incrementAndGet() } }
-        soon("listening") { host.signals.subscriptionCount.value > 0 }
+        assertFalse(host.brainHasBack.value)
         host.foreground()
         host.shows("page")
-        host.back()
+        soon("back is the brain's") { host.brainHasBack.value }
+        host.back { left.incrementAndGet() }
         host.shows("list")
+        soon("back is Android's") { !host.brainHasBack.value }
         assertEquals(0, left.get())
-        host.back()
+        // A press that was on its way as the screen changed.
+        host.back { left.incrementAndGet() }
         soon("leaves") { left.get() == 1 }
-        listening.cancel()
+        assertEquals("the brain isn't asked about a back that is Android's", 1, heard("device").count { it["change"] == "back" })
+    }
+
+    @Test fun `a store another process asked for goes to it even when the person comes straight back`() {
+        val first = host { m -> if (m["type"] == "start") reply("tree" to text("t", "first"), "jobs" to listOf(save("s", "first"))) else reply("jobs" to listOf(save("s-${UUID.randomUUID()}", "first"))) }
+        first.foreground()
+        first.shows("first")
+        val other = storeIn(folder.root)
+        other.askToCarryOn()
+        soon("told to stop") { heard("life").any { it["state"] == "background" } }
+        first.foreground()
+        device.pass(2_000)
+        first.deviceChanged()
+        soon("the other has it") { other.tryLock() }
+        first.fallsBack(FallbackReason.StoreInUse)
+        other.unlock()
+        first.shows("first")
     }
 
     @Test fun `work in the back does an errand with no screen, then ends`() = runBlocking {
@@ -835,26 +853,6 @@ class HostRuntimeTest {
         val left = storeIn(folder.root).entries {}.single()
         assertEquals(mapOf("push" to "bad"), left.value)
         assertEquals(1, left.tries)
-    }
-
-    @Test fun `back stays when the brain has something to do for it`() {
-        val left = AtomicInteger()
-        val host = host { m ->
-            when {
-                m["type"] == "start" -> reply("tree" to text("t", "page"))
-                m["change"] == "back" -> reply("jobs" to listOf(save("s", "draft")))
-                m["type"] == "answer" -> reply("tree" to text("t", "list"))
-                else -> reply()
-            }
-        }
-        val listening = CoroutineScope(Dispatchers.Default).launch { host.signals.collect { if (it == HostSignal.Leave) left.incrementAndGet() } }
-        soon("listening") { host.signals.subscriptionCount.value > 0 }
-        host.foreground()
-        host.shows("page")
-        host.back()
-        host.shows("list")
-        assertEquals(0, left.get())
-        listening.cancel()
     }
 
     @Test fun `an action hears how the press that asked for it arrived`() {
