@@ -208,6 +208,40 @@ class HostRuntimeTest {
         assertEquals(2, heard("start").size)
     }
 
+    @Test fun `an app that never stops saving still hands the store over`() {
+        var saves = 0
+        val first = host { m ->
+            if (m["type"] == "start" || (m["type"] == "answer" && HostMessages.obj(m["result"])!!["ok"] == true)) reply("jobs" to listOf(save("save-${++saves}", "first"))) else reply()
+        }
+        first.foreground()
+        soon("saves") { saves > 3 }
+        val second = host(TestDevice()) { m -> reply("tree" to text("t", "second")).takeIf { m["type"] == "start" } ?: reply() }
+        second.foreground()
+        second.fallsBack(FallbackReason.StoreInUse)
+        second.carryOn()
+        soon("told to stop") { heard("life").any { it["state"] == "background" } }
+        device.pass(2_000)
+        second.shows("second")
+        first.fallsBack(FallbackReason.StoreInUse)
+        val then = saves
+        Thread.sleep(100)
+        assertEquals(then, saves)
+    }
+
+    @Test fun `a link that comes to the page of an app in use elsewhere is kept when the person leaves it`() {
+        val first = host { reply() }
+        first.foreground()
+        soon("it runs") { heard("start").size == 1 }
+        val other = storeIn(folder.root)
+        other.askToCarryOn()
+        first.fallsBack(FallbackReason.StoreInUse)
+        soon("the other has it") { other.tryLock() }
+        first.openLink("app:late")
+        first.background()
+        soon("kept") { device.pass(8_000); other.entries {}.singleOrNull()?.value == mapOf("link" to "app:late") }
+        other.unlock()
+    }
+
     @Test fun `it lets the store go soon after it goes to the back, and takes it again in front`() {
         val host = host { m -> if (m["type"] == "start") reply("tree" to text("t", "open")) else reply() }
         host.foreground()

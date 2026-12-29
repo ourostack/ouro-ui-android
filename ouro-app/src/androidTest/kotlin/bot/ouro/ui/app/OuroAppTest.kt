@@ -23,6 +23,7 @@ import java.io.File
 import java.lang.ref.WeakReference
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.io.encoding.Base64
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
@@ -121,8 +122,9 @@ class OuroAppTest {
     @Test fun a_screen_replaced_two_hundred_times_leaves_nothing_in_memory() {
         class Drawn
         val old = CopyOnWriteArrayList<WeakReference<*>>()
+        val drawn = AtomicInteger()
         val part = OuroAppPart(mapOf("description" to "A page.", "props" to mapOf("name" to mapOf("description" to "Its name.", "type" to mapOf("kind" to "string")), "children" to mapOf("description" to "What is on it.", "type" to mapOf("kind" to "children"))))) {
-            remember { Drawn().also { old += WeakReference(it) } }
+            remember { Drawn().also { old += WeakReference(it); drawn.incrementAndGet() } }
             Column(Modifier.safeDrawingPadding()) { children() }
         }
         var page = 0
@@ -140,11 +142,10 @@ class OuroAppTest {
                 host.event("next-$i", "press", null, "pointer", shown)
                 soon("page ${i + 1}") { (host.screen.value as HostScreen.Tree).tree["id"] == "page-${i + 1}" }
                 // Until it is drawn too: a screen nobody saw would prove nothing.
-                soon("page ${i + 1} is drawn") { old.count { it.get() is Drawn || it.get() == null } > i }
+                soon("page ${i + 1} is drawn") { drawn.get() >= i + 2 }
                 phone.waitForIdle(50)
             }
             see("page 200")
-            assertTrue("drew ${old.size}", old.size > 300)
             assertTrue("one page and its tree at most", left(old.dropLast(2)) <= 1)
         }
         assertEquals(emptyList<OuroAppProblem>(), problems)

@@ -108,6 +108,9 @@ internal class HostRuntime(
     private var asked: Json? = null
     private var startSentAt: Long? = null
     private var backSince: Long? = null
+
+    /** When the store goes to the process a person carries on in, whatever is still being saved here. */
+    private var handOverAt: Long? = null
     private val pushes = ArrayList<Push>()
     private var pressOrigin: String? = null
     private var windowUp = false
@@ -119,7 +122,9 @@ internal class HostRuntime(
 
     fun foreground() = post {
         windowUp = true
+        if (closing) return@post
         backSince = null
+        handOverAt = null
         if (!opened) return@post open(inBack = false)
         refreshDevice()
         if (!decisions.inForeground) life("foreground")
@@ -128,9 +133,9 @@ internal class HostRuntime(
     fun background() = post {
         windowUp = false
         if (!opened) return@post
-        if (!decisions.inForeground) return@post
+        // With its window still up, an app that has handed its store over can be waiting for it again.
         backSince = device.awake()
-        life("background")
+        if (decisions.inForeground) life("background")
     }
 
     fun close() = post {
@@ -152,7 +157,7 @@ internal class HostRuntime(
 
     fun deviceChanged() = post { if (opened && (decisions.inForeground || store.holdsLock)) refreshDevice() }
 
-    fun carryOn() = post { step(HostInput.CarryOn(device.now())) }
+    fun carryOn() = post { if (!closing) step(HostInput.CarryOn(device.now())) }
     fun event(id: String, event: String, value: Json?, origin: String?, drawn: Json) {
         val now = device.now()
         val message = envelope(now, "event", "id" to id, "event" to event) +
@@ -292,6 +297,7 @@ internal class HostRuntime(
         }
         if (untilTimeUp() <= 0) {
             backSince = null
+            handOverAt = null
             step(HostInput.TimeUp(device.now()))
         }
         lookAtPushes()
@@ -333,14 +339,18 @@ internal class HostRuntime(
         if (decisions.lock == HostDecisions.LockState.Released) return Long.MAX_VALUE
         val asked = lockAskedAt
         if (closing && asked != null) return maxOf(0, asked + LOCK_BUSY_MS - device.awake())
-        val since = backSince ?: return Long.MAX_VALUE
-        if (pushes.isNotEmpty() || decisions.inForeground) return Long.MAX_VALUE
-        return maxOf(0, since + BACK_MS - device.awake())
+        if (decisions.inForeground) return Long.MAX_VALUE
+        val back = backSince?.takeIf { pushes.isEmpty() }?.let { it + BACK_MS } ?: Long.MAX_VALUE
+        val at = minOf(back, handOverAt ?: Long.MAX_VALUE)
+        return if (at == Long.MAX_VALUE) at else maxOf(0, at - device.awake())
     }
 
     private fun lookInInbox() {
         if (!opened || stopped.isCompleted) return
-        if (store.holdsLock && store.takeAsk()) step(HostInput.TakeoverAsked(device.now()))
+        if (store.holdsLock && store.takeAsk()) {
+            handOverAt = device.awake() + HAND_OVER_MS
+            step(HostInput.TakeoverAsked(device.now()))
+        }
         val found = store.entries { tell(it) }
         ownEntries.retainAll(found.map { it.id }.toSet())
         val known = decisions.inbox.map { it.id }.toSet()
@@ -409,6 +419,7 @@ internal class HostRuntime(
                 LockAction.Release -> {
                     lockAskedAt = null
                     store.unlock()
+                    handOverAt = null
                 }
                 else -> if (!store.holdsLock) {
                     lockAskedAt = device.awake()
@@ -528,6 +539,9 @@ internal class HostRuntime(
         const val CLOCK_MS = 1_000L
         const val MOST_BETWEEN_CLOCKS_MS = 2_000L
         const val BACK_MS = 8_000L
+
+        /** A person is waiting for it in the other process. */
+        const val HAND_OVER_MS = 2_000L
 
         /** Long enough for Android to save where the person was, and for work in the back to report that it ended. */
         const val END_PROCESS_MS = 1_000L
