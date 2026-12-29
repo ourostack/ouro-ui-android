@@ -456,6 +456,57 @@ class HostRuntimeTest {
         assertTrue(heard.isEmpty())
     }
 
+    @Test fun `a push to a store that can't be opened is kept for the next brain where it can be`() = runBlocking {
+        val lock = File(folder.root, "control/lock")
+        val host = host { reply() }
+        assertTrue(lock.mkdirs())
+        assertFalse(withTimeout(15_000) { host.push("sync") })
+        assertEquals(mapOf("push" to "sync"), storeIn(folder.root).entries {}.single().value)
+        assertEquals(problems.toString(), 1, problems.size)
+        assertTrue(lock.delete())
+        assertTrue(withTimeout(15_000) { host.push("again") })
+        soon("both are gone") { storeIn(folder.root).entries {}.isEmpty() }
+        for (value in listOf("sync", "again")) assertTrue(value, heard.any { value in it.toString() })
+    }
+
+    @Test fun `each time the store can't be opened is told once, whatever opened it between`() = runBlocking {
+        val host = host { m -> if (m["type"] == "start") reply("tree" to text("t", "open")) else reply() }
+        val lock = File(folder.root, "control/lock")
+        fun faults() = problems.count { "can't be opened" in it }
+        assertTrue(lock.mkdirs())
+        host.foreground()
+        soon("it says so") { faults() == 1 }
+        assertTrue(lock.delete())
+        assertTrue(withTimeout(15_000) { host.push("sync") })
+        host.shows("open")
+        host.background()
+        soon("told it is in the back") { heard("life").any { it["state"] == "background" } }
+        device.pass(8_000)
+        host.deviceChanged()
+        val other = storeIn(folder.root)
+        soon("lets go") { other.tryLock() }
+        other.unlock()
+        assertTrue(lock.delete())
+        assertTrue(lock.mkdirs())
+        host.foreground()
+        soon("it says so again") { faults() == 2 }
+        assertTrue(lock.delete())
+    }
+
+    @Test fun `links that come before the store can be opened all reach the brain`() = runBlocking {
+        val host = host { reply() }
+        val control = File(folder.root, "control")
+        val away = File(folder.root, "away")
+        assertTrue(control.renameTo(away))
+        host.openLink("app:one")
+        host.openLink("app:two")
+        host.foreground()
+        soon("it says so") { problems.any { "can't be opened" in it } }
+        assertTrue(away.renameTo(control))
+        soon("it hears both") { heard.any { "app:one" in it.toString() } && heard.any { "app:two" in it.toString() } }
+        soon("both are gone") { storeIn(folder.root).entries {}.isEmpty() }
+    }
+
     @Test fun `a person looking at an app whose store couldn't be opened gets it once it can be`() = runBlocking {
         for (pushFirst in listOf(false, true)) {
             heard.clear()
@@ -500,21 +551,32 @@ class HostRuntimeTest {
         other.unlock()
     }
 
-    @Test fun `a link the phone had no room for is kept once it has, when the host closes`() = runBlocking {
+    @Test fun `a link the phone had no room for is kept in its turn once it has, when the person leaves or the host closes`() = runBlocking {
         val other = storeIn(folder.root)
         assertTrue(other.tryLock())
-        val host = host { reply() }
-        host.foreground()
-        host.fallsBack(FallbackReason.StoreInUse)
-        val arriving = File(folder.root, "control/arriving")
-        assertTrue(arriving.deleteRecursively())
-        host.openLink("app:late")
-        host.hasLooked()
-        assertTrue(other.entries {}.isEmpty())
-        assertTrue(arriving.mkdirs())
-        host.close()
-        withTimeout(15_000) { host.stopped.await() }
-        assertEquals(mapOf("link" to "app:late"), other.entries {}.single().value)
+        for (closes in listOf(true, false)) {
+            val host = host { reply() }
+            host.foreground()
+            host.fallsBack(FallbackReason.StoreInUse)
+            val arriving = File(folder.root, "control/arriving")
+            assertTrue(arriving.deleteRecursively())
+            host.openLink("app:late")
+            host.hasLooked()
+            assertTrue(other.entries {}.isEmpty())
+            assertTrue(arriving.mkdirs())
+            host.openLink("app:newer")
+            if (closes) {
+                host.close()
+                withTimeout(15_000) { host.stopped.await() }
+            } else {
+                host.background()
+                host.hasLooked()
+                device.pass(8_000)
+                host.hasLooked()
+            }
+            assertEquals(listOf("app:late", "app:newer"), other.entries {}.map { (it.value as Map<*, *>)["link"] })
+            other.entries {}.forEach(other::delete)
+        }
         other.unlock()
     }
 

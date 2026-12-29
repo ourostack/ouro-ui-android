@@ -105,7 +105,7 @@ internal class HostRuntime(
     /** Links and pushes the inbox had no room for. They are only here, and go when a brain has answered them. */
     private val unwritten = LinkedHashMap<String, Unwritten>()
     private var lockAskedAt: Long? = null
-    private var lockFault = false
+    private var lockFault: Exception? = null
     private var busyTold = false
     private var lastClock = 0L
     private var lastClockNow = Long.MIN_VALUE
@@ -129,7 +129,7 @@ internal class HostRuntime(
         if (closing) return@post
         backSince = null
         handOverAt = null
-        if (!opened) return@post openForPerson()
+        if (!opened) return@post openIfItCan()
         refreshDevice()
         if (!decisions.inForeground) life("foreground")
     }
@@ -145,7 +145,7 @@ internal class HostRuntime(
     fun close() = post {
         closing = true
         if (opened) return@post life("closing")
-        link?.let { keepOrTell(mapOf("link" to it)) }
+        link?.let(::writeLink)
         link = null
         finish()
     }
@@ -155,9 +155,9 @@ internal class HostRuntime(
         val taken = post {
             if (opened) return@post call("link", value)
             val earlier = if (closing) value else link.also { link = value }
-            earlier?.let { keepOrTell(mapOf("link" to it)) }
+            earlier?.let(::writeLink)
         }
-        if (!taken) keepOrTell(mapOf("link" to value))
+        if (!taken) runCatching { keep(mapOf("link" to value)) }.onFailure(::tellOfLink)
     }
 
     /** The brain hears of it. One whose reply asks for nothing had no use for it, and then Android does what it does for back. */
@@ -177,7 +177,7 @@ internal class HostRuntime(
 
     /**
      * Gives the brain [value]. Ends with true once the brain has answered it and, in the back, once the work that began is
-     * done too; or with false once it is left in the inbox for the next brain. Throws when it couldn't be put there either.
+     * done too; or with false once it is left in the inbox for the next brain. Throws when it couldn't be put there.
      * Stopping the wait means the system's time is up: the store is let go at once, and what isn't answered stays there.
      */
     suspend fun push(value: Any?): Boolean {
@@ -185,8 +185,11 @@ internal class HostRuntime(
         val taken = post {
             pushes += mine
             try {
-                if (opened) refreshDevice() else if (!closing) open()
-                if (opened) call("push", value, mine.id) else keep(mapOf("push" to value), mine.id)
+                if (opened) refreshDevice() else if (!closing) openIfItCan()
+                if (opened) return@post call("push", value, mine.id)
+                keep(mapOf("push" to value), mine.id)
+                // A host that is closing ends it once it has closed.
+                if (!closing) mine.done.complete(false)
             } catch (failure: Exception) {
                 mine.done.completeExceptionally(failure)
                 throw failure
@@ -210,7 +213,7 @@ internal class HostRuntime(
         val done = CompletableDeferred<Boolean>()
     }
 
-    private class Unwritten(var entry: InboxEntry, val why: Throwable)
+    private class Unwritten(var entry: InboxEntry, val place: String, val why: Throwable)
 
     private fun end(push: Push) {
         if (push.done.isCompleted) return
@@ -226,11 +229,13 @@ internal class HostRuntime(
     }
 
     /** Puts [entry] in the inbox, or remembers why it couldn't. */
-    private fun write(entry: InboxEntry): Result<Unit> =
+    private fun write(entry: InboxEntry): Result<Unit> {
+        val place = unwritten[entry.id]?.place ?: HostStore.placeFor(device.now())
         // Even an append that fails can have left its file.
-        runCatching { if (!store.has(entry.id)) store.append(entry, device.now()) }
+        return runCatching { if (!store.has(entry.id)) store.append(entry, place) }
             .onSuccess { unwritten.remove(entry.id) }
-            .onFailure { unwritten[entry.id] = Unwritten(entry, it) }
+            .onFailure { unwritten[entry.id] = Unwritten(entry, place, it) }
+    }
 
     private fun writeUnwritten() = unwritten.values.toList().forEach { write(it.entry) }
 
@@ -239,16 +244,18 @@ internal class HostRuntime(
 
     private fun readStore(): StoreState {
         writeUnwritten()
-        val saved = store.read { tell(it) }
-        return saved.copy(inbox = saved.inbox + unwritten.values.map { it.entry })
+        return store.read(unwritten.values.associate { it.place to it.entry }) { tell(it) }
     }
 
     /** What comes once this host has closed is for the next one. */
     private fun keep(value: Json, id: String = UUID.randomUUID().toString()) = store.append(InboxEntry(id, value), device.now())
 
-    private fun keepOrTell(value: Json) {
-        runCatching { keep(value) }.onFailure { tell("a link couldn't be kept: $it", it) }
+    /** For a link that came before the host opened. One there is no room for is tried again. */
+    private fun writeLink(value: String) {
+        write(InboxEntry(UUID.randomUUID().toString(), mapOf("link" to value))).onFailure(::tellOfLink)
     }
+
+    private fun tellOfLink(why: Throwable) = tell("a link couldn't be kept: $why", why)
 
     private fun lookAtPushes() {
         // Another process has the store. That one hears of these, or the next brain here does.
@@ -284,22 +291,20 @@ internal class HostRuntime(
             try {
                 next?.invoke()
                 if (stopped.isCompleted) continue
-                if (opened) look() else if (next == null) openForPerson()
+                if (opened) look() else if (next == null) openIfItCan()
             } catch (failure: Exception) {
                 tell("the host: $failure", failure)
             }
         }
     }
 
-    /** A store that can't be opened is tried again while the person looks. */
-    private fun openForPerson() {
-        tryLock()
-        if (!lockFault) open()
+    /** When the store can't be opened the host hasn't either: the next call tries again, and so does [loop] while the person looks. */
+    private fun openIfItCan() {
+        val locked = tryLock()
+        if (lockFault == null) open(locked)
     }
 
-    private fun open() {
-        // Before anything else: when this throws the host hasn't opened, and the next call tries again.
-        val locked = store.tryLock()
+    private fun open(locked: Boolean) {
         opened = true
         val inBack = !windowUp
         lastClock = device.awake()
@@ -331,7 +336,7 @@ internal class HostRuntime(
                 val now = device.now()
                 step(HostInput.LockAcquired(now, readStore(), start(now, null)))
                 lookInInbox()
-            } else if (!busyTold && !lockFault && awake - askedAt >= LOCK_BUSY_MS) {
+            } else if (!busyTold && lockFault == null && awake - askedAt >= LOCK_BUSY_MS) {
                 busyTold = true
                 step(HostInput.LockBusy(device.now()))
             }
@@ -366,10 +371,10 @@ internal class HostRuntime(
 
     /** A lock that can't even be tried is no other process's, but the wait for it goes on and ends the same way. */
     private fun tryLock(): Boolean = try {
-        store.tryLock().also { lockFault = false }
+        store.tryLock().also { lockFault = null }
     } catch (failure: Exception) {
-        if (!lockFault) tell("the store can't be opened: $failure", failure)
-        lockFault = true
+        if (lockFault == null) tell("the store can't be opened: $failure", failure)
+        lockFault = failure
         false
     }
 
@@ -412,7 +417,7 @@ internal class HostRuntime(
             step(HostInput.TakeoverAsked(device.now()))
         }
         val found = store.entries { tell(it) }
-        ownEntries.retainAll(found.map { it.id }.toSet())
+        ownEntries.retainAll(found.map { it.id }.toSet() + unwritten.keys)
         val known = decisions.inbox.map { it.id }.toSet()
         for (entry in found) if (entry.id !in known && entry.id !in ownEntries) step(HostInput.InboxArrived(entry, device.now()))
     }
@@ -478,6 +483,8 @@ internal class HostRuntime(
             is HostEffect.Lock -> when (effect.action) {
                 LockAction.Release -> {
                     lockAskedAt = null
+                    // The system can end this process from here on without a word.
+                    writeUnwritten()
                     store.unlock()
                     handOverAt = null
                 }

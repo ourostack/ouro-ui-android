@@ -99,7 +99,11 @@ internal class HostStore(
 
     /** What the store says now. Needs the lock. */
     @Synchronized
-    fun read(problem: (String) -> Unit): StoreState {
+    fun read(problem: (String) -> Unit): StoreState = read(emptyMap(), problem)
+
+    /** The same, with the entries that are only in memory, each under its place. */
+    @Synchronized
+    fun read(unwritten: Map<String, InboxEntry>, problem: (String) -> Unit): StoreState {
         val saved = runCatching { HostMessages.obj(ComposedJson.parse(state.readText())) }.getOrNull().orEmpty()
         revision = saved["revision"] as? Long ?: 0
         starts = (saved["starts"] as? Long ?: 0).toInt()
@@ -107,7 +111,7 @@ internal class HostStore(
         making.listFiles()?.forEach { it.delete() }
         arriving.listFiles { file -> file.lastModified() < System.currentTimeMillis() - 3_600_000 }?.forEach { it.delete() }
         inbox.listFiles { file -> file.name.startsWith(ASK) }?.forEach { it.delete() }
-        return StoreState(revision, starts, entries(problem))
+        return StoreState(revision, starts, entries(unwritten, problem))
     }
 
     @Synchronized
@@ -190,9 +194,11 @@ internal class HostStore(
     // ---- The inbox
 
     /** Leaves an entry. This needs no lock, because each entry is a file of its own. */
-    fun append(entry: InboxEntry, now: Long) {
-        val name = "%020d-%06d-%s%s".format(java.util.Locale.ROOT, now, nextEntry(), nameFor(entry.id), ENTRY)
-        move(prepare(arriving, written(entry), sync = true), File(inbox, name))
+    fun append(entry: InboxEntry, now: Long): Unit = append(entry, placeFor(now))
+
+    /** Leaves an entry in the [place] it was given when it came, however late it is written. */
+    fun append(entry: InboxEntry, place: String) {
+        move(prepare(arriving, written(entry), sync = true), File(inbox, "$place-${nameFor(entry.id)}$ENTRY"))
         syncFolder(inbox)
     }
 
@@ -214,12 +220,17 @@ internal class HostStore(
     }
 
     /** Every entry, in the order they came. */
-    fun entries(problem: (String) -> Unit): List<InboxEntry> = entryFiles().mapNotNull { file ->
+    fun entries(problem: (String) -> Unit): List<InboxEntry> = entries(emptyMap(), problem)
+
+    private fun entries(unwritten: Map<String, InboxEntry>, problem: (String) -> Unit): List<InboxEntry> =
+        (saved(problem) + unwritten.toList()).sortedBy { it.first }.map { it.second }
+
+    private fun saved(problem: (String) -> Unit): List<Pair<String, InboxEntry>> = entryFiles().mapNotNull { file ->
         val saved = runCatching { HostMessages.obj(ComposedJson.parse(file.readText())) }.getOrNull()
         val id = saved?.get("id") as? String
         when {
             id != null && saved.containsKey("value") ->
-                InboxEntry(id, saved["value"], (saved["tries"] as? Long)?.toInt()?.takeIf { saved["app"] == appVersion })
+                file.name to InboxEntry(id, saved["value"], (saved["tries"] as? Long)?.toInt()?.takeIf { saved["app"] == appVersion })
             // Another process gave it to its brain between the list and the read.
             !file.exists() -> null
             else -> { problem("an inbox entry can't be read"); null }
@@ -274,6 +285,9 @@ internal class HostStore(
         private var entriesMade = 0
 
         private fun nextEntry() = synchronized(heldHere) { ++entriesMade % 1_000_000 }
+
+        /** What an entry's file name starts with. Sorted, these are in the order the entries came. */
+        fun placeFor(now: Long): String = "%020d-%06d".format(java.util.Locale.ROOT, now, nextEntry())
 
         /** A file name for any text at all. */
         private fun nameFor(text: String) =
