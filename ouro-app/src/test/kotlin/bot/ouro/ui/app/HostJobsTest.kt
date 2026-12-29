@@ -13,6 +13,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -43,9 +44,9 @@ class HostJobsTest {
     private fun jobs(
         requests: Requests = HttpRequests(),
         limits: Map<String, Long> = emptyMap(),
-        action: (suspend (String, Any?) -> Any?)? = null,
-        own: Map<String, suspend (Any?) -> Any?> = emptyMap(),
-    ) = HostJobs(scope, Dispatchers.IO, store, requests, action, own, limits, {}, { id, _, answer -> answers += id to answer }, { id, _ -> late += id })
+        action: (suspend (String, Any?, String?) -> Any?)? = null,
+        own: Map<String, AppJob> = emptyMap(),
+    ) = HostJobs(scope, Dispatchers.IO, store, requests, action, own, limits, { _, _ -> }, { id, _, answer -> answers += id to answer }, { id, _ -> late += id })
 
     private fun HostJobs.ask(kind: String, input: Any?, id: String = kind) = start(mapOf("id" to id, "kind" to kind, "input" to input), 1)
     private fun next() = answers.poll(10, TimeUnit.SECONDS) ?: error("no answer came")
@@ -54,8 +55,24 @@ class HostJobsTest {
     private fun request(url: String, vararg more: Pair<String, Any?>) =
         mapOf("url" to url, "method" to "GET", "headers" to emptyMap<String, Any?>(), "retryable" to false) + more
 
+    @Test fun `a job's time stands still while it asks the person`() {
+        val slow = AppJob { _, asking ->
+            asking.value++
+            delay(1_500)
+            asking.value--
+            "chosen"
+        }
+        val hangs = AppJob { _, _ -> awaitCancellation() }
+        val jobs = jobs(limits = mapOf("App.pick" to 500, "App.hang" to 500), own = mapOf("App.pick" to slow, "App.hang" to hangs))
+        jobs.ask("App.pick", null)
+        assertEquals("App.pick" to ok("chosen"), next())
+        assertTrue(late.isEmpty())
+        jobs.ask("App.hang", null)
+        assertEquals("App.hang", late.poll(10, TimeUnit.SECONDS))
+    }
+
     @Test fun `each job answers in the shape core gives it`() {
-        val jobs = jobs(action = { name, input -> listOf(name, input) }, own = mapOf("Mine" to { it }))
+        val jobs = jobs(action = { name, input, _ -> listOf(name, input) }, own = mapOf("Mine" to AppJob { input, _ -> input }))
         val asked = listOf(
             Triple("file-write", mapOf("path" to "/a", "bytes" to "aGk="), ok(null)),
             Triple("file-read", mapOf("path" to "/a"), ok("aGk=")),

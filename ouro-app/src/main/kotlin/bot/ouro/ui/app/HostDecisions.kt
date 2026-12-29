@@ -57,6 +57,9 @@ internal class HostDecisions(private val screen: ScreenRules) {
     /** Whether a message is with the brain, so its ten seconds are running. */
     val isAsking get() = active != null
 
+    /** Whether a link or a push kept under this id still waits here for a brain's answer. */
+    fun waitsHere(id: String) = activeCall?.keepAs == id || queue.any { it is QueuedCall && it.keepAs == id }
+
     private var backWork = false
     private var nextStart: Json? = null
     private var openedWith: OpenedWith? = null

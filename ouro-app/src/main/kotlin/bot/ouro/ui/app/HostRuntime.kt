@@ -11,6 +11,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -19,7 +20,6 @@ import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -40,7 +40,13 @@ internal interface HostDevice {
     /** Tells [changed] whenever [folder] gets a file, from any process, until closed. */
     fun watch(folder: java.io.File, changed: () -> Unit): Closeable
 
-    /** Ends this process. A brain that stopped can't be ended any other way, and the next launch is its new start. */
+    /** Tells [changed] when anything [describe] gives may have changed, until closed. */
+    fun watchChanges(changed: () -> Unit): Closeable = Closeable {}
+
+    /**
+     * Ends this process, unless it is doing something else for the person. A brain that stopped can't be ended any other
+     * way, and the next launch is its new start.
+     */
     fun endProcess()
 }
 
@@ -72,7 +78,9 @@ internal class HostRuntime(
     private val newBrain: () -> OuroBrain,
     rules: ScreenRules,
     work: CoroutineDispatcher,
-    private val problem: (String) -> Unit,
+    private val problem: (what: String, cause: Throwable?) -> Unit,
+    /** The host this store had before. It has the store until it has stopped. */
+    private val after: Deferred<Unit>? = null,
     makeJobs: (HostRuntime, CoroutineScope) -> HostJobs,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + work.limitedParallelism(1))
@@ -84,14 +92,13 @@ internal class HostRuntime(
     val screen = MutableStateFlow<HostScreen>(HostScreen.Nothing)
     val signals = MutableSharedFlow<HostSignal>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
-    /** Whether the host has the lock, or wants it. Work in the back is over once it doesn't. */
-    val busy = MutableStateFlow(false)
     val stopped = CompletableDeferred<Unit>()
 
     // Only the loop touches these.
     private var opened = false
     private var link: String? = null
     private var watching: Closeable? = null
+    private var watchingDevice: Closeable? = null
     private var told: Json = emptyMap()
     private val ownEntries = HashSet<String>()
     private var lockAskedAt: Long? = null
@@ -101,7 +108,8 @@ internal class HostRuntime(
     private var asked: Json? = null
     private var startSentAt: Long? = null
     private var backSince: Long? = null
-    private var workers = 0
+    private val pushes = ArrayList<Push>()
+    private var pressOrigin: String? = null
     private var windowUp = false
     private var endAt: Long? = null
     private var closing = false
@@ -135,16 +143,13 @@ internal class HostRuntime(
     /** The link the app was opened with goes in `start`. A later one is a message of its own. */
     fun openLink(value: String) = post { if (opened) call("link", value) else link = value }
 
-    fun push(value: Any?) = post {
-        if (!opened) open(inBack = true)
-        call("push", value)
-    }
-
-    /** The brain hears of it. One that leaves the screen as it was had no use for it, so the app goes to the back as Android would have done. */
+    /** The brain hears of it. One whose reply asks for nothing had no use for it, and then Android does what it does for back. */
     fun back() = post {
-        if (screen.value is HostScreen.Tree) message("device", "change" to "back") else signals.tryEmit(HostSignal.Leave)
+        if (screen.value is HostScreen.Tree && store.holdsLock) message("device", "change" to "back") else signals.tryEmit(HostSignal.Leave)
     }
-    fun deviceChanged() = post { if (opened && decisions.inForeground) refreshDevice() }
+    
+    fun deviceChanged() = post { if (opened && (decisions.inForeground || store.holdsLock)) refreshDevice() }
+
     fun carryOn() = post { step(HostInput.CarryOn(device.now())) }
     fun event(id: String, event: String, value: Json?, origin: String?, drawn: Json) {
         val now = device.now()
@@ -153,31 +158,52 @@ internal class HostRuntime(
         post { step(HostInput.Event(message, drawn)) }
     }
 
-    /** Keeps the app working in the back until there is nothing left to do. Stopping it means the system's time is up. */
-    suspend fun workInBack() {
-        val ready = CompletableDeferred<Unit>()
+    /**
+     * Gives the brain [value]. Ends with true once the brain has answered it and, in the back, once the work that began is
+     * done too; or with false once it is kept in the inbox for the next brain. Stopping the wait means the system's time is
+     * up: the store is let go at once, and what isn't answered is kept.
+     */
+    suspend fun push(value: Any?): Boolean {
+        val mine = Push(UUID.randomUUID().toString(), device.awake())
         post {
-            workers++
-            if (!opened) open(inBack = true)
-            busy.value = decisions.lock != HostDecisions.LockState.Released
-            ready.complete(Unit)
+            pushes += mine
+            if (!opened) open(inBack = true) else refreshDevice()
+            call("push", value, mine.id)
         }
-        var done = false
         try {
-            ready.await()
-            busy.first { !it }
-            done = true
+            return mine.done.await()
         } finally {
             post {
-                workers--
-                if (!done && workers == 0) step(HostInput.TimeUp(device.now()))
+                pushes -= mine
+                if (!mine.done.isCompleted && pushes.isEmpty()) step(HostInput.TimeUp(device.now()))
             }
+        }
+    }
+
+    private class Push(val id: String, val since: Long, val done: CompletableDeferred<Boolean> = CompletableDeferred())
+
+    private fun lookAtPushes() {
+        // Another process has the store. That one hears of these, or the next brain here does.
+        if (pushes.isNotEmpty() && !decisions.inForeground && !store.holdsLock && decisions.lock == HostDecisions.LockState.Waiting &&
+            pushes.all { device.awake() - it.since >= LOCK_BUSY_MS }
+        ) step(HostInput.TimeUp(device.now()))
+        for (push in pushes) {
+            if (decisions.waitsHere(push.id)) continue
+            val kept = decisions.inbox.any { it.id == push.id }
+            val nobodyWorks = decisions.lock == HostDecisions.LockState.Released || decisions.phase == HostDecisions.Phase.Fallback
+            if (!kept && (decisions.inForeground || nobodyWorks)) push.done.complete(true)
+            else if (kept && nobodyWorks) push.done.complete(false)
         }
     }
 
     // ---- The loop
 
-    init { scope.launch { loop() } }
+    init {
+        scope.launch {
+            after?.await()
+            loop()
+        }
+    }
 
     private fun post(what: () -> Unit) { mail.trySend(what) }
 
@@ -191,7 +217,7 @@ internal class HostRuntime(
                 next?.invoke()
                 if (opened && !stopped.isCompleted) look()
             } catch (failure: Exception) {
-                tell("the host: $failure")
+                tell("the host: $failure", failure)
             }
         }
     }
@@ -201,11 +227,12 @@ internal class HostRuntime(
         lastClock = device.awake()
         if (inBack) backSince = lastClock
         watching = device.watch(store.inbox) { post { lookInInbox() } }
+        watchingDevice = device.watchChanges(::deviceChanged)
         told = device.describe()
         val now = device.now()
         val id = UUID.randomUUID().toString()
         if (store.tryLock()) {
-            step(HostInput.Open(HostPlatform.Phone, now, store.read(::tell), start(now, link), keepAs = link?.let { id }, inBack = inBack))
+            step(HostInput.Open(HostPlatform.Phone, now, store.read { tell(it) }, start(now, link), keepAs = link?.let { id }, inBack = inBack))
         } else {
             val errand = link?.let { InboxEntry(id, mapOf("link" to it)) }
             busyTold = true
@@ -224,7 +251,7 @@ internal class HostRuntime(
                 backSince = if (windowUp) null else awake
                 if ((screen.value as? HostScreen.Fallback)?.reason == FallbackReason.StoreInUse) screen.value = HostScreen.Nothing
                 val now = device.now()
-                step(HostInput.LockAcquired(now, store.read(::tell), start(now, null)))
+                step(HostInput.LockAcquired(now, store.read { tell(it) }, start(now, null)))
                 lookInInbox()
             } else if (!busyTold && awake - askedAt >= LOCK_BUSY_MS) {
                 busyTold = true
@@ -243,13 +270,18 @@ internal class HostRuntime(
             backSince = null
             step(HostInput.TimeUp(device.now()))
         }
+        lookAtPushes()
         // On its fallback page there is no brain left to tell, only saves to wait for.
         if (closing && decisions.phase == HostDecisions.Phase.Fallback && !store.holdsLock) return finish()
         // Nothing can start again in this process, so it goes once nobody is looking and nothing is running.
         val page = (screen.value as? HostScreen.Fallback)?.reason
-        val over = page != null && page != FallbackReason.StoreInUse && !windowUp && workers == 0 && !store.holdsLock
+        val over = page != null && page != FallbackReason.StoreInUse && !windowUp && pushes.isEmpty() && !store.holdsLock
         endAt = if (over) endAt ?: (awake + END_PROCESS_MS) else null
-        endAt?.let { if (awake >= it) device.endProcess() }
+        if (endAt?.let { awake >= it } == true) {
+            device.endProcess()
+            // It is still here, because something else in it works for the person.
+            endAt = awake + 10 * END_PROCESS_MS
+        }
     }
 
     private fun untilNextLook(): Long {
@@ -274,14 +306,14 @@ internal class HostRuntime(
      */
     private fun untilTimeUp(): Long {
         val since = backSince ?: return Long.MAX_VALUE
-        if (workers > 0 || decisions.inForeground || !store.holdsLock) return Long.MAX_VALUE
+        if (pushes.isNotEmpty() || decisions.inForeground || !store.holdsLock) return Long.MAX_VALUE
         return maxOf(0, since + BACK_MS - device.awake())
     }
 
     private fun lookInInbox() {
         if (!opened || stopped.isCompleted) return
         if (store.holdsLock && store.takeAsk()) step(HostInput.TakeoverAsked(device.now()))
-        val found = store.entries(::tell)
+        val found = store.entries { tell(it) }
         ownEntries.retainAll(found.map { it.id }.toSet())
         val known = decisions.inbox.map { it.id }.toSet()
         for (entry in found) if (entry.id !in known && entry.id !in ownEntries) step(HostInput.InboxArrived(entry, device.now()))
@@ -297,8 +329,8 @@ internal class HostRuntime(
 
     private fun life(state: String) = message("life", "state" to state)
 
-    private fun call(change: String, value: Any?) =
-        step(HostInput.Message(envelope(device.now(), "device", "change" to change, "value" to value), UUID.randomUUID().toString()))
+    private fun call(change: String, value: Any?, id: String = UUID.randomUUID().toString()) =
+        step(HostInput.Message(envelope(device.now(), "device", "change" to change, "value" to value), id))
 
     private fun refreshDevice() {
         val before = told
@@ -321,22 +353,26 @@ internal class HostRuntime(
             try {
                 perform(effect)
             } catch (failure: Exception) {
-                tell("$effect".substringBefore('(') + ": $failure")
+                tell("$effect".substringBefore('(') + ": $failure", failure)
             }
         }
-        busy.value = decisions.lock != HostDecisions.LockState.Released
         if (decisions.phase == HostDecisions.Phase.Stopped) finish()
     }
 
     private fun replied(reply: Any?, generation: Int) {
         val wasBack = asked?.let { it["type"] == "device" && it["change"] == "back" } == true
+        pressOrigin = asked?.takeIf { it["type"] == "event" }?.get("origin") as? String
         val before = screen.value
         asked = null
         step(HostInput.Reply(reply, generation, device.now()))
-        // A new screen it couldn't draw is still an answer to the press.
-        val tree = HostMessages.obj(reply)?.get("tree")
+        pressOrigin = null
+        if (!wasBack || !decisions.inForeground) return
+        // A brain that saves or reads first, or draws what can't be drawn, is still answering the press.
+        val said = HostMessages.obj(reply)
+        val tree = said?.get("tree")
         val unmoved = tree == null || (before as? HostScreen.Tree)?.let { same(it.tree, tree) } == true
-        if (wasBack && unmoved && decisions.inForeground) signals.tryEmit(HostSignal.Leave)
+        val asksNothing = said?.get("focus") == null && said?.get("say") == null && (said?.get("jobs") as? List<*>).isNullOrEmpty()
+        if (unmoved && asksNothing) signals.tryEmit(HostSignal.Leave)
     }
 
     private fun perform(effect: HostEffect) {
@@ -366,7 +402,7 @@ internal class HostRuntime(
                 brain?.drop()
                 brain = null
             }
-            is HostEffect.StartJob -> jobs.start(effect.job, effect.generation)
+            is HostEffect.StartJob -> jobs.start(effect.job, effect.generation, pressOrigin)
             is HostEffect.CancelJob -> jobs.cancel(effect.id, effect.generation)
             is HostEffect.Inbox -> when (effect.action) {
                 InboxAction.Append -> {
@@ -395,7 +431,7 @@ internal class HostRuntime(
     fun jobTimeout(id: String, generation: Int) = post { step(HostInput.JobTimeout(id, generation, device.now())) }
 
     /** Tells the app's error report. A fault in that is the app's own, and must not stop the host. */
-    fun tell(what: String) { runCatching { problem(what) } }
+    fun tell(what: String, cause: Throwable? = null) { runCatching { problem(what, cause) } }
 
     private fun finish() {
         if (finishing) return
@@ -407,8 +443,10 @@ internal class HostRuntime(
         brain = null
         watching?.close()
         watching = null
+        watchingDevice?.close()
+        watchingDevice = null
         store.unlock()
-        busy.value = false
+        for (push in pushes) push.done.complete(decisions.inbox.none { it.id == push.id })
         stopped.complete(Unit)
         mail.close()
         scope.cancel()
@@ -433,7 +471,7 @@ internal class HostRuntime(
                 if (!dropped) post { replied(parsed, generation) }
             } catch (failure: Throwable) {
                 if (!dropped) post {
-                    tell("the app's shared code stopped: $failure")
+                    tell("the app's shared code stopped: $failure", failure)
                     val now = device.now()
                     step(HostInput.BrainFault(generation, now, start(now, null)))
                 }
@@ -461,6 +499,6 @@ internal class HostRuntime(
         const val BACK_MS = 8_000L
 
         /** Long enough for Android to save where the person was, and for work in the back to report that it ended. */
-        const val END_PROCESS_MS = 2_000L
+        const val END_PROCESS_MS = 1_000L
     }
 }

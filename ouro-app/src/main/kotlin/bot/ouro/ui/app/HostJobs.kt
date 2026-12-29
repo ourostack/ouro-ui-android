@@ -8,13 +8,20 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Sends one request. [stopWith] is given what ends it early, from another thread. */
 internal fun interface Requests {
     fun send(input: Json, stopWith: (() -> Unit) -> Unit): Json
+}
+
+/** One of an app's own jobs. It counts [asking] up while it waits for the person, and down again after. */
+internal fun interface AppJob {
+    suspend fun run(input: Any?, asking: MutableStateFlow<Int>): Any?
 }
 
 /**
@@ -28,15 +35,18 @@ internal class HostJobs(
     private val work: CoroutineDispatcher,
     private val store: HostStore,
     private val requests: Requests,
-    private val action: (suspend (name: String, input: Any?) -> Any?)?,
-    private val appJobs: Map<String, suspend (input: Any?) -> Any?>,
+    private val action: (suspend (name: String, input: Any?, origin: String?) -> Any?)?,
+    private val appJobs: Map<String, AppJob>,
     limits: Map<String, Long>,
-    private val problem: (String) -> Unit,
+    private val problem: (what: String, cause: Throwable?) -> Unit,
     private val result: (id: String, generation: Int, answer: Json) -> Unit,
     private val timeout: (id: String, generation: Int) -> Unit,
 ) {
-    private class Running(val save: Save) {
+    private class Running(val save: Save, val origin: String?) {
         var work: Job? = null
+
+        /** How many questions to the person are open. The job's time stands still for those. */
+        val asking = MutableStateFlow(0)
 
         /** The store is done with this job: it ended, or it was stopped and so can't change anything. */
         val over = CompletableDeferred<Unit>()
@@ -53,17 +63,18 @@ internal class HostJobs(
     /** What a brain may ask of this app. */
     val capabilities: List<String> = (LIMITS.keys - (if (action == null) setOf("action") else emptySet())).toList() + appJobs.keys
 
-    fun start(job: Json, generation: Int) {
+    /** [origin] is how the person's press that asked for this arrived, or null when it was no press. */
+    fun start(job: Json, generation: Int, origin: String? = null) {
         val id = job["id"] as String
         val kind = job["kind"] as String
         val turn = turnOf(kind, job["input"])
-        val item = Running(Save())
+        val item = Running(Save(), origin)
         val before = turn?.let { turns[it] }.orEmpty().filter { !it.isCompleted }
         running[generation to id] = item
         val work = scope.launch(work) {
             before.forEach { it.await() }
             val timer = launch {
-                delay(limits[kind] ?: APP_JOB_LIMIT)
+                workFor(limits[kind] ?: APP_JOB_LIMIT, item)
                 timeout(id, generation)
             }
             val answer = answerTo(kind, job["input"], item)
@@ -94,6 +105,17 @@ internal class HostJobs(
 
     fun stopAll() { for ((generation, id) in running.keys.toList()) cancel(id, generation) }
 
+    /** Ends once [item] has worked this long, not counting while it asks the person something. */
+    private suspend fun workFor(milliseconds: Long, item: Running) {
+        var left = milliseconds
+        while (left > 0) {
+            item.asking.first { it == 0 }
+            val from = System.nanoTime()
+            withTimeoutOrNull(left) { item.asking.first { it > 0 } } ?: return
+            left -= (System.nanoTime() - from) / 1_000_000
+        }
+    }
+
     private suspend fun answerTo(kind: String, input: Any?, item: Running): Json = try {
         mapOf("ok" to true, "value" to run(kind, input, item))
     } catch (failure: CancellationException) {
@@ -101,12 +123,12 @@ internal class HostJobs(
     } catch (failure: Throwable) {
         // Running out of memory over one large file is that job's failure too: what it held is let go of here.
         if (failure is VirtualMachineError && failure !is OutOfMemoryError) throw failure
-        if (failure !is JobFailed) problem("$kind: $failure")
+        if (failure !is JobFailed) problem("$kind: $failure", failure)
         mapOf("ok" to false, "error" to HostStore.reasonFor(failure, reading = kind.endsWith("-read")))
     }
 
     private suspend fun run(kind: String, input: Any?, item: Running): Any? {
-        appJobs[kind]?.let { return it(input) }
+        appJobs[kind]?.let { return it.run(input, item.asking) }
         val fields = HostMessages.obj(input).orEmpty()
         fun text(name: String) = fields[name] as String
         fun bytes() = Base64.decode(text("bytes"))
@@ -127,7 +149,7 @@ internal class HostJobs(
                 if (count > MOST_RANDOM_BYTES) throw JobFailed("refused")
                 Base64.encode(ByteArray(count.toInt()).also { SecureRandom().nextBytes(it) })
             }
-            "action" -> (action ?: throw JobFailed("unsupported"))(text("name"), fields["input"])
+            "action" -> (action ?: throw JobFailed("unsupported"))(text("name"), fields["input"], item.origin)
             else -> throw JobFailed("unsupported")
         }
     }

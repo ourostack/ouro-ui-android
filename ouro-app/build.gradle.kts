@@ -1,6 +1,7 @@
 // The Android host for an app's shared code. A preview: core's app-host decision says when it stops being one.
 plugins {
     alias(libs.plugins.android.library)
+    alias(libs.plugins.compose.compiler)
     `maven-publish`
 }
 
@@ -12,11 +13,14 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    buildFeatures { compose = true }
     publishing { singleVariant("release") { withSourcesJar() } }
 }
 
 dependencies {
     api(project(":ouro-hx"))
+    api(libs.androidx.activity.compose)
+    implementation(libs.kotlinx.coroutines.android)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
 }
