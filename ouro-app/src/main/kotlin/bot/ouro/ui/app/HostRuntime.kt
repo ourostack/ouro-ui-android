@@ -96,11 +96,17 @@ internal class HostRuntime(
 
     // Only the loop touches these.
     private var opened = false
-    private var link: String? = null
+
+    /** The first link to come before the host opened, until it opens. */
+    private var link: Link? = null
+    private var linkCame = false
     private var watching: Closeable? = null
     private var watchingDevice: Closeable? = null
     private var told: Json = emptyMap()
     private val ownEntries = HashSet<String>()
+
+    /** Where in the inbox each thing that isn't written yet goes, so that writing it late doesn't put it behind newer ones. */
+    private val places = HashMap<String, String>()
 
     /** Links and pushes the inbox had no room for. They are only here, and go when a brain has answered them. */
     private val unwritten = LinkedHashMap<String, Unwritten>()
@@ -136,7 +142,7 @@ internal class HostRuntime(
 
     fun background() = post {
         windowUp = false
-        if (!opened) return@post
+        if (!opened) return@post keepLinks()
         // With its window still up, an app that has handed its store over can be waiting for it again.
         backSince = device.awake()
         if (decisions.inForeground) life("background")
@@ -145,8 +151,7 @@ internal class HostRuntime(
     fun close() = post {
         closing = true
         if (opened) return@post life("closing")
-        link?.let(::writeLink)
-        link = null
+        keepLinks()
         finish()
     }
 
@@ -154,8 +159,10 @@ internal class HostRuntime(
     fun openLink(value: String) {
         val taken = post {
             if (opened) return@post call("link", value)
-            val earlier = if (closing) value else link.also { link = value }
-            earlier?.let(::writeLink)
+            val came = Link(value)
+            places[came.id] = HostStore.placeFor(device.now())
+            if (closing || linkCame) writeLink(came) else link = came
+            linkCame = true
         }
         if (!taken) runCatching { keep(mapOf("link" to value)) }.onFailure(::tellOfLink)
     }
@@ -187,6 +194,7 @@ internal class HostRuntime(
             try {
                 if (opened) refreshDevice() else if (!closing) openIfItCan()
                 if (opened) return@post call("push", value, mine.id)
+                ownEntries += mine.id
                 keep(mapOf("push" to value), mine.id)
                 // A host that is closing ends it once it has closed.
                 if (!closing) mine.done.complete(false)
@@ -213,7 +221,12 @@ internal class HostRuntime(
         val done = CompletableDeferred<Boolean>()
     }
 
-    private class Unwritten(var entry: InboxEntry, val place: String, val why: Throwable)
+    private class Link(val value: String) {
+        val id = UUID.randomUUID().toString()
+        val entry get() = InboxEntry(id, mapOf("link" to value))
+    }
+
+    private class Unwritten(var entry: InboxEntry, val why: Throwable)
 
     private fun end(push: Push) {
         if (push.done.isCompleted) return
@@ -223,18 +236,25 @@ internal class HostRuntime(
         }
         unwritten[push.id]?.let { write(it.entry) }
         // Its sender is told it is nowhere, so no brain here may be given it after that.
-        val lost = unwritten.remove(push.id)
+        val lost = forget(push.id)
         // One that is gone was answered, here or by the process that had the store.
         if (lost != null) push.done.completeExceptionally(lost.why) else push.done.complete(isGone(push.id))
     }
 
     /** Puts [entry] in the inbox, or remembers why it couldn't. */
     private fun write(entry: InboxEntry): Result<Unit> {
-        val place = unwritten[entry.id]?.place ?: HostStore.placeFor(device.now())
+        val place = places.getOrPut(entry.id) { HostStore.placeFor(device.now()) }
+        // Seen in the inbox, it isn't another process's.
+        ownEntries += entry.id
         // Even an append that fails can have left its file.
         return runCatching { if (!store.has(entry.id)) store.append(entry, place) }
-            .onSuccess { unwritten.remove(entry.id) }
-            .onFailure { unwritten[entry.id] = Unwritten(entry, place, it) }
+            .onSuccess { forget(entry.id) }
+            .onFailure { unwritten[entry.id] = Unwritten(entry, it) }
+    }
+
+    private fun forget(id: String): Unwritten? {
+        places.remove(id)
+        return unwritten.remove(id)
     }
 
     private fun writeUnwritten() = unwritten.values.toList().forEach { write(it.entry) }
@@ -244,15 +264,22 @@ internal class HostRuntime(
 
     private fun readStore(): StoreState {
         writeUnwritten()
-        return store.read(unwritten.values.associate { it.place to it.entry }) { tell(it) }
+        return store.read(unwritten.values.associate { places.getValue(it.entry.id) to it.entry }) { tell(it) }
     }
 
     /** What comes once this host has closed is for the next one. */
     private fun keep(value: Json, id: String = UUID.randomUUID().toString()) = store.append(InboxEntry(id, value), device.now())
 
     /** For a link that came before the host opened. One there is no room for is tried again. */
-    private fun writeLink(value: String) {
-        write(InboxEntry(UUID.randomUUID().toString(), mapOf("link" to value))).onFailure(::tellOfLink)
+    private fun writeLink(link: Link) {
+        write(link.entry).onFailure(::tellOfLink)
+    }
+
+    /** The system can end this process without the host ever having opened. */
+    private fun keepLinks() {
+        link?.let(::writeLink)
+        link = null
+        writeUnwritten()
     }
 
     private fun tellOfLink(why: Throwable) = tell("a link couldn't be kept: $why", why)
@@ -313,15 +340,14 @@ internal class HostRuntime(
         watchingDevice = device.watchChanges(::deviceChanged)
         told = device.describe()
         val now = device.now()
-        val id = UUID.randomUUID().toString()
-        if (locked) {
-            step(HostInput.Open(HostPlatform.Phone, now, readStore(), start(now, link), keepAs = link?.let { id }, inBack = inBack))
-        } else {
-            val errand = link?.let { InboxEntry(id, mapOf("link" to it)) }
-            busyTold = true
-            step(HostInput.Open(HostPlatform.Phone, now, null, start(now, null), errand = errand, inBack = inBack))
-        }
+        val first = link
         link = null
+        if (locked) {
+            step(HostInput.Open(HostPlatform.Phone, now, readStore(), start(now, first?.value), keepAs = first?.id, inBack = inBack))
+        } else {
+            busyTold = true
+            step(HostInput.Open(HostPlatform.Phone, now, null, start(now, null), errand = first?.entry, inBack = inBack))
+        }
     }
 
     /** What is due now, whether or not anything arrived. */
@@ -521,7 +547,7 @@ internal class HostRuntime(
                     store.count(effect.entry)
                 }
                 InboxAction.Delete -> {
-                    unwritten.remove(effect.entry.id)
+                    forget(effect.entry.id)
                     store.delete(effect.entry)
                 }
             }

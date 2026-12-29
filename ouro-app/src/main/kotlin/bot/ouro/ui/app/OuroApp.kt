@@ -77,8 +77,8 @@ class OuroApp(
      *
      * Ends with true once the brain has answered and, with the app in the back, the work that began is done as well.
      * Ends with false when it isn't known to be finished, and what is unfinished is kept for the next brain: when another
-     * process of this app has the store, the store can't be opened, the brain stops, [close] is called first or, with the
-     * app in the back, something the brain asked for in its answer is left out or can't be saved. Throws when it can't be
+     * process of this app has the store, the store can't be opened, the brain stops, [close] is called first, or something
+     * the brain asked for in its answer is left out or, with the app in the back, can't be saved. Throws when it can't be
      * kept, because the phone has no room, say. Cancelling it, as a `CoroutineWorker` does when Android stops it, loses
      * nothing that could be kept: what the brain hadn't answered is there for the next one.
      */

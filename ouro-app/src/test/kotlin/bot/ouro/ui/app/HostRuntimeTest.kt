@@ -493,6 +493,63 @@ class HostRuntimeTest {
         assertTrue(lock.delete())
     }
 
+    @Test fun `links that come before the app opens reach the brain in the order they came`() = runBlocking {
+        val host = host { reply() }
+        for (link in listOf("app:one", "app:two", "app:three")) host.openLink(link)
+        host.foreground()
+        soon("it hears the last") { heard.any { "app:three" in it.toString() } }
+        soon("all are gone") { storeIn(folder.root).entries {}.isEmpty() }
+        assertEquals(listOf("app:one", "app:two", "app:three"), heard.mapNotNull { Regex("app:[a-z]+").find(it.toString())?.value })
+    }
+
+    @Test fun `a link is kept when the person leaves before the store could be opened`() = runBlocking {
+        val host = host { reply() }
+        val lock = File(folder.root, "control/lock")
+        assertTrue(lock.mkdirs())
+        host.openLink("app:one")
+        host.foreground()
+        soon("it says so") { problems.isNotEmpty() }
+        host.background()
+        val here = storeIn(folder.root)
+        soon("kept") { here.entries {}.singleOrNull()?.value == mapOf("link" to "app:one") }
+        host.openLink("app:two")
+        assertTrue(lock.delete())
+        host.foreground()
+        soon("it hears the second") { heard.any { "app:two" in it.toString() } }
+        soon("both are gone") { here.entries {}.isEmpty() }
+        assertEquals(listOf("app:one", "app:two"), heard.mapNotNull { Regex("app:[a-z]+").find(it.toString())?.value })
+    }
+
+    @Test fun `what the host itself writes as it gives up its wait doesn't make it wait again`() = runBlocking {
+        val host = host { reply() }
+        val control = File(folder.root, "control")
+        val away = File(folder.root, "away")
+        val other = storeIn(folder.root)
+        assertTrue(other.tryLock())
+        assertTrue(control.renameTo(away))
+        host.openLink("app:one")
+        host.openLink("app:two")
+        host.hasLooked()
+        assertTrue(away.renameTo(control))
+        val arriving = File(control, "arriving")
+        assertTrue(arriving.deleteRecursively())
+        host.foreground()
+        host.fallsBack(FallbackReason.StoreInUse)
+        assertTrue(arriving.mkdirs())
+        host.background()
+        host.hasLooked()
+        device.pass(8_000)
+        soon("both are kept") { other.entries {}.size == 2 }
+        assertEquals(listOf("app:one", "app:two"), other.entries {}.map { (it.value as Map<*, *>)["link"] })
+        Thread.sleep(500)
+        host.hasLooked()
+        other.unlock()
+        host.hasLooked()
+        assertTrue("it still asks for the store", other.tryLock())
+        assertTrue("it took the store", heard.isEmpty())
+        other.unlock()
+    }
+
     @Test fun `links that come before the store can be opened all reach the brain`() = runBlocking {
         val host = host { reply() }
         val control = File(folder.root, "control")
