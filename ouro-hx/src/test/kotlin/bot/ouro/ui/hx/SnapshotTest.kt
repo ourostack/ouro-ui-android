@@ -97,12 +97,11 @@ class SnapshotTest {
     fun app_screen_in_light_dark_contrast_and_large_text() {
         var setting by mutableStateOf(LIGHT)
         rule.setContent { Gallery(setting, only = "screen", long = setting.fontScale >= 2f) }
-        val wrong = listOf(LIGHT, DARK, CONTRAST, CONTRAST_DARK, TEXT_200).mapNotNull { s ->
+        for (s in listOf(LIGHT, DARK, CONTRAST, CONTRAST_DARK, TEXT_200)) {
             setting = s
             rule.waitForIdle()
-            runCatching { rule.onNodeWithTag("gallery-screen").captureRoboImage("src/test/snapshots/screen-${s.id}.png") }.exceptionOrNull()
+            rule.onNodeWithTag("gallery-screen").captureRoboImage("src/test/snapshots/screen-${s.id}.png")
         }
-        wrong.firstOrNull()?.let { throw it }
     }
 
     @Test
