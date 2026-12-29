@@ -1,23 +1,18 @@
 // One test per case in core's Sheet spec (vendor/core/components/sheet.spec.json), so CI's result names every case and its
-// outcome, as FormCaseTest does for the form components. The case is opened from the keyboard, and the agent tree TalkBack
-// and agents read must be the one the case gives.
+// outcome, as FormCaseTest does for the form components. The case is opened from the keyboard, and must give the agent tree
+// TalkBack and agents read, the words in its slots, its edge of the screen, its hold on the page and its Tab order.
 package bot.ouro.ui.hx
 
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.pressKey
-import androidx.compose.ui.input.key.Key
 import androidx.test.platform.app.InstrumentationRegistry
 import bot.ouro.ui.hx.composed.ComposedJson
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -26,7 +21,6 @@ import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
 
-@OptIn(ExperimentalTestApi::class)
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @Config(qualifiers = "w800dp-h1000dp")
 class SheetCaseTest(private val id: String) {
@@ -52,7 +46,7 @@ class SheetCaseTest(private val id: String) {
      * `focusable` is whether focus goes to the sheet when it opens; here that is a control inside it, as Android's panel takes none itself.
      */
     private fun agentTree(): Map<String, Any?> {
-        val sheet = roots().flatMap { it.within() }.single { report(it)?.get("kind") == "sheet" }
+        val sheet = sheet()
         val inside = sheet.within().drop(1)
         val parts = inside.filter { it.role() == "heading" || it.role() == "button" && it.config.contains(SemanticsActions.OnClick) }
         return mapOf(
@@ -61,15 +55,31 @@ class SheetCaseTest(private val id: String) {
         )
     }
 
+    private fun sheet() = roots().flatMap { it.within() }.single { report(it)?.get("kind") == "sheet" }
+
+    /** The edge of the screen the open sheet lies along: the one side where it doesn't stop short of it, opposite one where it does. */
+    private fun edge(): String {
+        val at = sheet().boundsInRoot
+        val screen = roots().maxBy { it.size.width * it.size.height }.size
+        val touches = mapOf("left" to (at.left <= 1f), "top" to (at.top <= 1f), "right" to (at.right >= screen.width - 1f), "bottom" to (at.bottom >= screen.height - 1f))
+        val opposite = mapOf("left" to "right", "right" to "left", "top" to "bottom", "bottom" to "top")
+        return touches.keys.filter { touches.getValue(it) && !touches.getValue(opposite.getValue(it)) }.joinToString("+")
+    }
+
     @Test
-    fun case_draws_the_agent_tree_its_spec_gives() {
+    fun case_is_the_sheet_its_spec_gives() {
         val caseId = id.substringAfter("/")
         val case = SpecCase.of("sheet").single { it.id == caseId }
-        rule.setContent { OuroTheme(LIGHT.theme, dark = false, increasedContrast = false, reduceMotion = true) { CasePage(case) } }
-        val opener = rule.onNodeWithTag("opener")
-        opener.performSemanticsAction(SemanticsActions.RequestFocus)
-        opener.performKeyInput { pressKey(Key.Enter) }
-        rule.waitForIdle()
-        assertEquals(id, cases().single { it["id"] == caseId }["agent"], agentTree())
+        val keyboard = KeyboardChecks(rule)
+        rule.setContent { keyboard.Stage() }
+        keyboard.open(case)
+        assertEquals("$id: what an agent reads", cases().single { it["id"] == caseId }["agent"], agentTree())
+        val words = sheet().within().flatMap { it.texts() }
+        for (slot in case.slots.keys()) assertTrue("$id: its $slot shows \"${case.slot(slot)}\", among $words", case.slot(slot) in words)
+        assertEquals("$id: the edge it opens from", case.text("side"), edge())
+        // A modal sheet opens in a window of its own, over the page; one beside the page is in the page's window.
+        assertEquals("$id: it holds the page", !case.beside, roots().single { r -> r.within().any { it.tag() == "stage" } }.within().none { it.id == sheet().id })
+        val wrong = keyboard.order("sheet", only = caseId).filter { !it.first }.map { it.second }
+        assertEquals("$id: Tab and Shift+Tab", emptyList<String>(), wrong)
     }
 }
