@@ -56,6 +56,7 @@ class SheetKeyboardTest {
         assertTrue("Shift+Tab reached Close", swallowed)
         assertEquals(1, wrong.size)
         assertTrue(wrong.single(), wrong.single().contains("Shift+Tab") && wrong.single().contains("ends on Close"))
+        println("sheet/beside-page (Shift+Tab swallowed): FAIL")
     }
 
     @Test
