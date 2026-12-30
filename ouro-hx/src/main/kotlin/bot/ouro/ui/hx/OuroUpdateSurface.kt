@@ -138,6 +138,7 @@ private fun Surface(update: OuroUpdate, banner: Boolean, onDone: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             TitleAndActions(
+                besideWhenItFits = banner,
                 words = {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Box(Modifier.height(firstLine), contentAlignment = Alignment.Center) { Box(Modifier.size(8.dp).background(dot, CircleShape)) }
@@ -198,19 +199,17 @@ private fun Progress(value: Float, fill: Color, track: Color) {
     ) { Box(Modifier.fillMaxWidth(value).height(4.dp).background(fill, CircleShape)) }
 }
 
-/** Android's medium window width: below it the button goes under the words. */
-private val BesideFrom = 600.dp
-
-/** [actions] at the end of [words], along their bottom edge, or under them when the width is a phone's or a word would break. */
+/** [actions] at the end of [words] when they fit, or under them otherwise. */
 @Composable
-private fun TitleAndActions(words: @Composable () -> Unit, actions: (@Composable () -> Unit)?) {
+private fun TitleAndActions(besideWhenItFits: Boolean, words: @Composable () -> Unit, actions: (@Composable () -> Unit)?) {
     if (actions == null) return words()
     Layout(contents = listOf(words, actions)) { (wordsIn, actionsIn), constraints ->
         val gap = 16.dp.roundToPx()
         val acts = actionsIn.single().measure(Constraints(maxWidth = constraints.maxWidth))
         val width = if (constraints.hasBoundedWidth) constraints.maxWidth else wordsIn.single().maxIntrinsicWidth(Constraints.Infinity) + gap + acts.width
         val left = width - acts.width - gap
-        val beside = width >= BesideFrom.roundToPx() && left >= wordsIn.single().minIntrinsicWidth(Constraints.Infinity)
+        val beside = besideWhenItFits &&
+            (!constraints.hasBoundedWidth || titleFitsBesideActions(width, left, wordsIn.single().minIntrinsicWidth(Constraints.Infinity)))
         val text = wordsIn.single().measure(Constraints(maxWidth = if (beside) left else width))
         val height = if (beside) maxOf(text.height, acts.height) else text.height + gap + acts.height
         layout(width, height) {
