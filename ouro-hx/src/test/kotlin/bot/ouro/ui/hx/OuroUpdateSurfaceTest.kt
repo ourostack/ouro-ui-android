@@ -262,6 +262,17 @@ class OuroUpdateSurfaceTest {
     }
 
     @Test
+    fun a_prominent_action_is_centred_on_a_single_line_status() {
+        for (state in listOf(OuroUpdateState.Installed, OuroUpdateState.Failed)) {
+            drawAt(390.dp, OuroUpdatePresentation.Prominent, at(state))
+            val words = bounds(at(state).status)
+            assertEquals("$state status is one line", 22f, words.height.value, 1f)
+            val action = rule.onNode(pressable).getUnclippedBoundsInRoot()
+            assertEquals("$state action is centred on the first line", words.centerY.value, action.centerY.value, 1f)
+        }
+    }
+
+    @Test
     fun an_inline_update_keeps_its_button_under_the_words_even_when_they_fit() {
         rule.setContent {
             OuroTheme {

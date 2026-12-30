@@ -139,6 +139,7 @@ private fun Surface(update: OuroUpdate, banner: Boolean, onDone: () -> Unit) {
         ) {
             TitleAndActions(
                 besideWhenItFits = banner,
+                firstLine = firstLine,
                 words = {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Box(Modifier.height(firstLine), contentAlignment = Alignment.Center) { Box(Modifier.size(8.dp).background(dot, CircleShape)) }
@@ -201,7 +202,12 @@ private fun Progress(value: Float, fill: Color, track: Color) {
 
 /** [actions] at the end of [words] when they fit, or under them otherwise. */
 @Composable
-private fun TitleAndActions(besideWhenItFits: Boolean, words: @Composable () -> Unit, actions: (@Composable () -> Unit)?) {
+private fun TitleAndActions(
+    besideWhenItFits: Boolean,
+    firstLine: Dp,
+    words: @Composable () -> Unit,
+    actions: (@Composable () -> Unit)?,
+) {
     if (actions == null) return words()
     Layout(contents = listOf(words, actions)) { (wordsIn, actionsIn), constraints ->
         val gap = 16.dp.roundToPx()
@@ -211,10 +217,13 @@ private fun TitleAndActions(besideWhenItFits: Boolean, words: @Composable () -> 
         val beside = besideWhenItFits &&
             (!constraints.hasBoundedWidth || titleFitsBesideActions(width, left, wordsIn.single().minIntrinsicWidth(Constraints.Infinity)))
         val text = wordsIn.single().measure(Constraints(maxWidth = if (beside) left else width))
-        val height = if (beside) maxOf(text.height, acts.height) else text.height + gap + acts.height
+        val line = firstLine.roundToPx()
+        val textTop = if (beside) maxOf(0, (acts.height - line) / 2) else 0
+        val actsTop = if (beside) maxOf(0, (line - acts.height) / 2) else text.height + gap
+        val height = maxOf(textTop + text.height, actsTop + acts.height)
         layout(width, height) {
-            text.placeRelative(0, if (beside) height - text.height else 0)
-            acts.placeRelative(if (beside) width - acts.width else 0, height - acts.height)
+            text.placeRelative(0, textTop)
+            acts.placeRelative(if (beside) width - acts.width else 0, actsTop)
         }
     }
 }
