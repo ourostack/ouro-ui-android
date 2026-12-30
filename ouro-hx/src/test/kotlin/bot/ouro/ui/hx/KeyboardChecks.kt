@@ -174,13 +174,14 @@ internal class KeyboardChecks(private val rule: ComposeContentTestRule) {
         }
     }
 
-    private fun open(c: SpecCase) {
+    /** Shows a case and, for an overlay, opens it from the keyboard. */
+    fun open(c: SpecCase) {
         show { CasePage(c) }
         if (c.overlay) { focus("opener"); press(Key.Enter) }
     }
 
-    fun order(kind: String): Findings = mutableListOf<Pair<Boolean, String>>().also { out ->
-        for (c in SpecCase.of(kind)) {
+    fun order(kind: String, only: String? = null): Findings = mutableListOf<Pair<Boolean, String>>().also { out ->
+        for (c in SpecCase.of(kind).filter { only == null || it.id == only }) {
             open(c)
             if (c.beside) out += (at() == "Open it") to "${c.id}: opening it left focus on ${at()}"
             val (forward, back) = stops(c)
