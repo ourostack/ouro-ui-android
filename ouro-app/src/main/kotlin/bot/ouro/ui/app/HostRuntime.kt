@@ -641,6 +641,8 @@ internal class HostRuntime(
         watching = null
         watchingDevice?.close()
         watchingDevice = null
+        // Nobody waits for a host that is gone.
+        runCatching { store.forgetAsks(ownAsks) }
         store.unlock()
         writeUnwritten()
         pushes.forEach(::end)

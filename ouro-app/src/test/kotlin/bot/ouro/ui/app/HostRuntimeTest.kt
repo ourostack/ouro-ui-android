@@ -331,7 +331,9 @@ class HostRuntimeTest {
         waiting.hasLooked()
         assertTrue("another took it before four seconds were over", isFree())
         phone.pass(1_500)
+        val over = phone.now()
         waiting.shows("waiting")
+        assertTrue("it waited on after its four seconds", phone.now() - over < 2_000)
     }
 
     @Test fun `a tap on a host that leaves the store for another gets it at once`() {
@@ -390,7 +392,7 @@ class HostRuntimeTest {
         assertTrue("it waited for nobody", device.now() - back < 2_000)
     }
 
-    @Test fun `a host that closes before it got the store takes its question with it`() {
+    @Test fun `a host that closes before it got the store takes its questions with it, and no other's`() {
         val holder = storeIn(folder.root)
         assertTrue(holder.tryLock())
         val waiting = named("waiting", device)
@@ -398,10 +400,31 @@ class HostRuntimeTest {
         waiting.fallsBack(FallbackReason.StoreInUse)
         waiting.carryOn()
         soon("it asks") { holder.asks().size == 1 }
+        waiting.carryOn()
+        soon("it asks again") { holder.asks().size == 2 }
+        val another = holder.askToCarryOn(device.now())
         waiting.close()
         runBlocking { withTimeout(15_000) { waiting.stopped.await() } }
-        assertEquals(emptyMap<String, Long>(), holder.asks())
+        assertEquals(setOf(another), holder.asks().keys)
         holder.unlock()
+    }
+
+    @Test fun `an app closed after a tap and opened again waits for nobody`() {
+        val holder = storeIn(folder.root)
+        assertTrue(holder.tryLock())
+        val closed = named("closed", device)
+        closed.foreground()
+        closed.fallsBack(FallbackReason.StoreInUse)
+        closed.carryOn()
+        soon("it asks") { holder.asks().size == 1 }
+        closed.close()
+        runBlocking { withTimeout(15_000) { closed.stopped.await() } }
+        holder.unlock()
+        val back = device.now()
+        val again = host(after = closed) { m -> if (m["type"] == "start") reply("tree" to text("t", "again")) else reply() }
+        again.foreground()
+        again.shows("again")
+        assertTrue("it waited for its own old question", device.now() - back < 2_000)
     }
 
     @Test fun `an app that never stops saving still hands the store over`() {
