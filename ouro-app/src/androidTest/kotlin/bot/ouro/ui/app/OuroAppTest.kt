@@ -230,7 +230,9 @@ class OuroAppTest {
     }
 
     @Test fun back_goes_to_the_brain_where_it_has_a_use_for_it_and_else_leaves() {
+        val backs = AtomicInteger()
         app { m ->
+            if (m["change"] == "back") backs.incrementAndGet()
             when {
                 m["type"] == "start" -> reply("tree" to text("t", "a page"), "canBack" to true)
                 m["change"] == "back" -> reply("tree" to text("t", "the list"), "canBack" to false)
@@ -246,7 +248,7 @@ class OuroAppTest {
             it.onActivity { a -> assertFalse("back is Android's here", a.onBackPressedDispatcher.hasEnabledCallbacks()) }
             phone.pressBack()
             assertTrue("it left", phone.wait(Until.gone(By.text("the list")), 10_000))
-            assertEquals("the brain isn't asked about it", 1, heard.count { m -> m["change"] == "back" })
+            assertEquals("the brain isn't asked about it", 1, backs.get())
         }
     }
 

@@ -709,7 +709,7 @@ class HostRuntimeTest {
         for (pushFirst in listOf(false, true)) {
             heard.clear()
             problems.clear()
-            val host = host { m -> if (m["type"] == "start") reply("tree" to text("t", "open")) else reply() }
+            val host = host { m -> if (m["type"] == "start") reply("tree" to text("t", "open"), "canBack" to true) else reply() }
             val control = File(folder.root, "control")
             val away = File(folder.root, "away")
             assertTrue(control.renameTo(away))
@@ -718,7 +718,8 @@ class HostRuntimeTest {
             assertTrue(away.renameTo(control))
             if (pushFirst) assertTrue(withTimeout(15_000) { host.push("sync") })
             host.shows("open")
-            host.back()
+            soon("back is the brain's") { host.brainHasBack.value }
+            host.back { error("back is the brain's") }
             soon("it hears the person") { heard("device").any { it["change"] == "back" } }
             assertTrue(heard("life").none { it["state"] == "background" })
             assertFalse("it let the store go", storeIn(folder.root).tryLock())
