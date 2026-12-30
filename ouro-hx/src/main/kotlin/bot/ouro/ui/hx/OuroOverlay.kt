@@ -2,6 +2,10 @@
 // modal window that holds it, and the entrance. Nothing here is public; the three components are.
 package bot.ouro.ui.hx
 
+import android.view.View
+import android.view.ViewGroup
+import android.view.ViewTreeObserver
+import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.animation.core.Animatable
@@ -25,6 +29,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -225,6 +230,7 @@ internal fun OuroModalWindow(onEscape: () -> Unit, onOutside: (() -> Unit)?, ali
     ) {
         val view = LocalView.current
         SideEffect { (view.parent as? DialogWindowProvider)?.window?.setDimAmount(0f) }
+        TitleSaidFirst()
         val enter = rememberEnter()
         val inside = LocalView.current
         // Touch has no focus to move, and a text box that took it would bring up the keyboard unasked.
@@ -238,6 +244,36 @@ internal fun OuroModalWindow(onEscape: () -> Unit, onOutside: (() -> Unit)?, ali
             Box(Modifier.fillMaxSize().alpha(enter).background(Color.Black.copy(alpha = 0.5f)).pointerInput(onOutside) { detectTapGestures { onOutside?.invoke() } })
             Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = alignment) { content(enter) }
         }
+    }
+}
+
+/**
+ * Has a screen reader say a window's title before anything inside it: the panel's own as it opens, and the app's when somebody comes back
+ * to it. As the window gains focus, Android has a screen reader say whatever in it already holds focus, which can come before the title.
+ * This drops that one event. The screen reader still goes to the control by itself, after the title. For the content of a [Dialog].
+ */
+@Composable
+internal fun TitleSaidFirst() {
+    val view = LocalView.current
+    DisposableEffect(view) {
+        val gained = NoEventForWindowFocus(view)
+        view.viewTreeObserver.addOnWindowFocusChangeListener(gained)
+        onDispose { view.viewTreeObserver.removeOnWindowFocusChangeListener(gained) }
+    }
+}
+
+private class NoEventForWindowFocus(private val view: View) : ViewTreeObserver.OnWindowFocusChangeListener {
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        val panel = view.parent as? ViewGroup
+        if (!hasFocus || panel == null) return
+        // Android sends the event right after this call, in the same turn of the main thread, so the posted line runs once it has.
+        panel.setAccessibilityDelegate(NoFocusEvent)
+        panel.post { panel.setAccessibilityDelegate(null) }
+    }
+
+    private object NoFocusEvent : View.AccessibilityDelegate() {
+        override fun onRequestSendAccessibilityEvent(host: ViewGroup, child: View, event: AccessibilityEvent) =
+            event.eventType != AccessibilityEvent.TYPE_VIEW_FOCUSED && super.onRequestSendAccessibilityEvent(host, child, event)
     }
 }
 

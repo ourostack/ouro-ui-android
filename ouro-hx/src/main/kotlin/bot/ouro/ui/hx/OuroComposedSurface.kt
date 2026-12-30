@@ -668,8 +668,9 @@ private fun HandoffArrow(color: Color) {
  * the agent prepared under its label (the id small beside a name that stands in for it), then Cancel and the action.
  */
 @Composable
-private fun ConfirmSheet(sheet: OuroComposed.ConfirmSheet, onConfirm: () -> Unit, onCancel: () -> Unit) {
+internal fun ConfirmSheet(sheet: OuroComposed.ConfirmSheet, onConfirm: () -> Unit, onCancel: () -> Unit) {
     Dialog(onDismissRequest = onCancel) {
+        TitleSaidFirst()
         val look = Ouro.look
         val c = look.colors
         val strong = OuroColor.readable(c.popoverForeground, c.popover, look.textContrast)
