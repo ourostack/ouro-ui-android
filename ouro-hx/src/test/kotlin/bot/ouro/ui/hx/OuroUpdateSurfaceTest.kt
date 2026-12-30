@@ -274,9 +274,11 @@ class OuroUpdateSurfaceTest {
             update = at(state)
             rule.waitForIdle()
             val words = bounds(update.status)
-            assertEquals("$state status is one line", 22f, words.height.value, 1f)
+            assertEquals("$state status is one line", 22f, words.bottom.value - words.top.value, 1f)
             val action = rule.onNode(pressable).getUnclippedBoundsInRoot()
-            assertEquals("$state action is centred on the first line", words.centerY.value, action.centerY.value, 1f)
+            val wordsCenter = (words.top.value + words.bottom.value) / 2
+            val actionCenter = (action.top.value + action.bottom.value) / 2
+            assertEquals("$state action is centred on the first line", wordsCenter, actionCenter, 1f)
         }
     }
 
