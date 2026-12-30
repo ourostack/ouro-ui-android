@@ -140,7 +140,6 @@ private fun Surface(update: OuroUpdate, banner: Boolean, onDone: () -> Unit) {
         ) {
             TitleAndActions(
                 besideWhenItFits = banner,
-                wrapWordsBesideActions = update.why != null,
                 firstLine = firstLine,
                 words = {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -206,7 +205,6 @@ private fun Progress(value: Float, fill: Color, track: Color) {
 @Composable
 private fun TitleAndActions(
     besideWhenItFits: Boolean,
-    wrapWordsBesideActions: Boolean,
     firstLine: Dp,
     words: @Composable () -> Unit,
     actions: (@Composable () -> Unit)?,
@@ -217,13 +215,9 @@ private fun TitleAndActions(
         val acts = actionsIn.single().measure(Constraints(maxWidth = constraints.maxWidth))
         val width = if (constraints.hasBoundedWidth) constraints.maxWidth else wordsIn.single().maxIntrinsicWidth(Constraints.Infinity) + gap + acts.width
         val left = width - acts.width - gap
-        // Web keeps a status on its whole line before wrapping the action; a detail can wrap beside it.
-        val fits = if (wrapWordsBesideActions) {
-            titleFitsBesideActions(width, left, wordsIn.single().minIntrinsicWidth(Constraints.Infinity))
-        } else {
-            left >= wordsIn.single().maxIntrinsicWidth(Constraints.Infinity)
-        }
-        val beside = besideWhenItFits && (!constraints.hasBoundedWidth || fits)
+        // Keep the words' complete lines before wrapping the action, as web does with its title.
+        val beside = besideWhenItFits &&
+            (!constraints.hasBoundedWidth || titleFitsBesideActions(width, left, wordsIn.single().maxIntrinsicWidth(Constraints.Infinity)))
         val text = wordsIn.single().measure(Constraints(maxWidth = if (beside) left else width))
         val line = firstLine.roundToPx()
         val textTop = if (beside) maxOf(0, (acts.height - line) / 2) else 0

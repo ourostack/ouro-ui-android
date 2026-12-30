@@ -74,7 +74,7 @@ class OuroUpdateSurfaceTest {
     )
 
     private fun drawAt(width: Dp, presentation: OuroUpdatePresentation, value: OuroUpdate) = rule.setContent {
-        OuroTheme { Box(Modifier.width(width)) { OuroUpdateSurface(value, presentation = presentation) } }
+        OuroTheme { Box(Modifier.width(width).padding(16.dp)) { OuroUpdateSurface(value, presentation = presentation) } }
     }
 
     private fun bounds(words: String) = rule.onNodeWithText(words).getUnclippedBoundsInRoot()
