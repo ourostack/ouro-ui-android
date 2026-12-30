@@ -156,18 +156,21 @@ test("per-file pins do not permit missing or extra unpinned folder entries", asy
   assert.match(f.errors.join("\n"), /unpinned files, .* recorded/);
 });
 
-test("update keeps cases explicitly at their effective release, then a plain update moves them with the host", async (t) => {
+test("update keeps the case files with their own tag at that release, then a plain update moves them", async (t) => {
   const f = fixture(t);
-  delete f.record.files[CASES].coreTag;
-  f.save();
-  const before = f.read().files[CASES];
-  assert.equal(await f.run("update", NEXT, "--keep-app-host-cases"), 0);
-  assert.deepEqual(f.read().files[CASES], { ...before, coreTag: OLD });
+  const waits = Object.keys(f.record.files).filter((here) => here.endsWith(".cases.json"));
+  assert.deepEqual(waits.map((here) => here.split("/").pop()).sort(), ["accessible-names", "app-host", "replay", "same-tree", "screens", "turn"].map((n) => `${n}.cases.json`));
+  const before = f.read().files;
+  assert.equal(await f.run("update", NEXT, "--keep-cases"), 0);
+  for (const here of waits) {
+    assert.deepEqual(f.read().files[here], { ...before[here], coreTag: OLD });
+    assert.equal(readFileSync(join(f.root, here), "utf8"), f.releases[OLD][before[here].from]);
+  }
   assert.equal(f.read().coreTag, NEXT);
   assert.equal(readFileSync(join(f.root, HOST), "utf8"), f.releases[NEXT][f.record.files[HOST].from]);
   assert.match(f.logs.join("\n"), /Kept vendor\/core\/app-host\.cases\.json at v1\.0\.0/);
   assert.equal(await f.run("check"), 0);
-  assert.equal(await f.run("update", NEXT, "--keep-app-host-cases"), 0);
+  assert.equal(await f.run("update", NEXT, "--keep-cases"), 0);
   assert.equal(f.read().files[CASES].coreTag, OLD);
   assert.equal(await f.run("update", NEXT), 0);
   assert.equal(f.read().files[CASES].coreTag, NEXT);
@@ -194,20 +197,21 @@ test("keeping unrecorded or edited cases fails before changing the checkout", as
   const f = fixture(t);
   f.put(CASES, "edited");
   const before = readFileSync(join(f.root, "core-provenance.json"), "utf8");
-  assert.equal(await f.run("update", NEXT, "--keep-app-host-cases"), 1);
+  assert.equal(await f.run("update", NEXT, "--keep-cases"), 1);
   assert.equal(readFileSync(join(f.root, "core-provenance.json"), "utf8"), before);
   assert.equal(readFileSync(join(f.root, HOST), "utf8"), f.releases[OLD][f.record.files[HOST].from]);
+  f.errors.length = 0;
   delete f.record.files[CASES];
   f.save();
-  assert.equal(await f.run("update", NEXT, "--keep-app-host-cases"), 1);
+  assert.equal(await f.run("update", NEXT, "--keep-cases"), 1);
   assert.match(f.errors.join("\n"), /not recorded\. Fix: node scripts\/provenance\.mjs update v1\.0\.0/);
 });
 
 test("invalid arguments fail with the existing command and its supported option", async (t) => {
   const f = fixture(t);
-  for (const args of [[], ["check", NEXT], ["update"], ["update", "--keep-app-host-cases"], ["update", NEXT, "--unknown"], ["update", NEXT, "--keep-app-host-cases", "--unknown"]]) {
+  for (const args of [[], ["check", NEXT], ["update"], ["update", "--keep-cases"], ["update", NEXT, "--unknown"], ["update", NEXT, "--keep-cases", "--unknown"]]) {
     assert.equal(await f.run(...args), 2);
   }
   assert.equal(f.fetched.length, 0);
-  assert.ok(f.errors.every((line) => line.includes("usage: node scripts/provenance.mjs check | update vX.Y.Z [--keep-app-host-cases]")));
+  assert.ok(f.errors.every((line) => line.includes("usage: node scripts/provenance.mjs check | update vX.Y.Z [--keep-cases]")));
 });

@@ -7,7 +7,7 @@
 //                                                the release's dist-manifest.json, every source file the tag's commit,
 //                                                and the tag still points at the recorded commit (fetched from GitHub)
 //   node scripts/provenance.mjs update vX.Y.Z    take every file from that core release and record it
-//     --keep-app-host-cases                    leave the host's cases at their recorded release
+//     --keep-cases                             leave each case file with its own coreTag at that release
 //
 // update downloads the release's dist zip; check needs only the network and git. Both read core's source
 // files from one git fetch per tag.
@@ -21,7 +21,6 @@ import { fileURLToPath } from "node:url";
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const CORE = "ourostack/ouro-ui-core";
-const HOST_CASES = "vendor/core/app-host.cases.json";
 
 /** Where each file here comes from in a core release: dist/ paths from its dist zip, others from its source tree. A key
  * ending in / is a folder: every file in it at the tag. */
@@ -122,10 +121,10 @@ export async function main(args, {
   error = console.error,
 } = {}) {
   const [cmd, tag, ...options] = args;
-  const keepCases = options.length === 1 && options[0] === "--keep-app-host-cases";
+  const keepCases = options.length === 1 && options[0] === "--keep-cases";
   if (!(cmd === "check" && args.length === 1) &&
       !(cmd === "update" && /^v\d+\.\d+\.\d+$/.test(tag ?? "") && (options.length === 0 || keepCases))) {
-    error("usage: node scripts/provenance.mjs check | update vX.Y.Z [--keep-app-host-cases]");
+    error("usage: node scripts/provenance.mjs check | update vX.Y.Z [--keep-cases]");
     return 2;
   }
   const file = join(root, "core-provenance.json");
@@ -139,17 +138,11 @@ export async function main(args, {
     return cores.get(tag);
   };
   if (cmd === "update") {
-    let kept;
+    const kept = keepCases ? Object.fromEntries(Object.entries(recorded.files).filter(([here, entry]) => here.endsWith(".cases.json") && entry.coreTag)) : {};
     if (keepCases) {
-      const entry = recorded.files[HOST_CASES];
-      if (!entry) {
-        error(`provenance: ${HOST_CASES}: not recorded. Fix: node scripts/provenance.mjs update ${recorded.coreTag}`);
-        return 1;
-      }
       // Verify the old release before retaining its claim; a new record must never bless edited cases.
       const status = await main(["check"], { root, loadCore: at, request, log: () => {}, error });
       if (status) return status;
-      kept = { ...entry, coreTag: entry.coreTag ?? recorded.coreTag };
     }
     const core = await at(tag);
     const { commit } = core;
@@ -157,12 +150,12 @@ export async function main(args, {
     const zip = `ouro-ui-core-${tag}-dist.zip`;
     try {
       const response = await request(`https://github.com/${CORE}/releases/download/${tag}/${zip}`);
-      if (!response.ok) throw new Error(`release download failed for ${tag}: ${response.status}. Fix: check that ${tag} is released, then rerun node scripts/provenance.mjs update ${tag}${keepCases ? " --keep-app-host-cases" : ""}.`);
+      if (!response.ok) throw new Error(`release download failed for ${tag}: ${response.status}. Fix: check that ${tag} is released, then rerun node scripts/provenance.mjs update ${tag}${keepCases ? " --keep-cases" : ""}.`);
       writeFileSync(join(dir, zip), Buffer.from(await response.arrayBuffer()));
       extract(join(dir, zip), join(dir, "dist"));
       const files = {};
       const take = (here, from) => {
-        if (here === HOST_CASES && kept) { files[here] = kept; return; }
+        if (kept[here]) { files[here] = kept[here]; return; }
         mkdirSync(dirname(join(root, here)), { recursive: true });
         if (fromDist(from)) copyFileSync(join(dir, from), join(root, here));
         else writeFileSync(join(root, here), core.bytes(from));
@@ -176,7 +169,7 @@ export async function main(args, {
         for (const name of core.list(from).sort()) take(here + name, from + name);
       }
       writeFileSync(file, `${JSON.stringify({ coreTag: tag, coreCommit: commit, files }, null, 2)}\n`);
-      log(`provenance: vendored ${Object.keys(files).length - (kept ? 1 : 0)} files from ouro-ui-core ${tag} (${commit}).${kept ? ` Kept ${HOST_CASES} at ${kept.coreTag}; move it with the Android host when its cases pass.` : ""} Run the generators (README) and commit.`);
+      log(`provenance: vendored ${Object.keys(files).length - Object.keys(kept).length} files from ouro-ui-core ${tag} (${commit}).${Object.entries(kept).map(([here, { coreTag }]) => ` Kept ${here} at ${coreTag}; move it once the Kotlin passes its cases.`).join("")} Run the generators (README) and commit.`);
       return 0;
     } finally {
       rmSync(dir, { recursive: true, force: true });
