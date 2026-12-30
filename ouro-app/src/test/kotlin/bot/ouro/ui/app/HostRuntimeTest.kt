@@ -35,14 +35,18 @@ internal class TestDevice : HostDevice {
     @Volatile private var ahead = 0L
     @Volatile var language = "en"
     val ends = AtomicInteger()
+    @Volatile var asWatchStarts: () -> Unit = {}
 
     fun pass(ms: Long) { ahead += ms }
     override fun now() = 1_800_000_000_000 + awake()
     override fun awake() = System.nanoTime() / 1_000_000 + ahead
     override fun describe(): Json = mapOf("timeZone" to "UTC", "language" to language, "network" to "online", "textSize" to 1.0, "reducedMotion" to false)
     override fun watch(folder: File, changed: () -> Unit): Closeable {
+        asWatchStarts()
+        // What is there already makes no sound, as on a phone.
+        val there = folder.list().orEmpty().toSet()
         val watcher = thread(isDaemon = true) {
-            var before = emptySet<String>()
+            var before = there
             try {
                 while (true) {
                     val now = folder.list().orEmpty().toSet()
@@ -302,36 +306,102 @@ class HostRuntimeTest {
         assertEquals(3, heard("start").size)
     }
 
-    @Test fun `a host that waits leaves the store for the one somebody tapped, for four seconds`() {
+    /** Whether nobody has the store. */
+    private fun isFree() = storeIn(folder.root).run { tryLock().also { unlock() } }
+
+    /** A host that somebody else's tap has just made leave the store alone, with nobody in it. */
+    private fun waitingAfterATap(phone: TestDevice): HostRuntime {
         val first = named("first")
         first.foreground()
         first.shows("first")
-        val waitingPhone = TestDevice()
-        val waiting = named("waiting", waitingPhone)
+        val waiting = named("waiting", phone)
         waiting.foreground()
         waiting.fallsBack(FallbackReason.StoreInUse)
-        val tapped = storeIn(folder.root)
-        tapped.askToCarryOn()
+        storeIn(folder.root).askToCarryOn(phone.now())
         first.fallsBack(FallbackReason.StoreInUse)
-        // Nobody has the store now, and a host that waits looks for it four times a second.
-        Thread.sleep(1_000)
-        assertTrue("another took it first", tapped.tryLock())
-        tapped.unlock()
-        waitingPhone.pass(4_000)
+        return waiting
+    }
+
+    @Test fun `a host that waits leaves the store for the one somebody tapped, for four seconds`() {
+        val phone = TestDevice()
+        val waiting = waitingAfterATap(phone)
+        waiting.hasLooked()
+        assertTrue("another took it first", isFree())
+        phone.pass(2_500)
+        waiting.hasLooked()
+        assertTrue("another took it before four seconds were over", isFree())
+        phone.pass(1_500)
         waiting.shows("waiting")
+    }
+
+    @Test fun `a tap on a host that leaves the store for another gets it at once`() {
+        val phone = TestDevice()
+        val waiting = waitingAfterATap(phone)
+        waiting.hasLooked()
+        val tapped = phone.now()
+        waiting.carryOn()
+        waiting.shows("waiting")
+        assertTrue("it sat out its wait", phone.now() - tapped < 2_000)
     }
 
     @Test fun `a host that opens just as another is about to get the store leaves it alone too`() {
         val tapped = storeIn(folder.root)
-        assertTrue(File(tapped.inbox, tapped.askToCarryOn()).setLastModified(device.now()))
+        // The second was asked before the phone's clock was set back an hour.
+        for ((name, ahead) in listOf("opening" to 0L, "opening later" to 3_600_000L)) {
+            val phone = TestDevice()
+            tapped.askToCarryOn(phone.now() + ahead)
+            val opening = named(name, phone)
+            opening.foreground()
+            opening.fallsBack(FallbackReason.StoreInUse)
+            assertTrue("another took it first", isFree())
+            phone.pass(4_000)
+            opening.shows(name)
+            assertEquals("a settled question is still there", emptyMap<String, Long>(), tapped.asks())
+            opening.close()
+            runBlocking { withTimeout(15_000) { opening.stopped.await() } }
+        }
+    }
+
+    @Test fun `a tap that comes while a host opens is heard`() {
+        device.asWatchStarts = { storeIn(folder.root).askToCarryOn(device.now()) }
         val opening = named("opening", device)
         opening.foreground()
         opening.fallsBack(FallbackReason.StoreInUse)
-        assertTrue("another took it first", tapped.tryLock())
-        tapped.unlock()
-        device.pass(4_000)
-        opening.shows("opening")
-        assertEquals("a settled question is still there", emptyMap<String, Long>(), tapped.asks())
+        assertTrue("it kept the store", isFree())
+    }
+
+    @Test fun `a question whose host is gone takes the store from nobody and holds nobody up`() {
+        val gone = storeIn(folder.root)
+        val app = named("app", device)
+        app.foreground()
+        app.shows("app")
+        gone.askToCarryOn(device.now() - 3_600_000)
+        gone.append(InboxEntry("later", mapOf("link" to "app:there")), device.now())
+        soon("the errand is heard") { heard("errand").isNotEmpty() }
+        Thread.sleep(300)
+        assertEquals(HostScreen.Tree(text("t", "app")), app.screen.value)
+        assertFalse("it gave the store to nobody", isFree())
+        app.background()
+        soon("it lets the store go") { isFree() }
+        gone.askToCarryOn(device.now() - 3_600_000)
+        val back = device.now()
+        app.foreground()
+        soon("it has the store again") { !isFree() }
+        assertTrue("it waited for nobody", device.now() - back < 2_000)
+    }
+
+    @Test fun `a host that closes before it got the store takes its question with it`() {
+        val holder = storeIn(folder.root)
+        assertTrue(holder.tryLock())
+        val waiting = named("waiting", device)
+        waiting.foreground()
+        waiting.fallsBack(FallbackReason.StoreInUse)
+        waiting.carryOn()
+        soon("it asks") { holder.asks().size == 1 }
+        waiting.close()
+        runBlocking { withTimeout(15_000) { waiting.stopped.await() } }
+        assertEquals(emptyMap<String, Long>(), holder.asks())
+        holder.unlock()
     }
 
     @Test fun `an app that never stops saving still hands the store over`() {
@@ -359,7 +429,7 @@ class HostRuntimeTest {
         first.foreground()
         soon("it runs") { heard("start").size == 1 }
         val other = storeIn(folder.root)
-        other.askToCarryOn()
+        other.askToCarryOn(device.now())
         first.fallsBack(FallbackReason.StoreInUse)
         soon("the other has it") { other.tryLock() }
         first.openLink("app:late")
@@ -417,7 +487,7 @@ class HostRuntimeTest {
         first.foreground()
         first.shows("first")
         val other = storeIn(folder.root)
-        other.askToCarryOn()
+        other.askToCarryOn(device.now())
         soon("told to stop") { heard("life").any { it["state"] == "background" } }
         first.foreground()
         device.pass(2_000)

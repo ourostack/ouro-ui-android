@@ -236,16 +236,16 @@ internal class HostStore(
         }
     }
 
-    /** Asks the host that has the lock to let it go, and every other one to leave it for this one. Answers with the question's name. */
-    fun askToCarryOn(): String = "$ASK${UUID.randomUUID()}".also { move(prepare(arriving, ByteArray(0), sync = false), File(inbox, it)) }
+    /** Asks the host that has the lock to let it go, and every other one to leave it for this one. Answers with the question's name, which says when it was asked. */
+    fun askToCarryOn(now: Long): String = "$ASK$now-${UUID.randomUUID()}".also { move(prepare(arriving, ByteArray(0), sync = false), File(inbox, it)) }
 
     /**
      * Every question to carry on somewhere, by name, with when it was asked. They stay until [forgetAsks], because the first
      * host to see one isn't the only one that has to.
      */
-    fun asks(): Map<String, Long> = inbox.listFiles { file -> file.name.startsWith(ASK) }.orEmpty().associate { it.name to it.lastModified() }
+    fun asks(): Map<String, Long> = inbox.listFiles { file -> file.name.startsWith(ASK) }.orEmpty().associate { it.name to (it.name.removePrefix(ASK).substringBefore('-').toLongOrNull() ?: 0) }
 
-    /** Whoever has the lock takes the settled questions away. */
+    /** Whoever has the lock takes the settled questions away, and a host that closes takes its own. */
     fun forgetAsks(names: Set<String>) = names.forEach { File(inbox, it).delete() }
 
     private fun entryFiles() = inbox.listFiles { file -> file.name.endsWith(ENTRY) }.orEmpty().sortedBy { it.name }

@@ -125,6 +125,9 @@ internal class HostRuntime(
 
     /** The questions to carry on somewhere that this host has heard, its own among them. */
     private val heardAsks = HashSet<String>()
+
+    /** The questions this host asked itself, until it has the lock. */
+    private val ownAsks = HashSet<String>()
     private var platformBack: (() -> Unit)? = null
     private val pushes = ArrayList<Push>()
     private var pressOrigin: String? = null
@@ -348,12 +351,13 @@ internal class HostRuntime(
 
     /** When the store can't be opened the host hasn't either: the next call tries again, and so does [loop] while the person looks. */
     private fun openIfItCan() {
-        val now = device.now()
         // It may open just as another host is about to get the lock somebody asked for.
-        val since = store.asks().onEach { heardAsks += it.key }.values.map { now - it }.filter { it in 0 until LEAVE_LOCK_MS }.minOrNull()
-        if (since != null) lockNotBefore = device.awake() + LEAVE_LOCK_MS - since
+        hearAsks()
         val locked = tryLock()
-        if (lockFault == null) open(locked)
+        if (lockFault != null) return
+        open(locked)
+        // What came before the inbox was watched makes no sound.
+        lookInInbox()
     }
 
     private fun open(locked: Boolean) {
@@ -435,6 +439,7 @@ internal class HostRuntime(
             // Whoever they were for has had its turn. One that comes from here on is for this host to answer.
             store.forgetAsks(heardAsks)
             heardAsks.clear()
+            ownAsks.clear()
         }
         got
     } catch (failure: Exception) {
@@ -477,13 +482,17 @@ internal class HostRuntime(
 
     /**
      * The lock has no queue: a host that waits only tries for it again and again. So whoever hears that somebody asked to carry
-     * on in another host leaves it alone for a while, or the one that lets go could lose it to a third.
+     * on in another host leaves it alone for a while, or the one that lets go could lose it to a third. A question counts only
+     * while it is new, whenever it is heard: whoever asked an older one has the store by now, asks again, or is gone. One from
+     * later than now was asked before the phone's clock was set back.
      */
     private fun hearAsks(): Boolean {
-        val news = store.asks().keys - heardAsks
-        if (news.isEmpty()) return false
-        heardAsks += news
-        lockNotBefore = device.awake() + LEAVE_LOCK_MS
+        val news = store.asks() - heardAsks
+        heardAsks += news.keys
+        val now = device.now()
+        val left = news.values.maxOfOrNull { LEAVE_LOCK_MS - maxOf(0L, now - it) } ?: 0L
+        if (left <= 0) return false
+        lockNotBefore = device.awake() + left
         return true
     }
 
@@ -594,8 +603,11 @@ internal class HostRuntime(
             is HostEffect.OfferTakeover -> screen.value = HostScreen.Fallback(FallbackReason.StoreInUse, canCarryOn = true)
             is HostEffect.AskTakeover -> {
                 // The last to tap gets it, whoever asked before.
-                heardAsks += store.asks().keys + store.askToCarryOn()
                 lockNotBefore = 0
+                heardAsks += store.asks().keys
+                val mine = store.askToCarryOn(device.now())
+                ownAsks += mine
+                heardAsks += mine
             }
             is HostEffect.Focus -> signals.tryEmit(HostSignal.Focus(effect.id))
             is HostEffect.Say -> signals.tryEmit(HostSignal.Say(effect.words))
