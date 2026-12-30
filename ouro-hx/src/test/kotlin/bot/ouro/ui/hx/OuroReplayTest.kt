@@ -54,6 +54,44 @@ class OuroReplayTest {
         )
     }
 
+    private fun case(input: String = """{"origin":"keyboard","key":"Enter"}""", then: String = """{"fires":[],"announce":[]}""", more: String = "") =
+        ComposedJson.parse("""{"id":"x","start":{"case":"a"},"steps":[{"input":$input,"then":$then}]$more}""") as Map<*, *>
+
+    @Test
+    fun it_names_every_word_it_doesn_t_know_so_no_case_is_half_replayed() {
+        assertEquals(emptyList<String>(), OuroReplay.unknown(case()))
+        for ((c, word) in listOf(
+            case(more = ",\"needs\":\"touch\"") to "case.needs",
+            case("""{"origin":"voice","press":"outside"}""") to "input.origin",
+            case("""{"origin":"keyboard","key":"PageDown"}""") to "input.key",
+            case("""{"origin":"pointer","hover":{"role":"button","name":"A"}}""") to "input.hover",
+            case("""{"origin":"pointer","press":"inside"}""") to "input.press",
+            case("""{"origin":"pointer","press":{"role":"button","name":"A","index":2}}""") to "input.press.index",
+            case("""{"origin":"pointer","drag":{"target":{"slot":"content"},"direction":"up","scroll":"top","distance":0.8,"durationMs":200}}""") to "input.drag.direction",
+            case("""{"origin":"pointer","drag":{"target":{"slot":"content"},"direction":"down","scroll":"top","distance":0.8,"durationMs":200,"fingers":2}}""") to "input.drag.fingers",
+            case(then = """{"state":{"busy":true},"fires":[],"announce":[]}""") to "then.state.busy",
+            case(then = """{"fires":[{"event":"close","by":"drag"}],"announce":[]}""") to "then.fires.by",
+            case(then = """{"fires":[],"announce":[],"haptic":"light"}""") to "then.haptic",
+        )) assertTrue("$c: ${OuroReplay.unknown(c)}", OuroReplay.unknown(c).any { it.startsWith(word) })
+        assertEquals("behaviour sheet/x: not run, it waits", OuroReplay.waitingLine("sheet", "x", "it waits"))
+    }
+
+    @Test
+    fun it_knows_an_action_only_from_the_origins_that_can_send_it() {
+        val sends = mapOf(
+            "\"key\":\"Escape\"" to listOf("keyboard"),
+            "\"press\":{\"role\":\"button\",\"name\":\"A\"}" to listOf("pointer", "assistive-technology"),
+            "\"press\":\"outside\"" to listOf("pointer"),
+            "\"dismiss\":true" to listOf("assistive-technology"),
+            "\"drag\":{\"target\":{\"slot\":\"content\"},\"direction\":\"down\",\"scroll\":\"top\",\"distance\":0.8,\"durationMs\":200}" to listOf("pointer"),
+        )
+        for ((action, from) in sends) for (origin in listOf("pointer", "keyboard", "assistive-technology")) {
+            val unknown = OuroReplay.unknown(case("{\"origin\":\"$origin\",$action}"))
+            assertEquals("$origin with $action: $unknown", origin !in from, unknown.any { it.startsWith("input.origin") })
+            assertEquals("$origin with $action: $unknown", origin in from, unknown.isEmpty())
+        }
+    }
+
     @Test
     fun its_line_is_core_s() {
         assertEquals("behaviour switch/space: pass", OuroReplay.line("switch", "space", emptyList()))

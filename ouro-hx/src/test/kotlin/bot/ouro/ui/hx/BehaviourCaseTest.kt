@@ -53,6 +53,8 @@ import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import bot.ouro.ui.hx.composed.ComposedJson
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -314,6 +316,17 @@ class BehaviourCaseTest(private val name: String) {
     fun replays() {
         val (spec, id) = name.split("/")
         val case = behaviour(spec).first { it["id"] == id }
+        val unknown = OuroReplay.unknown(case)
+        if (unknown.isNotEmpty()) {
+            val words = "this replay doesn't know ${unknown.joinToString(", ")}"
+            // The replay waits at an older core release than the case, which may use what that release didn't have.
+            val apart = CoreRelease.here.apart(CoreRelease.REPLAY, "vendor/core/components/$spec.spec.json")
+            if (apart != null) println(OuroReplay.waitingLine(spec, id, "$words: $apart"))
+            assumeTrue(words, apart == null)
+            val problems = listOf("$words. Fix: teach OuroReplay and BehaviourCaseTest.")
+            println(OuroReplay.line(spec, id, problems))
+            fail(problems.single())
+        }
         rule.setContent {
             modes = LocalInputModeManager.current
             OuroTheme(LIGHT.theme, dark = false, increasedContrast = false, reduceMotion = true) {

@@ -2,7 +2,9 @@
 // per-case table in the job summary): the case resolves to its expect and every tree it gives passes the validator.
 package bot.ouro.ui.hx.composed
 
+import bot.ouro.ui.hx.CoreRelease
 import org.junit.Assert.assertEquals
+import org.junit.Assume.assumeFalse
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
@@ -26,6 +28,7 @@ class A2UICaseTest(private val name: String) {
 
     @Test
     fun case_resolves_to_its_expect_and_its_trees_validate() {
+        assumeFalse("waits for the name cases", CoreRelease.waits("vendor/core/composed/cases/$name"))
         val c = ComposedJson.parse(File(dir, "cases/$name").readText()) as Map<*, *>
         val cat = catalogs.getValue(c["catalog"] as String)
         val resolved = OuroA2UI.resolveMessages(cat, c["messages"])
