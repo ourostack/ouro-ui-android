@@ -106,11 +106,14 @@ private fun LevelWithTitle(firstLine: TextUnit, words: @Composable () -> Unit, c
         val between = 8.dp.roundToPx()
         val acts = actionsIn.singleOrNull()?.measure(Constraints(maxWidth = constraints.maxWidth))
         val taken = if (acts == null) 0 else acts.width + gap
-        val width = if (constraints.hasBoundedWidth) constraints.maxWidth else wordsIn.maxOf { it.maxIntrinsicWidth(Constraints.Infinity) } + taken
+        // In a page that scrolls sideways everything fits, so the content is as wide as it likes.
+        val free = if (constraints.hasBoundedWidth) null else contentIn.map { it.measure(Constraints()) }
+        val width = if (free == null) constraints.maxWidth else maxOf(wordsIn.maxOf { it.maxIntrinsicWidth(Constraints.Infinity) }, free.maxOfOrNull { it.width } ?: 0) + taken
         val left = width - taken
         // Only the words are asked for their longest word: an app's content may not be able to say its width before it is laid out.
-        val beside = acts != null && left >= minOf(width / 2, TitleRoom.roundToPx()) && wordsIn.all { left >= it.minIntrinsicWidth(Constraints.Infinity) }
-        val column = (wordsIn + contentIn).map { it.measure(Constraints(maxWidth = if (beside) left else width)) }
+        val beside = acts != null && (free != null || left >= minOf(width / 2, TitleRoom.roundToPx()) && wordsIn.all { left >= it.minIntrinsicWidth(Constraints.Infinity) })
+        val room = Constraints(maxWidth = if (beside) left else width)
+        val column = wordsIn.map { it.measure(room) } + (free ?: contentIn.map { it.measure(room) })
         val columnHeight = column.sumOf { it.height } + between * (column.size - 1)
         val line = firstLine.roundToPx()
         val wordsTop = if (beside) maxOf(0, (acts!!.height - line) / 2) else 0
