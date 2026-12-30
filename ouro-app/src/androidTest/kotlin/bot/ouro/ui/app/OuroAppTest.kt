@@ -24,7 +24,6 @@ import java.lang.ref.WeakReference
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
-import kotlin.io.encoding.Base64
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
@@ -72,16 +71,22 @@ class OuroAppTest {
         }
     }
 
+    /**
+     * Whether [old] is still in memory. A function of its own, because what `get()` returns stays in the caller's frame,
+     * where it counts as held: a loop that reads it there keeps alive the very object it waits for.
+     */
+    private fun isHere(old: WeakReference<*>): Boolean = old.get() != null
+
     /** Waits until nothing holds any of [old], and says how many are left. */
     private fun left(old: List<WeakReference<*>>): Int {
         repeat(60) {
             Runtime.getRuntime().gc()
             System.runFinalization()
-            if (old.none { it.get() != null }) return 0
+            if (old.none(::isHere)) return 0
             Thread.sleep(100)
         }
         old.mapNotNull { it.get() }.groupBy { it.javaClass.name }.forEach { (name, them) -> println("still here: ${them.size} $name") }
-        return old.count { it.get() != null }
+        return old.count(::isHere)
     }
 
     // ---- Nothing left behind
@@ -229,11 +234,13 @@ class OuroAppTest {
         assertEquals(emptyList<Json>(), heard.filter { it["change"] == "link" })
     }
 
-    @Test fun back_goes_to_the_brain_first_and_then_leaves() {
+    @Test fun back_goes_to_the_brain_where_it_has_a_use_for_it_and_else_leaves() {
+        val backs = AtomicInteger()
         app { m ->
+            if (m["change"] == "back") backs.incrementAndGet()
             when {
-                m["type"] == "start" -> reply("tree" to text("t", "a page"))
-                m["change"] == "back" -> reply("tree" to text("t", "the list"))
+                m["type"] == "start" -> reply("tree" to text("t", "a page"), "canBack" to true)
+                m["change"] == "back" -> reply("tree" to text("t", "the list"), "canBack" to false)
                 else -> reply()
             }
         }
@@ -242,8 +249,11 @@ class OuroAppTest {
             phone.pressBack()
             see("the list")
             assertTrue(it.state.isAtLeast(Lifecycle.State.STARTED))
+            // Android shows where back leads only while nothing in the app takes it.
+            it.onActivity { a -> assertFalse("back is Android's here", a.onBackPressedDispatcher.hasEnabledCallbacks()) }
             phone.pressBack()
             assertTrue("it left", phone.wait(Until.gone(By.text("the list")), 10_000))
+            assertEquals("the brain isn't asked about it", 1, backs.get())
         }
     }
 
@@ -308,7 +318,7 @@ class OuroAppTest {
     }
 
     @Test fun a_push_with_the_app_closed_is_done_with_no_screen_and_a_key_comes_back_from_the_keystore() {
-        val secret = Base64.encode(byteArrayOf(1, 2, 3))
+        val secret = byteArrayOf(1, 2, 3)
         val read = CompletableDeferred<Any?>()
         val app = app { m ->
             when {
@@ -320,7 +330,7 @@ class OuroAppTest {
         }
         assertTrue(runBlocking { withTimeout(30_000) { app.push(mapOf("sync" to true)) } })
         assertTrue("the work is over when push ends", read.isCompleted)
-        assertEquals(secret, runBlocking { read.await() })
+        assertTrue("the key came back", secret.contentEquals(runBlocking { read.await() } as? ByteArray))
         val stored = File(context.noBackupFilesDir, "ouro-app/s-$store/keys").listFiles()!!.single().readBytes()
         assertFalse("sealed on disk", stored.toList().windowed(3).any { it == listOf<Byte>(1, 2, 3) })
         assertEquals(emptyList<OuroAppProblem>(), problems)

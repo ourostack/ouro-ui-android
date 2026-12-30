@@ -5,18 +5,18 @@ import java.io.Closeable
 import java.io.File
 import java.io.IOException
 import java.lang.ref.WeakReference
+import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -59,7 +59,16 @@ internal class TestDevice : HostDevice {
 }
 
 internal fun text(id: String, words: String): Json = mapOf("id" to id, "component" to "Text", "props" to mapOf("text" to words), "children" to emptyList<Any?>())
-internal fun reply(vararg fields: Pair<String, Any?>): Json = mapOf("v" to 1L) + fields
+internal fun reply(vararg fields: Pair<String, Any?>): Json = mapOf("v" to 2L) + fields
+
+/** A message's fields with its bytes back in them. The host sends one array at most: a start's seed, or an answer's. */
+internal fun opened(message: OuroPacket): Json {
+    val m = HostMessages.obj(ComposedJson.parse(message.json))!!
+    val bytes = message.bytes.singleOrNull() ?: return m
+    if (m["type"] == "start") return m + ("seed" to bytes)
+    val result = HostMessages.obj(m["result"])!!
+    return m + ("result" to result + ("value" to (HostMessages.obj(result["value"])?.plus("body" to bytes) ?: bytes)))
+}
 
 class HostRuntimeTest {
     @get:Rule val folder = TemporaryFolder()
@@ -70,21 +79,24 @@ class HostRuntimeTest {
     /** Every message any brain here was given. */
     private val heard = CopyOnWriteArrayList<Json>()
 
+    /** The JSON of every message and reply that passed between a host and a brain. */
+    private val texts = CopyOnWriteArrayList<String>()
+
     @After fun closeAll() = runBlocking {
         for (host in hosts) host.close()
         withTimeout(20_000) { for (host in hosts) host.stopped.await() }
     }
 
-    private fun host(phone: TestDevice = device, after: HostRuntime? = null, syncFolder: (File) -> Unit = {}, action: (suspend (String, Any?, String?) -> Any?)? = null, brain: suspend (Json) -> Json): HostRuntime {
+    private fun host(phone: TestDevice = device, after: HostRuntime? = null, parts: Json = emptyMap(), syncFolder: (File) -> Unit = {}, action: (suspend (String, Any?, String?) -> Any?)? = null, brain: suspend (Json) -> Json): HostRuntime {
         val store = storeIn(folder.root, syncFolder = syncFolder)
         return HostRuntime(
             store, phone,
             { OuroBrain { message ->
-                val given = HostMessages.obj(ComposedJson.parse(message))!!
+                val given = opened(message)
                 heard += given
-                ComposedJson.stringify(brain(given))
+                HostMessages.pack(brain(given)).also { texts += listOf(message.json, it.json) }
             } },
-            AppScreenRules(), Dispatchers.IO, { what, _ -> problems += what }, after?.stopped,
+            AppScreenRules(parts), Dispatchers.IO, { what, _ -> problems += what }, after?.stopped,
         ) { host, scope ->
             HostJobs(scope, Dispatchers.IO, store, HttpRequests(), action, emptyMap(), emptyMap(), { what, cause -> host.tell(what, cause) }, host::jobResult, host::jobTimeout)
         }.also { hosts += it }
@@ -102,7 +114,7 @@ class HostRuntimeTest {
 
     /** Waits until a host without the store has done all that was due. It answers back at once, and looks after each call. */
     private fun HostRuntime.hasLooked() = runBlocking {
-        repeat(2) { withTimeout(15_000) { signals.onSubscription { back() }.first { it == HostSignal.Leave } } }
+        repeat(2) { CompletableDeferred<Unit>().let { looked -> back { looked.complete(Unit) }; withTimeout(15_000) { looked.await() } } }
     }
     private fun heard(type: String) = heard.filter { it["type"] == type }
     private fun save(id: String, words: String) = mapOf("id" to id, "kind" to "setting-write", "input" to mapOf("key" to "words", "value" to words))
@@ -134,6 +146,56 @@ class HostRuntimeTest {
         second.foreground()
         second.shows("kept")
         assertEquals(emptyList<String>(), problems)
+    }
+
+    @Test fun `a photo goes to the brain and back beside the JSON, and never in it`() = runBlocking {
+        val photo = ByteArray(600_000) { (it * 31).toByte() }
+        val host = host { m ->
+            when {
+                m["type"] == "start" -> reply("jobs" to listOf(mapOf("id" to "save", "kind" to "file-write", "input" to mapOf("path" to "photo", "bytes" to photo))))
+                m["id"] == "save" -> reply("jobs" to listOf(mapOf("id" to "read", "kind" to "file-read", "input" to mapOf("path" to "photo"))))
+                m["id"] == "read" -> reply("tree" to text("t", if (photo.contentEquals(HostMessages.obj(m["result"])!!["value"] as? ByteArray)) "the same" else "changed"))
+                else -> reply()
+            }
+        }
+        host.foreground()
+        host.shows("the same")
+        assertEquals(32, (heard("start").single()["seed"] as ByteArray).size)
+        assertTrue("some JSON is ${texts.maxOf { it.length }} characters long", texts.all { it.length < 1_000 })
+        assertEquals(emptyList<String>(), problems)
+    }
+
+    @Test fun `an event with bytes in it is reported, and loses nothing else`() {
+        val held = CountDownLatch(1)
+        val word = mapOf("description" to "What it holds.", "type" to mapOf("kind" to "string"))
+        fun sent(type: String) = mapOf("description" to "What it holds.", "type" to type)
+        val note = mapOf(
+            "description" to "Words a person writes.", "namedBy" to "label", "props" to mapOf("label" to word, "text" to word),
+            "events" to mapOf("change" to mapOf("description" to "What it says now.", "value" to mapOf("text" to sent("string"), "edit" to sent("number")))),
+        )
+        fun drawn(words: String): Json = mapOf("id" to "n", "component" to "App.Note", "props" to mapOf("label" to "Note", "text" to words), "children" to emptyList<Any?>())
+        val host = host(parts = mapOf("App.Note" to note)) { m ->
+            when (m["type"]) {
+                "start" -> reply("tree" to drawn("first"))
+                "device" -> { held.await(); reply("tree" to drawn("second"), "jobs" to listOf(save("s", "kept"))) }
+                else -> reply()
+            }
+        }
+        host.foreground()
+        soon("shows first") { host.screen.value == HostScreen.Tree(drawn("first")) }
+        device.language = "fr"
+        host.deviceChanged()
+        soon("the brain is busy") { heard("device").isNotEmpty() }
+        host.event("n", "change", mapOf("edit" to 1L, "text" to byteArrayOf(1)), null, drawn("first"))
+        host.event("n", "change", mapOf("edit" to 2L, "text" to "good"), null, drawn("first"))
+        soon("reported") { problems.isNotEmpty() }
+        held.countDown()
+        soon("shows second") { host.screen.value == HostScreen.Tree(drawn("second")) }
+        soon("saved") { heard("answer").any { it["id"] == "s" } }
+        assertEquals("kept", setting())
+        soon("the good event arrives") { heard("event").isNotEmpty() }
+        assertEquals(listOf("good"), heard("event").map { HostMessages.obj(it["value"])!!["text"] })
+        assertEquals(1, problems.size)
     }
 
     @Test fun `a brain that throws gives the fallback page, and its process ends once nobody looks`() {
@@ -274,22 +336,40 @@ class HostRuntimeTest {
         assertEquals(1, heard("start").size)
     }
 
-    @Test fun `back leaves the app only when the brain has no use for it`() {
+    @Test fun `back is the brain's only on a screen where it says so`() {
         val left = AtomicInteger()
         val host = host { m ->
-            if (m["type"] == "start") reply("tree" to text("t", "page"))
-            else reply("tree" to text("t", "list"))
+            if (m["type"] == "start") reply("tree" to text("t", "page"), "canBack" to true)
+            else reply("tree" to text("t", "list"), "canBack" to false)
         }
-        val listening = CoroutineScope(Dispatchers.Default).launch { host.signals.collect { if (it == HostSignal.Leave) left.incrementAndGet() } }
-        soon("listening") { host.signals.subscriptionCount.value > 0 }
+        assertFalse(host.brainHasBack.value)
         host.foreground()
         host.shows("page")
-        host.back()
+        soon("back is the brain's") { host.brainHasBack.value }
+        host.back { left.incrementAndGet() }
         host.shows("list")
+        soon("back is Android's") { !host.brainHasBack.value }
         assertEquals(0, left.get())
-        host.back()
+        // A press that was on its way as the screen changed.
+        host.back { left.incrementAndGet() }
         soon("leaves") { left.get() == 1 }
-        listening.cancel()
+        assertEquals("the brain isn't asked about a back that is Android's", 1, heard("device").count { it["change"] == "back" })
+    }
+
+    @Test fun `a store another process asked for goes to it even when the person comes straight back`() {
+        val first = host { m -> if (m["type"] == "start") reply("tree" to text("t", "first"), "jobs" to listOf(save("s", "first"))) else reply("jobs" to listOf(save("s-${UUID.randomUUID()}", "first"))) }
+        first.foreground()
+        first.shows("first")
+        val other = storeIn(folder.root)
+        other.askToCarryOn()
+        soon("told to stop") { heard("life").any { it["state"] == "background" } }
+        first.foreground()
+        device.pass(2_000)
+        first.deviceChanged()
+        soon("the other has it") { other.tryLock() }
+        first.fallsBack(FallbackReason.StoreInUse)
+        other.unlock()
+        first.shows("first")
     }
 
     @Test fun `work in the back does an errand with no screen, then ends`() = runBlocking {
@@ -691,7 +771,7 @@ class HostRuntimeTest {
         for (pushFirst in listOf(false, true)) {
             heard.clear()
             problems.clear()
-            val host = host { m -> if (m["type"] == "start") reply("tree" to text("t", "open")) else reply() }
+            val host = host { m -> if (m["type"] == "start") reply("tree" to text("t", "open"), "canBack" to true) else reply() }
             val control = File(folder.root, "control")
             val away = File(folder.root, "away")
             assertTrue(control.renameTo(away))
@@ -700,7 +780,8 @@ class HostRuntimeTest {
             assertTrue(away.renameTo(control))
             if (pushFirst) assertTrue(withTimeout(15_000) { host.push("sync") })
             host.shows("open")
-            host.back()
+            soon("back is the brain's") { host.brainHasBack.value }
+            host.back { error("back is the brain's") }
             soon("it hears the person") { heard("device").any { it["change"] == "back" } }
             assertTrue(heard("life").none { it["state"] == "background" })
             assertFalse("it let the store go", storeIn(folder.root).tryLock())
@@ -835,26 +916,6 @@ class HostRuntimeTest {
         val left = storeIn(folder.root).entries {}.single()
         assertEquals(mapOf("push" to "bad"), left.value)
         assertEquals(1, left.tries)
-    }
-
-    @Test fun `back stays when the brain has something to do for it`() {
-        val left = AtomicInteger()
-        val host = host { m ->
-            when {
-                m["type"] == "start" -> reply("tree" to text("t", "page"))
-                m["change"] == "back" -> reply("jobs" to listOf(save("s", "draft")))
-                m["type"] == "answer" -> reply("tree" to text("t", "list"))
-                else -> reply()
-            }
-        }
-        val listening = CoroutineScope(Dispatchers.Default).launch { host.signals.collect { if (it == HostSignal.Leave) left.incrementAndGet() } }
-        soon("listening") { host.signals.subscriptionCount.value > 0 }
-        host.foreground()
-        host.shows("page")
-        host.back()
-        host.shows("list")
-        assertEquals(0, left.get())
-        listening.cancel()
     }
 
     @Test fun `an action hears how the press that asked for it arrived`() {

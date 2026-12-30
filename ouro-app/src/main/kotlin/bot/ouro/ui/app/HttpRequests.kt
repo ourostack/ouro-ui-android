@@ -13,7 +13,6 @@ import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.UnknownHostException
 import javax.net.ssl.SSLException
-import kotlin.io.encoding.Base64
 
 /** Requests with the platform's own client, so an app carries no other. */
 internal class HttpRequests(private val open: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection }) : Requests {
@@ -33,8 +32,7 @@ internal class HttpRequests(private val open: (URL) -> HttpURLConnection = { it.
             connection.useCaches = false
             for ((name, value) in HostMessages.obj(input["headers"]).orEmpty()) connection.setRequestProperty(name, value as String)
             if (input["retryable"] == true) connection.setRequestProperty("Idempotency-Key", input["idempotencyKey"] as String)
-            (input["body"] as? String)?.let { body ->
-                val bytes = Base64.decode(body)
+            (input["body"] as? ByteArray)?.let { bytes ->
                 connection.doOutput = true
                 connection.setFixedLengthStreamingMode(bytes.size)
                 connection.outputStream.use { it.write(bytes) }
@@ -47,7 +45,7 @@ internal class HttpRequests(private val open: (URL) -> HttpURLConnection = { it.
             // Null names the status line. Header names are the same in any case, so they are given in lower case, as browsers do.
             val headers = connection.headerFields.orEmpty().filterKeys { it != null }
                 .entries.associate { (name, values) -> name.lowercase(java.util.Locale.ROOT) to values.joinToString(", ") }
-            return mapOf("status" to status.toLong(), "headers" to headers, "body" to Base64.encode(body.toByteArray()))
+            return mapOf("status" to status.toLong(), "headers" to headers, "body" to body.toByteArray())
         } catch (failure: JobFailed) {
             throw failure
         } catch (failure: IOException) {

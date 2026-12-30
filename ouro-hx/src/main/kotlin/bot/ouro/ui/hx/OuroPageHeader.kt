@@ -22,23 +22,27 @@ import androidx.compose.ui.semantics.semantics
 import bot.ouro.ui.hx.ouroTextStyle as TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /** How large an [OuroPageHeader]'s title is: Md for an app page, Lg for a landing or profile page. */
 enum class OuroPageHeaderSize { Md, Lg }
 
-/** Android's medium window width: below it a page header's actions go under its title, as on web's phones. */
-private val BesideFrom = 600.dp
+/** The least width a title keeps beside its actions, or half the header where that is less, as on web. */
+private val TitleRoom = 176.dp
+
+internal fun Density.titleFitsBesideActions(width: Int, left: Int, minWordsWidth: Int): Boolean =
+    left >= minOf(width / 2, TitleRoom.roundToPx()) && left >= minWordsWidth
 
 /**
  * The top of a page or a section: its [title], a heading; [eyebrow], a short line above that says where it sits;
- * [description], a sentence under it; and [content] for more, such as badges. The [actions] go beside the title when
- * the header is at least 600 dp wide and no word of it would break, and under it otherwise. [media] is a picture above
- * the title, at the full width. [level] is 1 for a page's title and 2 for a section's, and sets its size: Android's
- * headings have no level for TalkBack to say.
+ * [description], a sentence under it; and [content] for more, such as badges. The [actions] are level with the title's
+ * first line where they fit, and on a row of their own under it all when they would squeeze the title or break a word of
+ * it. [media] is a picture above the title, at the full width. [level] is 1 for a page's title and 2 for a section's, and
+ * sets its size: Android's headings have no level for TalkBack to say.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun OuroPageHeader(
     title: String,
@@ -75,38 +79,56 @@ fun OuroPageHeader(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         if (media != null) Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(look.radius))) { media() }
-        TitleAndActions(
-            words = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (eyebrow != null) BasicText(eyebrow, style = TextStyle(color = eyebrowColor, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium))
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (eyebrow != null) BasicText(eyebrow, style = TextStyle(color = eyebrowColor, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium))
+            LevelWithTitle(
+                firstLine = lineHeight,
+                words = {
                     BasicText(title, Modifier.fillMaxWidth().semantics { heading() }, style = TextStyle(color = titleColor, fontSize = fontSize, lineHeight = lineHeight, fontWeight = FontWeight.SemiBold))
                     if (description != null) BasicText(description, style = TextStyle(color = descriptionColor, fontSize = 16.sp, lineHeight = 24.sp))
-                    content?.invoke()
-                }
-            },
-            actions = actions?.let { a ->
-                { FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { a() } }
-            },
-        )
+                },
+                content = content,
+                actions = actions,
+            )
+        }
         if (divider) Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(1.dp).background(c.border))
     }
 }
 
-/** [actions] at the end of [words], along their bottom edge, or under them when the width is a phone's or a word would break. */
+/** [words], the title first, and [content] under them; [actions] level with the title's first line, or under it all. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun TitleAndActions(words: @Composable () -> Unit, actions: (@Composable () -> Unit)?) {
-    if (actions == null) return words()
-    Layout(contents = listOf(words, actions)) { (wordsIn, actionsIn), constraints ->
+private fun LevelWithTitle(firstLine: TextUnit, words: @Composable () -> Unit, content: (@Composable () -> Unit)?, actions: (@Composable () -> Unit)?) {
+    Layout(
+        contents = listOf(
+            words,
+            { if (content != null) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { content() } },
+            { if (actions != null) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { actions() } },
+        ),
+    ) { (wordsIn, contentIn, actionsIn), constraints ->
         val gap = 16.dp.roundToPx()
-        val acts = actionsIn.single().measure(Constraints(maxWidth = constraints.maxWidth))
-        val width = if (constraints.hasBoundedWidth) constraints.maxWidth else wordsIn.single().maxIntrinsicWidth(Constraints.Infinity) + gap + acts.width
-        val left = width - acts.width - gap
-        val beside = width >= BesideFrom.roundToPx() && left >= wordsIn.single().minIntrinsicWidth(Constraints.Infinity)
-        val text = wordsIn.single().measure(Constraints(maxWidth = if (beside) left else width))
-        val height = if (beside) maxOf(text.height, acts.height) else text.height + gap + acts.height
-        layout(width, height) {
-            text.placeRelative(0, if (beside) height - text.height else 0)
-            acts.placeRelative(if (beside) width - acts.width else 0, height - acts.height)
+        val between = 8.dp.roundToPx()
+        val acts = actionsIn.singleOrNull()?.measure(Constraints(maxWidth = constraints.maxWidth))
+        val taken = if (acts == null) 0 else acts.width + gap
+        // In a page that scrolls sideways everything fits, so the content is as wide as it likes.
+        val free = if (constraints.hasBoundedWidth) null else contentIn.map { it.measure(Constraints()) }
+        val width = if (free == null) constraints.maxWidth else maxOf(wordsIn.maxOf { it.maxIntrinsicWidth(Constraints.Infinity) }, free.maxOfOrNull { it.width } ?: 0) + taken
+        val left = width - taken
+        // Only the words are asked for their longest word: an app's content may not be able to say its width before it is laid out.
+        val beside = acts != null && (free != null || titleFitsBesideActions(width, left, wordsIn.maxOf { it.minIntrinsicWidth(Constraints.Infinity) }))
+        val room = Constraints(maxWidth = if (beside) left else width)
+        val column = wordsIn.map { it.measure(room) } + (free ?: contentIn.map { it.measure(room) })
+        val columnHeight = column.sumOf { it.height } + between * (column.size - 1)
+        val line = firstLine.roundToPx()
+        val wordsTop = if (beside) maxOf(0, (acts!!.height - line) / 2) else 0
+        val actsTop = if (beside) maxOf(0, (line - acts!!.height) / 2) else columnHeight + gap
+        layout(width, maxOf(wordsTop + columnHeight, if (acts == null) 0 else actsTop + acts.height)) {
+            var y = wordsTop
+            for (part in column) {
+                part.placeRelative(0, y)
+                y += part.height + between
+            }
+            acts?.placeRelative(if (beside) width - acts.width else 0, actsTop)
         }
     }
 }

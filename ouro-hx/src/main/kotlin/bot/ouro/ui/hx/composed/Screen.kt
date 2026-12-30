@@ -148,17 +148,28 @@ object OuroScreenRules {
     private fun events(p: ScreenPart?) = obj(p?.raw?.get("events")).orEmpty()
     private fun fields(event: Any?) = obj(field(event, "value")).orEmpty()
 
-    fun screenTreeProblems(catalog: ScreenCatalog, tree: Any?): List<TreeProblem> {
+    fun screenTreeProblems(catalog: ScreenCatalog, tree: Any?): List<TreeProblem> = screenTreeProblems(catalog, tree, null)
+
+    /**
+     * The same problems, found sooner when little changed since [lastGood], a tree that had none with this catalog and
+     * hasn't been altered since: a part that says what it said there isn't checked again, except that its id is its own.
+     */
+    fun screenTreeProblems(catalog: ScreenCatalog, tree: Any?, lastGood: Any?): List<TreeProblem> {
         val root = tree(tree)
-        val problems = OuroComposed.validateScreenTree(ComposedCatalog("screen", catalog.components.mapValues { it.value.component }, emptyMap()), root).toMutableList()
-        if (OuroComposed.tooNested(root) != null) return problems
+        // Before anything that calls itself, so a tree of any depth gets an answer.
+        OuroComposed.tooNested(root)?.let { return listOf(it) }
+        val before = tree(lastGood)
+        val problems = OuroComposed.validateScreenTree(ComposedCatalog("screen", catalog.components.mapValues { it.value.component }, emptyMap()), root, lastGood = before).toMutableList()
         val seen = mutableSetOf<String>()
-        fun visit(value: Any?, at: String) {
+        fun visit(value: Any?, at: String, was: Any?) {
             val n = node(value) ?: return
+            val earlier = OuroComposed.EarlierChildren(was)
+            fun visitChildren() = (n["children"] as List<*>).forEachIndexed { i, child -> visit(child, "$at/children/$i", earlier.of(i, child)) }
             val id = n["id"] as String
             val component = n["component"] as String
             val props = obj(n["props"])!!
             if (!seen.add(id)) problems += TreeProblem("$at/id", "${json(id)} is another node's id. Fix: give each its own, and never one that meant something else.")
+            if (OuroComposed.saysTheSame(was, n)) return visitChildren()
             val part = catalog.components[component]
             val namedBy = part?.raw?.get("namedBy") as? String
             if (namedBy != null) {
@@ -177,9 +188,9 @@ object OuroScreenRules {
                 val list = if (names != null && names != "children") props[names] as? List<*> else null
                 if (list != null && list.toSet().size != list.size && problems.none { it.path == "$at/props/$names" }) problems += TreeProblem("$at/props/$names", "$names holds the same id twice. Fix: give each its own.")
             }
-            (n["children"] as List<*>).forEachIndexed { i, child -> visit(child, "$at/children/$i") }
+            visitChildren()
         }
-        visit(root, "")
+        visit(root, "", before)
         return problems
     }
 

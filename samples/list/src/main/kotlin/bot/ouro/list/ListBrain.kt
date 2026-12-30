@@ -2,6 +2,7 @@
 package bot.ouro.list
 
 import bot.ouro.ui.app.OuroBrain
+import bot.ouro.ui.app.OuroPacket
 import bot.ouro.ui.hx.composed.ComposedJson
 
 private typealias Fields = Map<*, *>
@@ -30,8 +31,8 @@ class ListBrain : OuroBrain {
     private val jobs = mutableListOf<Map<String, Any?>>()
     private var say: String? = null
 
-    override suspend fun reply(message: String): String {
-        val m = ComposedJson.parse(message) as Fields
+    override suspend fun reply(message: OuroPacket): OuroPacket {
+        val m = ComposedJson.parse(message.json) as Fields
         jobs.clear()
         say = null
         when (m["type"]) {
@@ -41,15 +42,15 @@ class ListBrain : OuroBrain {
             "wake" -> saveAgainAt = null
         }
         if (changed && !saving && saveAgainAt == null) save()
-        return ComposedJson.stringify(
+        return OuroPacket(ComposedJson.stringify(
             buildMap {
-                put("v", 1L)
+                put("v", 2L)
                 tree()?.let { put("tree", it) }
                 if (jobs.isNotEmpty()) put("jobs", jobs)
                 saveAgainAt?.let { put("wakeAt", it) }
                 say?.let { put("say", it) }
             },
-        )
+        ))
     }
 
     private fun did(id: String, event: String, value: Fields?) {

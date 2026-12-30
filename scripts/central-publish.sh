@@ -17,8 +17,9 @@ done
 if [ "$missing" = 0 ]; then echo "Every artifact is already published, so nothing is uploaded."; exit 0; fi
 id="$(curl -fsS -H "$auth" -F "bundle=@$bundle" "$api/upload?publishingType=AUTOMATIC&name=ouro-ui-android-v$version")"
 echo "Deployment $id uploaded; waiting for Central to validate and publish it."
-for _ in $(seq 1 160); do
-  status="$(curl -fsS -X POST -H "$auth" "$api/status?id=$id")"
+# Central usually takes minutes, but it was still publishing v0.23.5 after 40.
+for _ in $(seq 1 360); do
+  status="$(curl -fsS --retry 5 --retry-all-errors -X POST -H "$auth" "$api/status?id=$id")"
   state="$(printf '%s' "$status" | python3 -c 'import json,sys; print(json.load(sys.stdin)["deploymentState"])')"
   echo "$(date -u +%H:%M:%S) $state"
   case "$state" in
@@ -27,5 +28,5 @@ for _ in $(seq 1 160); do
   esac
   sleep 15
 done
-echo "::error::Deployment $id was not published within 40 minutes. Fix: check https://central.sonatype.com/publishing/deployments, then rerun this job (a published version is skipped)."
+echo "::error::Deployment $id was not published within 90 minutes. Fix: check https://central.sonatype.com/publishing/deployments, then rerun this job (a published version is skipped)."
 exit 1

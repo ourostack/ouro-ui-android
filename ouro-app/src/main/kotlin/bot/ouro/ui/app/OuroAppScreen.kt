@@ -26,6 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -100,7 +101,7 @@ fun OuroAppScreen(
     Watched(app, activity)
     LaunchedEffect(runtime == null) { if (runtime == null) host.startAgain(app.setup) }
     HoldLaunchScreen(screen)
-    Back(runtime, activity, screen is HostScreen.Tree)
+    Back(runtime, activity)
 
     val state = remember(runtime) { OuroScreenState() }
     var said by remember(runtime) { mutableStateOf("") }
@@ -111,7 +112,6 @@ fun OuroAppScreen(
                 // The same words twice are still said twice.
                 is HostSignal.Say -> said = if (said == signal.words) signal.words + "\u200B" else signal.words
                 is HostSignal.Refuse -> state.refuse(signal.id)
-                HostSignal.Leave -> Unit
             }
         }
     }
@@ -129,6 +129,7 @@ fun OuroAppScreen(
                     },
                     if (ownPage) Modifier else Modifier.fillMaxSize().verticalScroll(rememberScrollState()).safeDrawingPadding().padding(16.dp),
                     state,
+                    catalog = app.setup.rules.catalog,
                 )
             }
             is HostScreen.Fallback -> trouble(
@@ -200,32 +201,29 @@ private fun Watched(app: OuroApp, activity: ComponentActivity) {
     }
 }
 
-/** Back goes to the brain. When it has no use for it, Android does what it does on this version and in this task. */
+/** Back goes to the brain on a screen where it has a use for it. On any other it stays Android's, which can then show where it leads. */
 @Composable
-private fun Back(runtime: HostRuntime?, activity: ComponentActivity, takesBack: Boolean) {
+private fun Back(runtime: HostRuntime?, activity: ComponentActivity) {
+    val takesBack = runtime?.brainHasBack?.collectAsState()?.value ?: false
     val callback = remember(runtime, activity) {
-        object : OnBackPressedCallback(takesBack) {
-            var pressed = false
+        object : OnBackPressedCallback(false) {
             override fun handleOnBackPressed() {
-                pressed = true
-                runtime?.back()
+                runtime?.back { activity.runOnUiThread(::leave) }
+            }
+
+            /** It was the brain's when the person pressed, and isn't any more. */
+            private fun leave() {
+                if (activity.isDestroyed) return
+                isEnabled = false
+                activity.onBackPressedDispatcher.onBackPressed()
+                isEnabled = runtime?.brainHasBack?.value == true
             }
         }
     }
-    callback.isEnabled = takesBack
+    SideEffect { callback.isEnabled = takesBack }
     DisposableEffect(callback) {
         activity.onBackPressedDispatcher.addCallback(activity, callback)
         onDispose { callback.remove() }
-    }
-    LaunchedEffect(callback) {
-        runtime?.signals?.collect { signal ->
-            // Another window of this app may have been the one that was pressed.
-            if (signal != HostSignal.Leave || !callback.pressed) return@collect
-            callback.pressed = false
-            callback.isEnabled = false
-            activity.onBackPressedDispatcher.onBackPressed()
-            callback.isEnabled = true
-        }
     }
 }
 
@@ -244,12 +242,16 @@ private fun HoldLaunchScreen(screen: HostScreen) {
                 return over
             }
         }
+        val drawAgain = Runnable { root.invalidate() }
         if (current == HostScreen.Nothing) {
             root.viewTreeObserver.addOnPreDrawListener(hold)
             // A held frame isn't drawn again by itself.
-            view.postDelayed({ root.invalidate() }, LAUNCH_SCREEN_MS)
+            view.postDelayed(drawAgain, LAUNCH_SCREEN_MS)
         }
-        onDispose { root.viewTreeObserver.removeOnPreDrawListener(hold) }
+        onDispose {
+            root.viewTreeObserver.removeOnPreDrawListener(hold)
+            view.removeCallbacks(drawAgain)
+        }
     }
 }
 

@@ -8,9 +8,13 @@ import android.accessibilityservice.AccessibilityServiceInfo
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -43,7 +47,9 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.withKeyDown
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import bot.ouro.ui.hx.composed.ComposedJson
 import org.junit.Assert.assertTrue
@@ -61,7 +67,7 @@ import java.io.File
 @Config(qualifiers = "w800dp-h1000dp")
 class BehaviourCaseTest(private val name: String) {
     companion object {
-        private val components = listOf("button", "switch", "select", "dialog")
+        private val components = listOf("button", "switch", "select", "dialog", "sheet")
 
         /** A spec's behaviour cases, read without Android's org.json, which is a stub where parameters are read. */
         private fun behaviour(spec: String) = ((ComposedJson.parse(File("../vendor/core/components/$spec.spec.json").readText()) as Map<*, *>)["behaviour"] as List<*>).map { it as Map<*, *> }
@@ -111,16 +117,32 @@ class BehaviourCaseTest(private val name: String) {
                 OuroButton(opener!!.name, onPress = { open = true })
                 OuroDialog(
                     open,
-                    {
-                        fired += FiredEvent("close", reason = when (it) { OuroCloseReason.Escape -> "escape"; OuroCloseReason.CloseButton -> "close-button"; OuroCloseReason.OutsidePress -> "outside-press"; OuroCloseReason.Drag -> "drag" })
-                        open = false
-                    },
+                    ::close,
                     p.getString("title"), hideTitle = p.optBoolean("hideTitle"), description = c.text("description"), closeLabel = c.text("closeLabel") ?: "Close", presentation = presentation,
                     footer = if (c.slot("footer") != null) ({ SlotWords(c, "footer") }) else null, content = c.slot("content")?.let { words -> { NameField(words) } },
                 )
             }
+            "sheet" -> {
+                if (opener != null) OuroButton(opener.name, onPress = { open = true })
+                OuroSheet(
+                    open, ::close, p.getString("title"), hideTitle = p.optBoolean("hideTitle"), description = c.text("description"), closeLabel = c.text("closeLabel") ?: "Close",
+                    side = OuroSide.entries.first { it.name.equals(c.text("side") ?: "bottom", ignoreCase = true) }, modal = p.optBoolean("modal", true),
+                    content = c.slot("content")?.let { words -> { TallList(words.split(", ")) } },
+                )
+            }
             else -> error("no renderer for ${c.kind}. Fix: add one to BehaviourCaseTest.")
         }
+    }
+
+    private fun close(reason: OuroCloseReason) {
+        fired += FiredEvent("close", reason = when (reason) { OuroCloseReason.Escape -> "escape"; OuroCloseReason.CloseButton -> "close-button"; OuroCloseReason.OutsidePress -> "outside-press"; OuroCloseReason.Drag -> "drag" })
+        open = false
+    }
+
+    /** The sheet's list, taller than the screen so it scrolls. Its first row is the slot's one stop. */
+    @Composable
+    private fun TallList(words: List<String>) = Column {
+        words.forEachIndexed { i, word -> BasicText(word, Modifier.fillMaxWidth().height(120.dp).then(if (i == 0) Modifier.testTag("slot:content").focusable() else Modifier)) }
     }
 
     /** The dialog's "Name field": a text box, which TalkBack goes to when it takes focus. */
@@ -160,7 +182,7 @@ class BehaviourCaseTest(private val name: String) {
                 if (n.config.getOrNull(SemanticsProperties.StateDescription)?.startsWith(shown) == true) put("value", shown)
             }
         }
-        if (c.kind == "dialog") put("open", all().any { it.config.getOrNull(SemanticsProperties.PaneTitle) == c.props.getString("title") })
+        if (c.overlay) put("open", all().any { it.config.getOrNull(SemanticsProperties.PaneTitle) == c.props.getString("title") })
     }
 
     private fun live(): Map<Int, String> = all().filter { it.config.contains(SemanticsProperties.LiveRegion) }.associate { it.id to it.name() }
@@ -176,7 +198,7 @@ class BehaviourCaseTest(private val name: String) {
                 e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && e.contentChangeTypes and AccessibilityEvent.CONTENT_CHANGE_TYPE_PANE_DISAPPEARED == 0
         }.flatMap { e -> e.text.map { it.toString() } }.filter { it.isNotEmpty() }
         val opened = events.any { it.contentChangeTypes and AccessibilityEvent.CONTENT_CHANGE_TYPE_PANE_APPEARED != 0 }
-        val landed = if (opened) landing()?.takeIf { it.role() == "text" }?.name() else null
+        val landed = if (opened) landing()?.takeIf { it.role() == "text" && !it.focused() }?.name() else null
         return told + listOfNotNull(landed) + live().filter { (id, words) -> id in before && before[id] != words && words.isNotEmpty() }.values
     }
 
@@ -215,11 +237,24 @@ class BehaviourCaseTest(private val name: String) {
                 if (input.key.startsWith("Shift+")) withKeyDown(Key.ShiftLeft) { pressKey(key) } else pressKey(key)
             }
             input.dismiss -> on(top().first { it.config.contains(SemanticsActions.Dismiss) }).performSemanticsAction(SemanticsActions.Dismiss)
+            input.drag != null -> drag(input.drag)
             input.outside -> on(windows().last()).performTouchInput { click(Offset(4f, 4f)) }
             input.origin == "pointer" -> on(find(input.press!!, kind)).performClick()
             else -> on(find(input.press!!, kind)).performSemanticsAction(SemanticsActions.OnClick)
         }
         settle(kind)
+    }
+
+    /** A finger down a tenth of the way into the viewport, which must be on the slot's own content, scrolled to its top. */
+    private fun drag(d: ReplayDrag) {
+        val viewport = top().single { it.config.contains(SemanticsProperties.VerticalScrollAxisRange) }
+        val scroll = viewport.config[SemanticsProperties.VerticalScrollAxisRange]
+        check(scroll.maxValue() > 0f && scroll.value() == 0f) { "slot ${d.slot} must overflow and be scrolled to its top, not ${scroll.value()} of ${scroll.maxValue()}" }
+        val box = viewport.boundsInRoot
+        val from = Offset(box.width / 2f, box.height * (1f - d.distance) / 2f)
+        val content = top().first { it.tag() == "slot:${d.slot}" }.boundsInRoot
+        check(content.contains(box.topLeft + from)) { "the drag would start at ${box.topLeft + from}, outside slot ${d.slot}'s first row $content" }
+        on(viewport).performTouchInput { swipe(from, from + Offset(0f, height * d.distance), d.durationMs) }
     }
 
     /** Lets focus move and Compose send what it batches for screen readers, ten times a second. */
@@ -228,7 +263,7 @@ class BehaviourCaseTest(private val name: String) {
             rule.waitForIdle()
             rule.mainClock.advanceTimeBy(1000)
             rule.waitForIdle()
-            if (kind == "dialog") land()
+            if (kind == "dialog" || kind == "sheet") land()
         }
     }
 
