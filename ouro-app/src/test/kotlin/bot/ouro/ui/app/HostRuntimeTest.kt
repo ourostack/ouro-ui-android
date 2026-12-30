@@ -278,6 +278,62 @@ class HostRuntimeTest {
         assertEquals(2, heard("start").size)
     }
 
+    private fun named(name: String, phone: TestDevice = TestDevice()) =
+        host(phone) { m -> if (m["type"] == "start") reply("tree" to text("t", name)) else reply() }
+
+    @Test fun `with three hosts on one store, the one somebody taps gets it, and then the next one`() {
+        val first = named("first")
+        first.foreground()
+        first.shows("first")
+        val third = named("third")
+        third.foreground()
+        third.fallsBack(FallbackReason.StoreInUse)
+        val second = named("second")
+        second.foreground()
+        second.fallsBack(FallbackReason.StoreInUse)
+        second.carryOn()
+        second.shows("second")
+        first.fallsBack(FallbackReason.StoreInUse)
+        assertEquals(2, heard("start").size)
+        // It was told to leave the lock alone a moment ago, and a tap on it comes after that.
+        third.carryOn()
+        third.shows("third")
+        second.fallsBack(FallbackReason.StoreInUse)
+        assertEquals(3, heard("start").size)
+    }
+
+    @Test fun `a host that waits leaves the store for the one somebody tapped, for four seconds`() {
+        val first = named("first")
+        first.foreground()
+        first.shows("first")
+        val waitingPhone = TestDevice()
+        val waiting = named("waiting", waitingPhone)
+        waiting.foreground()
+        waiting.fallsBack(FallbackReason.StoreInUse)
+        val tapped = storeIn(folder.root)
+        tapped.askToCarryOn()
+        first.fallsBack(FallbackReason.StoreInUse)
+        // Nobody has the store now, and a host that waits looks for it four times a second.
+        Thread.sleep(1_000)
+        assertTrue("another took it first", tapped.tryLock())
+        tapped.unlock()
+        waitingPhone.pass(4_000)
+        waiting.shows("waiting")
+    }
+
+    @Test fun `a host that opens just as another is about to get the store leaves it alone too`() {
+        val tapped = storeIn(folder.root)
+        assertTrue(File(tapped.inbox, tapped.askToCarryOn()).setLastModified(device.now()))
+        val opening = named("opening", device)
+        opening.foreground()
+        opening.fallsBack(FallbackReason.StoreInUse)
+        assertTrue("another took it first", tapped.tryLock())
+        tapped.unlock()
+        device.pass(4_000)
+        opening.shows("opening")
+        assertEquals("a settled question is still there", emptyMap<String, Long>(), tapped.asks())
+    }
+
     @Test fun `an app that never stops saving still hands the store over`() {
         var saves = 0
         val first = host { m ->

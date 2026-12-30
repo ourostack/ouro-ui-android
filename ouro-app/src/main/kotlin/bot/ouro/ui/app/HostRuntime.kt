@@ -120,9 +120,11 @@ internal class HostRuntime(
     private var startSentAt: Long? = null
     private var backSince: Long? = null
 
-    /** Set while another process that asked for the store is given time to take it. */
-    private var askedAway = false
+    /** While somebody has just asked to carry on in another host, the lock is left for that one. */
     private var lockNotBefore = 0L
+
+    /** The questions to carry on somewhere that this host has heard, its own among them. */
+    private val heardAsks = HashSet<String>()
     private var platformBack: (() -> Unit)? = null
     private val pushes = ArrayList<Push>()
     private var pressOrigin: String? = null
@@ -346,6 +348,10 @@ internal class HostRuntime(
 
     /** When the store can't be opened the host hasn't either: the next call tries again, and so does [loop] while the person looks. */
     private fun openIfItCan() {
+        val now = device.now()
+        // It may open just as another host is about to get the lock somebody asked for.
+        val since = store.asks().onEach { heardAsks += it.key }.values.map { now - it }.filter { it in 0 until LEAVE_LOCK_MS }.minOrNull()
+        if (since != null) lockNotBefore = device.awake() + LEAVE_LOCK_MS - since
         val locked = tryLock()
         if (lockFault == null) open(locked)
     }
@@ -381,7 +387,8 @@ internal class HostRuntime(
         val awake = device.awake()
         val askedAt = lockAskedAt
         if (askedAt != null) {
-            if (awake >= lockNotBefore && tryLock()) {
+            hearAsks()
+            if (tryLock()) {
                 lockAskedAt = null
                 backSince = if (windowUp) null else awake
                 if ((screen.value as? HostScreen.Fallback)?.reason == FallbackReason.StoreInUse) screen.value = HostScreen.Nothing
@@ -422,7 +429,14 @@ internal class HostRuntime(
 
     /** A lock that can't even be tried is no other process's, but the wait for it goes on and ends the same way. */
     private fun tryLock(): Boolean = try {
-        store.tryLock().also { lockFault = null }
+        val got = (store.holdsLock || device.awake() >= lockNotBefore) && store.tryLock()
+        lockFault = null
+        if (got) {
+            // Whoever they were for has had its turn. One that comes from here on is for this host to answer.
+            store.forgetAsks(heardAsks)
+            heardAsks.clear()
+        }
+        got
     } catch (failure: Exception) {
         if (lockFault == null) tell("the store can't be opened: $failure", failure)
         lockFault = failure
@@ -461,12 +475,21 @@ internal class HostRuntime(
         return maxOf(0, since + BACK_MS - device.awake())
     }
 
+    /**
+     * The lock has no queue: a host that waits only tries for it again and again. So whoever hears that somebody asked to carry
+     * on in another host leaves it alone for a while, or the one that lets go could lose it to a third.
+     */
+    private fun hearAsks(): Boolean {
+        val news = store.asks().keys - heardAsks
+        if (news.isEmpty()) return false
+        heardAsks += news
+        lockNotBefore = device.awake() + LEAVE_LOCK_MS
+        return true
+    }
+
     private fun lookInInbox() {
         if (!opened || stopped.isCompleted) return
-        if (store.holdsLock && store.takeAsk()) {
-            askedAway = true
-            step(HostInput.TakeoverAsked(device.now()))
-        }
+        if (hearAsks() && store.holdsLock) step(HostInput.TakeoverAsked(device.now()))
         val found = store.entries { tell(it) }
         ownEntries.retainAll(found.map { it.id }.toSet() + unwritten.keys)
         val known = decisions.inbox.map { it.id }.toSet()
@@ -528,9 +551,6 @@ internal class HostRuntime(
                     // The system can end this process from here on without a word.
                     writeUnwritten()
                     store.unlock()
-                    // The process that asked looks for the store four times a second, so this one doesn't take it back first.
-                    if (askedAway) lockNotBefore = device.awake() + LOCK_BUSY_MS
-                    askedAway = false
                 }
                 else -> if (!store.holdsLock) {
                     lockAskedAt = device.awake()
@@ -572,7 +592,11 @@ internal class HostRuntime(
             is HostEffect.Draw -> screen.value = HostScreen.Tree(effect.tree)
             is HostEffect.Fallback -> screen.value = HostScreen.Fallback(effect.reason, canCarryOn = false)
             is HostEffect.OfferTakeover -> screen.value = HostScreen.Fallback(FallbackReason.StoreInUse, canCarryOn = true)
-            is HostEffect.AskTakeover -> store.askToCarryOn()
+            is HostEffect.AskTakeover -> {
+                // The last to tap gets it, whoever asked before.
+                heardAsks += store.asks().keys + store.askToCarryOn()
+                lockNotBefore = 0
+            }
             is HostEffect.Focus -> signals.tryEmit(HostSignal.Focus(effect.id))
             is HostEffect.Say -> signals.tryEmit(HostSignal.Say(effect.words))
             is HostEffect.RefuseEvent -> signals.tryEmit(HostSignal.Refuse(effect.id, effect.event))
@@ -652,6 +676,9 @@ internal class HostRuntime(
     private companion object {
         /** An app that asked for the lock says so if it hasn't come by now. */
         const val LOCK_BUSY_MS = 1_000L
+
+        /** Core's: the host that has the lock lets go in the first two seconds, and the one somebody tapped has the rest to get it. */
+        const val LEAVE_LOCK_MS = 4_000L
 
         /** Soon enough that a person still looking gets the app. */
         const val OPEN_AGAIN_MS = 1_000L
