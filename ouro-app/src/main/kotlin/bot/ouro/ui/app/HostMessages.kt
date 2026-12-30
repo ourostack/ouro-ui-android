@@ -93,7 +93,7 @@ internal object HostMessages {
         }
         shape(
             mapOf("v" to version),
-            mapOf("jobs" to array(jobShape), "cancel" to unique, "wakeAt" to time, "errandsDone" to unique, "focus" to text, "say" to text),
+            mapOf("jobs" to array(jobShape), "cancel" to unique, "wakeAt" to time, "errandsDone" to unique, "focus" to text, "say" to text, "canBack" to bool),
         )(rest, "$", p)
         val ids = (obj(rest)?.get("jobs") as? List<*>).orEmpty().mapNotNull { obj(it)?.get("id") as? String }
         if (ids.toSet().size != ids.size) p.add("$.jobs", "duplicate job id")
