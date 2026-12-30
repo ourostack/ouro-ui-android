@@ -40,10 +40,13 @@ internal sealed interface HostInput {
     data class LockBusy(override val now: Long) : HostInput
     data class LockAcquired(override val now: Long, val store: StoreState, val start: Json) : HostInput
 
-    /** A `life` or `device` message. A link or a push comes with the inbox id it is kept under until a brain has answered it. */
+    /** A `life` or `device` message, never a back, which is [Back]. A link or a push comes with the inbox id it is kept under until a brain has answered it. */
     data class Message(val message: Json, val keepAs: String? = null) : HostInput {
         override val now get() = HostMessages.whole(message["now"]) ?: 0
     }
+
+    /** The person went back. */
+    data class Back(override val now: Long) : HostInput
 
     data class Event(val message: Json, val drawn: Json) : HostInput {
         override val now get() = HostMessages.whole(message["now"]) ?: 0
@@ -89,6 +92,12 @@ internal sealed interface HostEffect {
     data class Fallback(val reason: FallbackReason) : HostEffect
     data object OfferTakeover : HostEffect
     data object AskTakeover : HostEffect
+
+    /** Who has back from now on. Android has it until it's told otherwise. */
+    data class BackGoesTo(val brain: Boolean) : HostEffect
+
+    /** Do what Android does for back. */
+    data object PlatformBack : HostEffect
     data class DropBrain(val generation: Int) : HostEffect
     data class PersistStarts(val count: Int) : HostEffect
     data class Report(val reason: String) : HostEffect

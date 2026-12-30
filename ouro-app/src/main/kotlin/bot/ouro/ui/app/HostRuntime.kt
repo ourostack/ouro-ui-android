@@ -62,7 +62,6 @@ internal sealed interface HostSignal {
     data class Focus(val id: String) : HostSignal
     data class Say(val words: String) : HostSignal
     data class Refuse(val id: String, val event: String) : HostSignal
-    data object Leave : HostSignal
 }
 
 /**
@@ -90,6 +89,9 @@ internal class HostRuntime(
     private var brain: BrainThread? = null
 
     val screen = MutableStateFlow<HostScreen>(HostScreen.Nothing)
+
+    /** Whether back goes to the brain. When it doesn't, Android shows where back leads while a finger still drags. */
+    val brainHasBack = MutableStateFlow(false)
     val signals = MutableSharedFlow<HostSignal>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
     val stopped = CompletableDeferred<Unit>()
@@ -120,8 +122,10 @@ internal class HostRuntime(
     private var startSentAt: Long? = null
     private var backSince: Long? = null
 
-    /** When the store goes to the process a person carries on in, whatever is still being saved here. */
-    private var handOverAt: Long? = null
+    /** Set while another process that asked for the store is given time to take it. */
+    private var askedAway = false
+    private var lockNotBefore = 0L
+    private var platformBack: (() -> Unit)? = null
     private val pushes = ArrayList<Push>()
     private var pressOrigin: String? = null
     private var windowUp = false
@@ -135,7 +139,6 @@ internal class HostRuntime(
         windowUp = true
         if (closing) return@post
         backSince = null
-        handOverAt = null
         if (!opened) return@post openIfItCan()
         refreshDevice()
         if (!decisions.inForeground) life("foreground")
@@ -167,9 +170,14 @@ internal class HostRuntime(
         if (!taken) runCatching { keep(mapOf("link" to value)) }.onFailure(::tellOfLink)
     }
 
-    /** The brain hears of it. One whose reply asks for nothing had no use for it, and then Android does what it does for back. */
-    fun back() = post {
-        if (screen.value is HostScreen.Tree && store.holdsLock) message("device", "change" to "back") else signals.tryEmit(HostSignal.Leave)
+    /** The person went back. [platform] does what Android does for it, when that is who has back by the time its turn comes. */
+    fun back(platform: () -> Unit) {
+        val taken = post {
+            platformBack = platform
+            step(HostInput.Back(device.now()))
+            platformBack = null
+        }
+        if (!taken) platform()
     }
 
     fun deviceChanged() = post { if (opened && (decisions.inForeground || store.holdsLock)) refreshDevice() }
@@ -375,7 +383,7 @@ internal class HostRuntime(
         val awake = device.awake()
         val askedAt = lockAskedAt
         if (askedAt != null) {
-            if (tryLock()) {
+            if (awake >= lockNotBefore && tryLock()) {
                 lockAskedAt = null
                 backSince = if (windowUp) null else awake
                 if ((screen.value as? HostScreen.Fallback)?.reason == FallbackReason.StoreInUse) screen.value = HostScreen.Nothing
@@ -397,7 +405,6 @@ internal class HostRuntime(
         }
         if (untilTimeUp() <= 0) {
             backSince = null
-            handOverAt = null
             step(HostInput.TimeUp(device.now()))
         }
         lookAtPushes()
@@ -437,7 +444,9 @@ internal class HostRuntime(
         val wake = decisions.wakeAt?.let { if (it <= now) 0 else minOf(it - now, 60_000) } ?: Long.MAX_VALUE
         val good = startSentAt?.takeIf { decisions.unprovedStarts > 0 }?.let { it + HostDecisions.GOOD_START_MS }
             ?.takeIf { it > lastClockNow }?.let { maxOf(0, it - now) } ?: Long.MAX_VALUE
-        return minOf(message, wake, good)
+        val handOver = decisions.takeoverAskedAt
+            ?.let { if (HostDecisions.takeoverIsDue(now, it)) 0 else it + HostDecisions.TAKEOVER_TIMEOUT_MS - now } ?: Long.MAX_VALUE
+        return minOf(minOf(message, wake), minOf(good, handOver))
     }
 
     /**
@@ -450,16 +459,14 @@ internal class HostRuntime(
         val asked = lockAskedAt
         if (closing && asked != null) return maxOf(0, asked + LOCK_BUSY_MS - device.awake())
         if (decisions.inForeground) return Long.MAX_VALUE
-        val back = backSince?.takeIf { pushes.isEmpty() }?.let { it + BACK_MS } ?: Long.MAX_VALUE
-        val at = minOf(back, handOverAt ?: Long.MAX_VALUE)
-        return if (at == Long.MAX_VALUE) at else maxOf(0, at - device.awake())
+        val since = backSince?.takeIf { pushes.isEmpty() } ?: return Long.MAX_VALUE
+        return maxOf(0, since + BACK_MS - device.awake())
     }
 
     private fun lookInInbox() {
         if (!opened || stopped.isCompleted) return
         if (store.holdsLock && store.takeAsk()) {
-            // Tapping again doesn't put it off.
-            handOverAt = handOverAt ?: (device.awake() + HAND_OVER_MS)
+            askedAway = true
             step(HostInput.TakeoverAsked(device.now()))
         }
         val found = store.entries { tell(it) }
@@ -509,19 +516,10 @@ internal class HostRuntime(
     }
 
     private fun replied(reply: Any?, generation: Int) {
-        val wasBack = asked?.let { it["type"] == "device" && it["change"] == "back" } == true
         pressOrigin = asked?.takeIf { it["type"] == "event" }?.get("origin") as? String
-        val before = screen.value
         asked = null
         step(HostInput.Reply(reply, generation, device.now()))
         pressOrigin = null
-        if (!wasBack || !decisions.inForeground) return
-        // A brain that saves or reads first, or draws what can't be drawn, is still answering the press.
-        val said = HostMessages.obj(reply)
-        val tree = said?.get("tree")
-        val unmoved = tree == null || (before as? HostScreen.Tree)?.let { same(it.tree, tree) } == true
-        val asksNothing = said?.get("focus") == null && said?.get("say") == null && (said?.get("jobs") as? List<*>).isNullOrEmpty()
-        if (unmoved && asksNothing) signals.tryEmit(HostSignal.Leave)
     }
 
     private fun perform(effect: HostEffect) {
@@ -532,7 +530,9 @@ internal class HostRuntime(
                     // The system can end this process from here on without a word.
                     writeUnwritten()
                     store.unlock()
-                    handOverAt = null
+                    // The process that asked looks for the store four times a second, so this one doesn't take it back first.
+                    if (askedAway) lockNotBefore = device.awake() + LOCK_BUSY_MS
+                    askedAway = false
                 }
                 else -> if (!store.holdsLock) {
                     lockAskedAt = device.awake()
@@ -578,6 +578,8 @@ internal class HostRuntime(
             is HostEffect.Focus -> signals.tryEmit(HostSignal.Focus(effect.id))
             is HostEffect.Say -> signals.tryEmit(HostSignal.Say(effect.words))
             is HostEffect.RefuseEvent -> signals.tryEmit(HostSignal.Refuse(effect.id, effect.event))
+            is HostEffect.BackGoesTo -> brainHasBack.value = effect.brain
+            is HostEffect.PlatformBack -> platformBack?.invoke()
             is HostEffect.Report -> tell(effect.reason)
         }
     }
@@ -660,9 +662,6 @@ internal class HostRuntime(
         const val CLOCK_MS = 1_000L
         const val MOST_BETWEEN_CLOCKS_MS = 2_000L
         const val BACK_MS = 8_000L
-
-        /** A person is waiting for it in the other process. */
-        const val HAND_OVER_MS = 2_000L
 
         /** Long enough for Android to save where the person was, and for work in the back to report that it ended. */
         const val END_PROCESS_MS = 1_000L

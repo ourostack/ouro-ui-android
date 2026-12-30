@@ -53,7 +53,7 @@ Add it, make the app once in your `Application`, and show it. This one counts wa
 
 ```kotlin
 // build.gradle.kts. This one line is enough: it brings ouro-hx with it.
-dependencies { implementation("bot.ouro.ui:ouro-app:0.20.1") }
+dependencies { implementation("bot.ouro.ui:ouro-app:0.21.0") }
 ```
 
 ```kotlin
@@ -169,7 +169,7 @@ class WalksBrain : OuroBrain {
 | `wake` | The time the brain asked for with `wakeAt` |
 | `life` | `state` is `foreground`, `background`, or `closing` |
 
-**What it answers.** `v` (1), and any of these: `tree`, the new screen; `jobs`, each `{id, kind, input}`; `cancel`, ids of jobs; `wakeAt`, a time to be woken; `errandsDone`; `focus`, the id of a part; `say`, words for a screen reader.
+**What it answers.** `v` (1), and any of these: `tree`, the new screen; `jobs`, each `{id, kind, input}`; `cancel`, ids of jobs; `wakeAt`, a time to be woken; `errandsDone`; `focus`, the id of a part; `say`, words for a screen reader; `canBack`, whether back does something on this screen.
 
 - **Give each job an id this brain hasn't used since its `start`.** One with a used id is left out, so a second `save` wouldn't be saved.
 - **Put `wakeAt` in every reply while you still want it.** A reply without it cancels the last one.
@@ -202,7 +202,7 @@ A job fails with `missing`, `damaged`, `locked`, `offline`, `refused`, `timed-ou
 
 **What to know before you use it:**
 
-- **Back goes to the brain first,** except while a dialog or sheet with a window of its own is up, such as `OuroConfirmDialog`: that takes back and calls its `onClose`. The app leaves when the reply asks for nothing: no `jobs`, `focus` or `say`, and no `tree` or the same one again. Android's back preview doesn't show while a screen of yours is up.
+- **Back leaves the app unless the brain says it does something here.** Send `canBack: true` with a screen that back moves within, such as a page opened from a list, and `canBack: false` with one it leaves. It starts as `false` and keeps its last value until a reply changes it. While it is `false` Android takes back at once, shows its back preview as the person drags, and doesn't ask the brain. A dialog or sheet with a window of its own, such as `OuroConfirmDialog`, takes back itself and calls its `onClose`.
 - **A stopped brain starts again in a new process,** once the person has left the app. An app with a service running keeps the stopped page until that ends.
 - **A link or a push can come twice.** One that the brain hadn't answered, or whose save failed, comes to the next brain as an `errand`. One that two brains stopped with waits for an update of the app.
 - **Keys don't move to a new phone.** Files and settings are in Android's backup unless your app turns it off; keys never are.
@@ -284,12 +284,12 @@ dependencyResolutionManagement {
     }
 }
 // build.gradle.kts
-dependencies { implementation("bot.ouro.ui:ouro-hx:0.20.1") }
+dependencies { implementation("bot.ouro.ui:ouro-hx:0.21.0") }
 ```
 
 Each file on Maven Central carries a signature from the release key in [docs/signing-key.asc](docs/signing-key.asc) (fingerprint `1FAE E44D 0235 4B8B 7AC2  72B7 1801 CC31 80C7 0262`).
 
-From v0.5.0 on, [the release workflow](.github/workflows/release.yml) gives each file it attaches a GitHub build attestation, so you can check that a library was built from its tag: `gh attestation verify ouro-hx-0.20.1.aar --repo ourostack/ouro-ui-android`.
+From v0.5.0 on, [the release workflow](.github/workflows/release.yml) gives each file it attaches a GitHub build attestation, so you can check that a library was built from its tag: `gh attestation verify ouro-hx-0.21.0.aar --repo ourostack/ouro-ui-android`.
 
 ```kotlin
 OuroTheme(OuroThemeName.Pearl, dark = isSystemInDarkTheme()) {
