@@ -495,8 +495,9 @@ These may change at once: words, a selection or a toggle, another tab or page, a
 
 Limits:
 
-- These can hard cut unseen: a picture smaller than 80 dp across or down, one that covers most of the screen, one that is nearly all one colour, one whose near-white backdrop turns near-black, two that look very alike, and one that never stops moving.
-- A picture that Compose rebuilds together with most of what is around it counts as another page.
+- These can hard cut unseen: a picture smaller than 80 dp across or down, one that covers most of the screen, one that is nearly all one colour, one whose light backdrop turns dark while the rest stays, two that look very alike, and one that never stops moving.
+- When Compose rebuilds most of what is around a picture, that counts as another page.
+- A fade shorter than a tenth of a second can be reported as a hard cut.
 - Pause any video first. A scene change in one can be reported as a hard cut.
 - It sees one Compose root, and it can't run while a dialog or popup is open.
 - Images that load and animations outside Compose don't follow the test clock, so wait for them before the check.

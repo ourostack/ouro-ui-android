@@ -153,6 +153,60 @@ class HardCutTest {
         assertTrue(cuts(film { rippled(it, ((it - 3) / 5f).coerceIn(0f, 1f)) }).isEmpty())
     }
 
+    private fun rgb(r: Int, g: Int, b: Int) = (0xff shl 24) or (r shl 16) or (g shl 8) or b
+
+    /** A 160 dp picture with something in its middle, on white. */
+    private fun scene(backdrop: Int, subject: Int, tint: Float = 0f) = IntArray(width * height) { p ->
+        val x = p % width
+        val y = p / width
+        val color = if (x in 20 until 40 && y in 20 until 40) subject else backdrop
+        fun tinted(shift: Int) = ((color shr shift and 255) * (1 - tint)).toInt()
+        if (x in 10 until 50 && y in 10 until 50) rgb(tinted(16), tinted(8), tinted(0)) else color(255)
+    }
+
+    @Test fun `a ripple hides no cut between pale pictures`() {
+        fun shown(n: Int, tint: Float) =
+            if (n < 4) scene(rgb(250, 225, 185), rgb(180, 150, 120)) else scene(rgb(185, 225, 250), rgb(120, 150, 185), tint)
+        assertEquals(1, cuts(film { shown(it, 0f) }).size)
+        assertEquals(1, cuts(film { shown(it, if (it in 5..8) 0.1f else 0f) }).size)
+    }
+
+    @Test fun `a tinted card turning dark or light around a photo passes`() {
+        val surfaces = listOf(
+            rgb(234, 221, 255) to rgb(79, 55, 139),
+            rgb(232, 222, 248) to rgb(74, 68, 88),
+            rgb(255, 216, 228) to rgb(99, 59, 72),
+            rgb(255, 255, 255) to rgb(51, 65, 85),
+        )
+        for ((light, dark) in surfaces) for ((one, other) in listOf(light to dark, dark to light)) {
+            val frames = film { scene(if (it < 4) one else other, rgb(136, 159, 42)) }
+            val film = judgePictures(width, height, 400f, 400f, 160_000f, frames)
+            assertTrue("$one to $other", film.cuts.isEmpty())
+            assertEquals("$one to $other", false, film.pictureChanged)
+        }
+    }
+
+    @Test fun `another page under a bar that stays passes, and new words on the same page do not`() {
+        fun thing(name: String, left: Float, top: Float, right: Float, id: Int) = PictureThing(name, left, top, right, top + 24, id = id)
+        val bar = listOf(thing("Menu", 0f, 0f, 30f, 1), thing("Search", 300f, 0f, 330f, 2), thing("Account", 350f, 0f, 380f, 3))
+        val photo = PictureThing("Milo", 40f, 40f, 200f, 200f, id = 5)
+        val list = bar + listOf(thing("Pets", 40f, 0f, 90f, 4), photo, thing("Milo", 40f, 210f, 80f, 6), thing("Cat", 40f, 240f, 70f, 7))
+        val title = thing("Milo the cat", 40f, 0f, 160f, 4)
+        val detail = bar + listOf(title, photo.copy(id = 15), thing("Three years old", 210f, 60f, 350f, 16))
+        assertTrue(pageCuts(list, detail).isEmpty())
+        assertTrue(pageCuts(list - bar.last(), detail - bar.last()).isEmpty())
+
+        val next = bar + listOf(title, photo.copy(key = "Bella"), thing("Bella", 40f, 210f, 90f, 6), thing("Old English Sheepdog", 40f, 240f, 220f, 7))
+        assertEquals(1, pageCuts(list, next).size)
+        assertEquals("one caption fewer", 1, pageCuts(list, next.dropLast(1)).size)
+    }
+
+    @Test fun `a change the clock partly skipped is not certain`() {
+        val frames = film { picture(if (it < 4) 0f else 1f) }
+        val skipped = frames.mapIndexed { i, frame -> if (i < 4) frame else frame.copy(millis = frame.millis + 14) }
+        assertEquals(listOf(false), cuts(skipped).map { it.sure })
+    }
+
     private fun pageCuts(before: List<PictureThing>, after: List<PictureThing>) = cuts(film(
         at = { picture(if (it < 4) 0f else 1f) },
         things = { if (it < 4) before else after },

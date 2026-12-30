@@ -57,6 +57,8 @@ internal fun judgePictures(
     return PictureFilm(classifier.find(), classifier.pictureChanged())
 }
 
+private val CHANNELS = intArrayOf(16, 8, 0)
+
 private class PictureCutClassifier(
     private val width: Int,
     private val height: Int,
@@ -88,8 +90,28 @@ private class PictureCutClassifier(
 
     private fun different(a: Int, b: Int, limit: Int): Boolean = distance(a, b) > limit
 
-    /** How far a pixel that changed at frame [i] may drift and still count as held, so a ripple over it hides nothing. */
-    private fun drift(i: Int, pixel: Int): Int = max(12, distance(frames[i - 1].pixels[pixel], frames[i].pixels[pixel]) * 3 / 10)
+    /**
+     * Whether [other] is still [reference], for a pixel that changed at frame [i]. A fade goes on in the direction of
+     * the change. A ripple mostly tints it in another, and that hides nothing.
+     */
+    private fun held(i: Int, pixel: Int, reference: Int, other: Int): Boolean {
+        if (!different(reference, other, 12)) return true
+        val before = frames[i - 1].pixels[pixel]
+        val after = frames[i].pixels[pixel]
+        var along = 0.0
+        var length = 0.0
+        for (shift in CHANNELS) {
+            val step = (after shr shift and 255) - (before shr shift and 255)
+            along += step * ((other shr shift and 255) - (reference shr shift and 255))
+            length += step * step
+        }
+        if (length == 0.0) return false
+        val share = along / length
+        return abs(share) <= 0.3 && CHANNELS.all { shift ->
+            val step = (after shr shift and 255) - (before shr shift and 255)
+            abs((other shr shift and 255) - (reference shr shift and 255) - share * step) <= 32
+        }
+    }
 
     /** Whether anything that could be judged as a picture was ever other than it was at the start. */
     fun pictureChanged(): Boolean {
@@ -107,8 +129,9 @@ private class PictureCutClassifier(
 
     /** Leaves out flat surfaces that went from light to dark or back, as dark mode does, so what they surround is judged alone. */
     private fun withoutSurfaces(mask: BooleanArray, before: IntArray, after: IntArray): BooleanArray {
-        fun light(color: Int) = min(color shr 16 and 255, min(color shr 8 and 255, color and 255)) >= 200
-        fun dark(color: Int) = max(color shr 16 and 255, max(color shr 8 and 255, color and 255)) <= 72
+        fun brightness(color: Int) = ((color shr 16 and 255) * 30 + (color shr 8 and 255) * 59 + (color and 255) * 11) / 100
+        fun light(color: Int) = brightness(color) >= 190
+        fun dark(color: Int) = brightness(color) <= 96
         fun bin(color: Int) = ((color shr 21 and 7) * 8 + (color shr 13 and 7)) * 8 + (color shr 5 and 7)
         val rest = mask.copyOf()
         while (true) {
@@ -133,7 +156,7 @@ private class PictureCutClassifier(
             fun keep(j: Int, reference: IntArray) {
                 val other = frames[j].pixels
                 for (p in mask.indices) {
-                    if (mask[p] && different(reference[p], other[p], drift(i, p))) mask[p] = false
+                    if (mask[p] && !held(i, p, reference[p], other[p])) mask[p] = false
                 }
             }
             for (j in i - 2 downTo 0) {
@@ -153,7 +176,7 @@ private class PictureCutClassifier(
         val parts = changes.mapValues { it.value.parts }
         for ((i, change) in changes) {
             if (change.area >= 0.6 * screenDp || anotherPage(i)) continue
-            val sure = gap(i - 1, i) <= 75 && gap(i - 2, i - 1) <= 120 && gap(i, i + 1) <= 120
+            val sure = gap(i - 1, i) <= 50 && gap(i - 2, i - 1) <= 120 && gap(i, i + 1) <= 120
             for (part in change.parts) {
                 if (!isBigEnough(part) ||
                     !isPicture(frames[i - 1].pixels, part) || !isPicture(frames[i].pixels, part) ||
@@ -251,7 +274,7 @@ private class PictureCutClassifier(
 
     private fun isKept(part: Part, i: Int): Boolean {
         fun same(a: Int, b: Int): Double =
-            part.pixels.count { !different(frames[a].pixels[it], frames[b].pixels[it], drift(i, it)) }.toDouble() / part.pixels.size
+            part.pixels.count { held(i, it, frames[a].pixels[it], frames[b].pixels[it]) }.toDouble() / part.pixels.size
 
         var last = i
         for (j in i + 1..frames.lastIndex) {
@@ -310,6 +333,10 @@ private class PictureCutClassifier(
     private fun samePlace(a: PictureThing, b: PictureThing) =
         a.right > a.left && a.bottom > a.top && distance(a, b) <= if (a.key == b.key) 8f else 2f
 
+    /** New words in the place of old ones start where those did, but can be longer. */
+    private fun sameCorner(a: PictureThing, b: PictureThing) =
+        a.right > a.left && b.right > b.left && abs(a.left - b.left) <= 2 && abs(a.top - b.top) <= 2
+
     private fun anotherPage(i: Int): Boolean {
         val before = frames[i - 1].things
         val after = frames[i].things
@@ -318,9 +345,15 @@ private class PictureCutClassifier(
         ) return true
         val page = before.filter { it.named && !it.tab }
         val later = after.filter { it.named && !it.tab }
-        return page.size > 1 && page.count { one ->
-            later.any { one.id != null && one.id == it.id || samePlace(one, it) }
-        } * 2 < page.size
+        fun same(one: PictureThing, other: PictureThing) = one.id != null && one.id == other.id
+        if (page.size > 1 && page.count { one -> later.any { same(one, it) || samePlace(one, it) } } * 2 < page.size) return true
+
+        // A bar that stays can outnumber the page under it, so what didn't change at all has no say here.
+        fun stands(one: PictureThing, others: List<PictureThing>) = others.any { same(one, it) || samePlace(one, it) || sameCorner(one, it) }
+        val gone = page.count { !stands(it, later) }
+        val come = later.count { !stands(it, page) }
+        val altered = page.count { one -> later.any { same(one, it) && (one.key != it.key || distance(one, it) > 8) } }
+        return gone > 0 && come > 0 && gone + come > 2 * altered
     }
 
     private fun selectionChanged(part: Part, i: Int): Boolean {
