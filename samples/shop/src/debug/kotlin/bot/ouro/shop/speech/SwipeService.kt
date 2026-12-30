@@ -45,9 +45,7 @@ class SwipeService : AccessibilityService() {
         super.onDestroy()
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent) {
-        Log.i("OuroEvent", event.toString())
-    }
+    override fun onAccessibilityEvent(event: AccessibilityEvent) = Unit
 
     override fun onInterrupt() = Unit
 }
