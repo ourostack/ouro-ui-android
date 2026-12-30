@@ -72,16 +72,22 @@ class OuroAppTest {
         }
     }
 
+    /**
+     * Whether [old] is still in memory. A function of its own, because what `get()` returns stays in the caller's frame,
+     * where it counts as held: a loop that reads it there keeps alive the very object it waits for.
+     */
+    private fun isHere(old: WeakReference<*>): Boolean = old.get() != null
+
     /** Waits until nothing holds any of [old], and says how many are left. */
     private fun left(old: List<WeakReference<*>>): Int {
         repeat(60) {
             Runtime.getRuntime().gc()
             System.runFinalization()
-            if (old.none { it.get() != null }) return 0
+            if (old.none(::isHere)) return 0
             Thread.sleep(100)
         }
         old.mapNotNull { it.get() }.groupBy { it.javaClass.name }.forEach { (name, them) -> println("still here: ${them.size} $name") }
-        return old.count { it.get() != null }
+        return old.count(::isHere)
     }
 
     // ---- Nothing left behind
