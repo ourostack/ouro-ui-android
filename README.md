@@ -255,6 +255,7 @@ The maintainer owns no Android phone or tablet. Everything in this repository is
 | `vendor/core/ouro-actions-android.mts` | Core's Android generator, vendored from its release by SHA-256: action declarations become `OuroActions.kt` (an AppFunction per action an agent may call, none for person-only) and `doors.json` (which door carries which action, and why not). |
 | `vendor/core/composed` | Core's composed-tree catalogs and conformance cases. The catalog comes from the release's dist and the cases from the tag's commit, each pinned by SHA-256 in `core-provenance.json`. `ouro-hx`'s ports of core's `composed.mts` and `a2ui.mts` (`bot.ouro.ui.hx.composed`) are tested against every case they hold. |
 | `ouro-app` (`bot.ouro.ui:ouro-app`) | `OuroApp` and `OuroAppScreen`, a preview: run an app's shared code, with its files, settings, keys, requests, links and pushes. Tested against every one of core's app host cases. |
+| `ouro-feel` (`bot.ouro.ui:ouro-feel`) | A test library: [`assertPicturesMoveOn`](#check-pictures-move-on) fails a Compose UI test when a picture hard cuts to another. |
 | `samples/shop` | A shopping list that declares its actions once and opens both doors. Its `composed` screen draws a card an agent composed (`agent-card.mts`) from the app's catalog, and its `a2ui` screen the same card arriving as A2UI messages. CI runs its X-ray and both cards on an emulator. |
 | `samples/list` | A list whose rules are one file of shared code, run by `OuroApp`. CI adds, deletes, closes and reopens it on an emulator. |
 
@@ -274,7 +275,7 @@ In `OuroSheet`, a vertical drag inside overflowing content scrolls first. At the
 
 ## Use it
 
-Each release is published, signed, to [Maven Central](https://central.sonatype.com/namespace/bot.ouro.ui) as `bot.ouro.ui:ouro-hx` and `bot.ouro.ui:ouro-actions`, from v0.12.1 on, and `bot.ouro.ui:ouro-app`, from v0.19.0 on, so an app adds no repository of ours. Your app needs compileSdk 37 or later, even for the components alone. Releases from before v0.12.1 stay on the kit's own Maven repository on GitHub Pages (`https://ourostack.github.io/ouro-ui-android/maven`); add that repository only to use one of them.
+Each release is published, signed, to [Maven Central](https://central.sonatype.com/namespace/bot.ouro.ui) as `bot.ouro.ui:ouro-hx` and `bot.ouro.ui:ouro-actions`, from v0.12.1 on, `bot.ouro.ui:ouro-app`, from v0.19.0 on, and the test library `bot.ouro.ui:ouro-feel`, from v0.24.0 on, so an app adds no repository of ours. Your app needs compileSdk 37 or later, even for the components alone. Releases from before v0.12.1 stay on the kit's own Maven repository on GitHub Pages (`https://ourostack.github.io/ouro-ui-android/maven`); add that repository only to use one of them.
 
 ```kotlin
 // settings.gradle.kts
@@ -467,32 +468,33 @@ Limits:
 
 ## Check pictures move on
 
-`ouro-feel` is a separate test-support library, so a Compose app can check its own screens without depending on Ouro HX.
-Add `androidTestImplementation("bot.ouro.ui:ouro-feel:<version>")` and call the check around the action:
+`ouro-feel` is a test library for any Compose app; it doesn't need Ouro HX. It fails a test when a picture is replaced by another in a single frame, and passes when the change has a short fade. Add `androidTestImplementation("bot.ouro.ui:ouro-feel:<version>")`, from v0.24.0 on, and put the check around the action:
 
 ```kotlin
+import bot.ouro.ui.feel.PicturesMoveOnResult
 import bot.ouro.ui.feel.assertPicturesMoveOn
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
 
-rule.assertPicturesMoveOn {
+val result = rule.assertPicturesMoveOn {
     rule.onNodeWithTag("next-picture").performClick()
 }
+assertEquals(PicturesMoveOnResult.Checked, result)
 ```
 
-On Android 8 (API 26) or later, it records the Compose root before and after the action, stepping the Compose test clock a frame at a time; the action
-must not advance that clock itself. A sufficiently large, detailed picture that changes in place in one frame fails with
-its approximate bounds. Words, selection changes, navigation, a blank becoming a picture, and whole-screen colour changes
-are not picture cuts. When Android's animator duration scale is zero, the action still runs and the result is
-`PicturesMoveOnResult.AnimationsDisabled`: the check cannot distinguish an intentional instant change from a cut.
-Otherwise the result is `Checked`. Restore any system setting a test changes.
+**Look at the result, because the check can pass without judging a picture:**
 
-The check is a heuristic, not a proof of every transition: it needs a picture at least 80 dp across and down, enough
-contrast and detail, and frames that stay in place around the change. Small or very similar pictures, continuously
-moving content, and a fade shorter than a frame can escape it. It observes Compose's captured root, not separate
-`SurfaceView`/video surfaces or other windows; image loading and non-Compose animations are not controlled by the test
-clock. Wait for content to be ready before recording. The example Canvas and its instant and faded changes are in
-`ouro-feel/src/androidTest`; CI runs them on the emulator.
+- `Checked`: something as big as a picture changed, and no picture hard cut.
+- `NoPictureChanged`: only something smaller changed, such as words.
+- `AnimationsDisabled`: Android's animator duration scale is zero, so everything may change at once. Many CI emulators start that way: with `reactivecircus/android-emulator-runner`, set `disable-animations: false`.
+
+It needs Android 8 (API 26) or later, and steps the Compose test clock a frame at a time. It fails with "could not check" when nothing was drawn differently, when the Compose root changes size, or when the action itself moves the clock past the change, as a long press or a slow swipe does.
+
+These may change at once: words, a selection or a toggle, another tab or page, a picture arriving where a blank was, and most of the screen (60% or more), as when dark mode turns on.
+
+Limits:
+
+- A picture smaller than 80 dp across or down, one that covers most of the screen, two that look very alike, and one that never stops moving can hard cut unseen.
+- It sees one Compose root. It doesn't see video or other `SurfaceView`s, and it can't run while a dialog or popup is open.
+- Images that load and animations outside Compose don't follow the test clock, so wait for them before the check.
 
 ## What CI proves
 

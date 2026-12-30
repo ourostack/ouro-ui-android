@@ -1,12 +1,16 @@
 package bot.ouro.ui.feel
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.os.Build
 import android.provider.Settings
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsConfiguration
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.ComposeTestRule
@@ -15,12 +19,21 @@ import androidx.test.platform.app.InstrumentationRegistry
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-enum class PicturesMoveOnResult { Checked, AnimationsDisabled }
+enum class PicturesMoveOnResult {
+    /** Something as big as a picture changed, and no picture hard cut. */
+    Checked,
+
+    /** Only something smaller than a picture changed, such as words, so no picture was judged. */
+    NoPictureChanged,
+
+    /** Android's animations are off, so everything may change at once and nothing was judged. */
+    AnimationsDisabled,
+}
 
 /**
  * Films the Compose root before and after [action], advancing the test clock one frame at a time.
- * The action must not advance the clock itself. Returns when animations are disabled by Android,
- * since an intentional instant change cannot be distinguished from a hard cut in that setting.
+ * Fails when a picture hard cuts to another, and when it could not check: nothing was drawn differently, the root
+ * changed size, or [action] moved the clock past the change, as a long press or a slow swipe does.
  */
 fun ComposeTestRule.assertPicturesMoveOn(action: () -> Unit): PicturesMoveOnResult {
     val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -43,6 +56,7 @@ fun ComposeTestRule.assertPicturesMoveOn(action: () -> Unit): PicturesMoveOnResu
     var heightDp = 0f
     try {
         waitForIdle()
+        val screenDp = screenArea(context) / (density * density)
         clock.autoAdvance = false
         fun capture() {
             val bitmap = onRoot().captureToImage().asAndroidBitmap()
@@ -67,7 +81,7 @@ fun ComposeTestRule.assertPicturesMoveOn(action: () -> Unit): PicturesMoveOnResu
                 it.config.getOrNull(SemanticsProperties.TestTag) != null ||
                     it.config.getOrNull(SemanticsProperties.ContentDescription) != null ||
                     it.config.getOrNull(SemanticsProperties.Text) != null ||
-                    it.config.getOrNull(SemanticsProperties.Selected) != null
+                    it.config.chosen() != null
             }, useUnmergedTree = true).fetchSemanticsNodes().map { node ->
                 val config = node.config
                 val bounds = node.boundsInRoot
@@ -80,7 +94,7 @@ fun ComposeTestRule.assertPicturesMoveOn(action: () -> Unit): PicturesMoveOnResu
                     top = bounds.top / density,
                     right = bounds.right / density,
                     bottom = bounds.bottom / density,
-                    selected = config.getOrNull(SemanticsProperties.Selected),
+                    selected = config.chosen(),
                     tab = config.getOrNull(SemanticsProperties.Role) == Role.Tab,
                 )
             }
@@ -98,17 +112,36 @@ fun ComposeTestRule.assertPicturesMoveOn(action: () -> Unit): PicturesMoveOnResu
         check(frames.drop(1).any { !it.pixels.contentEquals(frames.first().pixels) }) {
             "Pictures move on could not check: nothing was drawn differently. Check the action and captured Compose root."
         }
-        val cut = findPictureCuts(width, height, widthDp, heightDp, frames).firstOrNull()
+        val film = judgePictures(width, height, widthDp, heightDp, screenDp, frames)
+        val cut = film.cuts.firstOrNull { it.sure }
         if (cut != null) {
             throw AssertionError(
-                "A picture hard cut at frame ${cut.frame}: " +
-                    "(${cut.left.roundToInt()}, ${cut.top.roundToInt()})–" +
-                    "(${cut.right.roundToInt()}, ${cut.bottom.roundToInt()}) dp changed in one frame. " +
+                "A picture hard cut at frame ${cut.frame}: ${cut.place()} changed in one frame. " +
                     "Add a short fade or movement and run the test again.",
             )
         }
-        return PicturesMoveOnResult.Checked
+        film.cuts.firstOrNull()?.let {
+            val gap = frames[it.frame].millis - frames[it.frame - 1].millis
+            error(
+                "Pictures move on could not check: ${it.place()} changed while the test clock went $gap ms without a picture. " +
+                    "Do what moves the clock, such as a long press or a swipe, before the check, or start the change another way.",
+            )
+        }
+        return if (film.pictureChanged) PicturesMoveOnResult.Checked else PicturesMoveOnResult.NoPictureChanged
     } finally {
         clock.autoAdvance = wasAutoAdvance
     }
+}
+
+private fun PictureCut.place() =
+    "(${left.roundToInt()}, ${top.roundToInt()})–(${right.roundToInt()}, ${bottom.roundToInt()}) dp"
+
+private fun SemanticsConfiguration.chosen(): Boolean? =
+    getOrNull(SemanticsProperties.Selected) ?: getOrNull(SemanticsProperties.ToggleableState)?.let { it == ToggleableState.On }
+
+/** In pixels. The Compose root can be as small as the one picture a test shows, so it can't stand for the screen. */
+private fun ComposeTestRule.screenArea(context: Context): Float {
+    val window = (onRoot().fetchSemanticsNode().root as? ViewRootForTest)?.view?.rootView
+    val metrics = context.resources.displayMetrics
+    return max(window?.width ?: 0, metrics.widthPixels).toFloat() * max(window?.height ?: 0, metrics.heightPixels)
 }

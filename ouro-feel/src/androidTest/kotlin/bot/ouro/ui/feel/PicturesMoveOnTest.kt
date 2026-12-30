@@ -27,6 +27,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
@@ -47,7 +49,7 @@ import org.junit.runner.RunWith
 class PicturesMoveOnTest {
     @get:Rule val rule = createComposeRule()
 
-    private enum class Change { Cut, Fade, Words, Selection, Tab, Blank, Dark }
+    private enum class Change { Cut, Fade, Words, Selection, Toggle, Tab, Blank, Dark }
 
     @Composable
     private fun Sample(change: Change) {
@@ -67,6 +69,7 @@ class PicturesMoveOnTest {
                 Modifier.align(Alignment.Center).size(200.dp).testTag("picture")
                     .semantics {
                         if (change == Change.Selection || change == Change.Tab) selected = changed
+                        if (change == Change.Toggle) toggleableState = ToggleableState(changed)
                         if (change == Change.Tab) role = Role.Tab
                     }
                     .clickable { changed = !changed },
@@ -124,11 +127,16 @@ class PicturesMoveOnTest {
 
     @Test fun words_change_at_once() {
         open(Change.Words)
-        assertEquals(PicturesMoveOnResult.Checked, tap())
+        assertEquals(PicturesMoveOnResult.NoPictureChanged, tap())
     }
 
     @Test fun selection_changes_at_once() {
         open(Change.Selection)
+        assertEquals(PicturesMoveOnResult.Checked, tap())
+    }
+
+    @Test fun a_toggle_changes_at_once() {
+        open(Change.Toggle)
         assertEquals(PicturesMoveOnResult.Checked, tap())
     }
 

@@ -27,7 +27,7 @@ class HardCutTest {
         at: (Int) -> IntArray,
     ): List<PictureFrame> = (0..20).map { PictureFrame(it * 50L, at(it), things(it)) }
 
-    private fun cuts(frames: List<PictureFrame>) = findPictureCuts(width, height, 400f, 400f, frames)
+    private fun cuts(frames: List<PictureFrame>) = judgePictures(width, height, 400f, 400f, 160_000f, frames).cuts
 
     @Test fun `a held picture replaced in one frame is a cut`() {
         val result = cuts(film { picture(if (it < 4) 0f else 1f) })
@@ -95,6 +95,24 @@ class HardCutTest {
         }).isEmpty())
     }
 
+    @Test fun `most of the screen is measured against the screen, not what was captured`() {
+        val alone = film { n ->
+            IntArray(width * height) { p ->
+                color((if ((p % width / 4 + p / width / 4) % 2 == 0) 30 else 100) + if (n < 4) 0 else 120)
+            }
+        }
+        assertEquals(1, judgePictures(width, height, 200f, 200f, 320_000f, alone).cuts.size)
+        assertTrue(judgePictures(width, height, 200f, 200f, 40_000f, alone).cuts.isEmpty())
+    }
+
+    @Test fun `only a change as big as a button counts as a picture changing`() {
+        fun changed(side: Int) = judgePictures(width, height, 400f, 400f, 160_000f, film { n ->
+            IntArray(width * height) { p -> color(if (n >= 4 && p % width < side && p / width < side) 0 else 245) }
+        }).pictureChanged
+        assertEquals(false, changed(9))
+        assertEquals(true, changed(10))
+    }
+
     @Test fun `dark surroundings do not hide a cut`() {
         assertEquals(1, cuts(film { picture(if (it < 4) 0f else 1f, dark = true) }).size)
     }
@@ -135,10 +153,10 @@ class HardCutTest {
     @Test fun `insufficient timing and malformed input cannot establish a cut`() {
         val good = film { picture(if (it < 4) 0f else 1f) }
         val sparse = good.mapIndexed { i, frame -> frame.copy(millis = i * 100L) }
-        assertTrue(cuts(sparse).isEmpty())
+        assertEquals(listOf(false), cuts(sparse).map { it.sure })
         assertTrue(cuts(good.dropLast(1) + good.last().copy(pixels = intArrayOf())).isEmpty())
         assertTrue(cuts(good.reversed()).isEmpty())
-        assertTrue(findPictureCuts(0, 100, 400f, 400f, good).isEmpty())
-        assertTrue(findPictureCuts(100, 100, Float.NaN, 400f, good).isEmpty())
+        assertTrue(judgePictures(0, 100, 400f, 400f, 160_000f, good).cuts.isEmpty())
+        assertTrue(judgePictures(100, 100, Float.NaN, 400f, 160_000f, good).cuts.isEmpty())
     }
 }

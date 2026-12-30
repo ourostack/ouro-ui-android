@@ -26,28 +26,36 @@ internal data class PictureCut(
     val top: Float,
     val right: Float,
     val bottom: Float,
+    /** False when the frames around it are too far apart to rule out a movement nobody saw. */
+    val sure: Boolean = true,
 )
 
-internal fun findPictureCuts(
+internal class PictureFilm(val cuts: List<PictureCut>, val pictureChanged: Boolean)
+
+/** [widthDp] and [heightDp] are what the frames cover. [screenDp] is the area of the screen they are on, which can be larger. */
+internal fun judgePictures(
     width: Int,
     height: Int,
     widthDp: Float,
     heightDp: Float,
+    screenDp: Float,
     frames: List<PictureFrame>,
-): List<PictureCut> {
+): PictureFilm {
     if (width < 3 || height < 3 || width.toLong() * height > Int.MAX_VALUE ||
-        !widthDp.isFinite() || !heightDp.isFinite() || widthDp <= 0f || heightDp <= 0f ||
+        !widthDp.isFinite() || !heightDp.isFinite() || widthDp <= 0f || heightDp <= 0f || !screenDp.isFinite() ||
         frames.size < 3 || frames.any { it.pixels.size != width * height } ||
         frames.zipWithNext().any { (a, b) -> a.millis >= b.millis }
-    ) return emptyList()
-    return PictureCutClassifier(width, height, widthDp, heightDp, frames).find()
+    ) return PictureFilm(emptyList(), pictureChanged = false)
+    val classifier = PictureCutClassifier(width, height, widthDp, heightDp, screenDp, frames)
+    return PictureFilm(classifier.find(), classifier.pictureChanged())
 }
 
 private class PictureCutClassifier(
     private val width: Int,
     private val height: Int,
-    private val widthDp: Float,
-    private val heightDp: Float,
+    widthDp: Float,
+    heightDp: Float,
+    private val screenDp: Float,
     private val frames: List<PictureFrame>,
 ) {
     private val cellX = widthDp / width
@@ -68,6 +76,12 @@ private class PictureCutClassifier(
         abs((a shr 16 and 255) - (b shr 16 and 255)) > limit ||
             abs((a shr 8 and 255) - (b shr 8 and 255)) > limit ||
             abs((a and 255) - (b and 255)) > limit
+
+    /** Whether anything as big as a button was ever other than it was at the start. */
+    fun pictureChanged(): Boolean {
+        val first = frames.first().pixels
+        return frames.any { frame -> first.indices.count { different(first[it], frame.pixels[it], 24) } * area >= 1600 }
+    }
 
     fun find(): List<PictureCut> {
         val parts = mutableMapOf<Int, List<Part>>()
@@ -95,17 +109,15 @@ private class PictureCutClassifier(
         val result = mutableListOf<PictureCut>()
         for ((i, candidates) in parts) {
             val whole = candidates.sumOf { boxWidth(it).toDouble() * boxHeight(it) }
-            if (whole >= 0.6 * widthDp * heightDp || anotherPage(i) ||
-                gap(i - 1, i) > 75 || (i > 1 && gap(i - 2, i - 1) > 120) ||
-                (i + 1 < frames.size && gap(i, i + 1) > 120)
-            ) continue
+            if (whole >= 0.6 * screenDp || anotherPage(i)) continue
+            val sure = gap(i - 1, i) <= 75 && (i == 1 || gap(i - 2, i - 1) <= 120) && gap(i, i + 1) <= 120
             for (part in candidates) {
                 if (part.pixels.size * area < 3200 || boxWidth(part) < 80 || boxHeight(part) < 80 ||
                     !isPicture(frames[i - 1].pixels, part) || !isPicture(frames[i].pixels, part) ||
                     !isKept(part, i) || isEdge(part, i, parts) || selectionChanged(part, i)
                 ) continue
                 result.add(PictureCut(i, part.minX * cellX, part.minY * cellY,
-                    (part.maxX + 1) * cellX, (part.maxY + 1) * cellY))
+                    (part.maxX + 1) * cellX, (part.maxY + 1) * cellY, sure))
             }
         }
         return result
