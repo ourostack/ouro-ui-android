@@ -42,6 +42,7 @@ import androidx.compose.ui.text.AnnotatedString
 import bot.ouro.ui.hx.ouroTextStyle as TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -138,6 +139,8 @@ private fun Surface(update: OuroUpdate, banner: Boolean, onDone: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             TitleAndActions(
+                besideWhenItFits = banner,
+                firstLine = firstLine,
                 words = {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Box(Modifier.height(firstLine), contentAlignment = Alignment.Center) { Box(Modifier.size(8.dp).background(dot, CircleShape)) }
@@ -198,24 +201,31 @@ private fun Progress(value: Float, fill: Color, track: Color) {
     ) { Box(Modifier.fillMaxWidth(value).height(4.dp).background(fill, CircleShape)) }
 }
 
-/** Android's medium window width: below it the button goes under the words. */
-private val BesideFrom = 600.dp
-
-/** [actions] at the end of [words], along their bottom edge, or under them when the width is a phone's or a word would break. */
+/** [actions] at the end of [words] when they fit, or under them otherwise. */
 @Composable
-private fun TitleAndActions(words: @Composable () -> Unit, actions: (@Composable () -> Unit)?) {
+private fun TitleAndActions(
+    besideWhenItFits: Boolean,
+    firstLine: Dp,
+    words: @Composable () -> Unit,
+    actions: (@Composable () -> Unit)?,
+) {
     if (actions == null) return words()
     Layout(contents = listOf(words, actions)) { (wordsIn, actionsIn), constraints ->
         val gap = 16.dp.roundToPx()
         val acts = actionsIn.single().measure(Constraints(maxWidth = constraints.maxWidth))
         val width = if (constraints.hasBoundedWidth) constraints.maxWidth else wordsIn.single().maxIntrinsicWidth(Constraints.Infinity) + gap + acts.width
         val left = width - acts.width - gap
-        val beside = width >= BesideFrom.roundToPx() && left >= wordsIn.single().minIntrinsicWidth(Constraints.Infinity)
+        // Keep the words' complete lines before wrapping the action, as web does with its title.
+        val beside = besideWhenItFits &&
+            (!constraints.hasBoundedWidth || titleFitsBesideActions(width, left, wordsIn.single().maxIntrinsicWidth(Constraints.Infinity)))
         val text = wordsIn.single().measure(Constraints(maxWidth = if (beside) left else width))
-        val height = if (beside) maxOf(text.height, acts.height) else text.height + gap + acts.height
+        val line = firstLine.roundToPx()
+        val textTop = if (beside) maxOf(0, (acts.height - line) / 2) else 0
+        val actsTop = if (beside) maxOf(0, (line - acts.height) / 2) else text.height + gap
+        val height = maxOf(textTop + text.height, actsTop + acts.height)
         layout(width, height) {
-            text.placeRelative(0, if (beside) height - text.height else 0)
-            acts.placeRelative(if (beside) width - acts.width else 0, height - acts.height)
+            text.placeRelative(0, textTop)
+            acts.placeRelative(if (beside) width - acts.width else 0, actsTop)
         }
     }
 }

@@ -1,9 +1,13 @@
 package bot.ouro.ui.hx
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -18,6 +22,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -26,6 +31,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -66,6 +72,12 @@ class OuroUpdateSurfaceTest {
         onCheck = { done += "check" }, onDownload = { done += "download" }, onRelaunch = { done += "relaunch" },
         before = OuroUpdateState.Installing,
     )
+
+    private fun drawAt(width: Dp, presentation: OuroUpdatePresentation, value: OuroUpdate) = rule.setContent {
+        OuroTheme { Box(Modifier.width(width).padding(16.dp)) { OuroUpdateSurface(value, presentation = presentation) } }
+    }
+
+    private fun bounds(words: String) = rule.onNodeWithText(words).getUnclippedBoundsInRoot()
 
     private val pressable = hasClickAction()
     private val spoken = SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion)
@@ -232,6 +244,66 @@ class OuroUpdateSurfaceTest {
         rule.waitForIdle()
         rule.onNodeWithText("New recipe").assertIsFocused()
         assertEquals(0f, rule.onNodeWithText("New recipe").fetchSemanticsNode().positionInRoot.y)
+    }
+
+    @Test
+    fun a_prominent_update_puts_its_button_beside_the_words_when_they_fit_at_a_phone_width() {
+        val value = at(OuroUpdateState.Installed).copy(version = null)
+        drawAt(390.dp, OuroUpdatePresentation.Prominent, value)
+        val words = bounds(value.status)
+        val button = bounds("Done")
+        assertTrue("the words and button do not overlap", words.right <= button.left)
+        assertTrue("the button shares the words' row", button.top < words.bottom && words.top < button.bottom)
+    }
+
+    @Test
+    fun a_prominent_update_keeps_its_complete_status_before_wrapping_the_button_at_a_phone_width() {
+        drawAt(390.dp, OuroUpdatePresentation.Prominent, at(OuroUpdateState.UpdateAvailable))
+        val words = bounds("Update 1.4 is available.")
+        assertEquals("the status keeps its whole line, as on web", 22f, (words.bottom - words.top).value, 1f)
+        assertTrue(bounds("Download update").top >= words.bottom)
+    }
+
+    @Test
+    fun a_prominent_update_stacks_its_button_when_the_words_leave_too_little_room() {
+        drawAt(280.dp, OuroUpdatePresentation.Prominent, at(OuroUpdateState.UpdateAvailable))
+        assertTrue(bounds("Download update").top >= bounds("Update 1.4 is available.").bottom)
+    }
+
+    @Test
+    fun a_prominent_action_is_centred_on_a_single_line_status() {
+        rule.setContent {
+            OuroTheme {
+                Box(Modifier.width(390.dp)) {
+                    OuroUpdateSurface(update, presentation = OuroUpdatePresentation.Prominent)
+                }
+            }
+        }
+        for (state in listOf(OuroUpdateState.Installed, OuroUpdateState.Failed)) {
+            update = at(state)
+            rule.waitForIdle()
+            val words = bounds(update.status)
+            assertEquals("$state status is one line", 22f, words.bottom.value - words.top.value, 1f)
+            val action = rule.onNode(pressable).getUnclippedBoundsInRoot()
+            val wordsCenter = (words.top.value + words.bottom.value) / 2
+            val actionCenter = (action.top.value + action.bottom.value) / 2
+            assertEquals("$state action is centred on the first line", wordsCenter, actionCenter, 1f)
+        }
+    }
+
+    @Test
+    fun an_inline_update_keeps_its_button_under_the_words_even_when_they_fit() {
+        rule.setContent {
+            OuroTheme {
+                Box(Modifier.horizontalScroll(rememberScrollState())) {
+                    Box(Modifier.width(800.dp)) { OuroUpdateSurface(at(OuroUpdateState.UpdateAvailable)) }
+                }
+            }
+        }
+        val words = bounds("Update 1.4 is available.")
+        val button = bounds("Download update")
+        assertTrue(words.right.value + 16f + (button.right - button.left).value < 800f)
+        assertTrue(button.top >= words.bottom)
     }
 
     @Test
