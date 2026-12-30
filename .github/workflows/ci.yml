@@ -234,6 +234,21 @@ jobs:
         if: ${{ !cancelled() }}
         run: node vendor/core/ouro-same-screen.mts vendor/core/journeys/list.journey.json vendor/core/journeys/list.web.json "$EV/list.android.json" | tee -a "$GITHUB_STEP_SUMMARY"
         shell: bash
+      - name: TEMPORARY, core v1.18.3's list journey with corrected Android entries
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          for f in journey web; do
+            curl -sSfO "https://raw.githubusercontent.com/ourostack/ouro-ui-core/v1.18.3/standard/hx/journeys/list.$f.json"
+          done
+          sha256sum list.journey.json list.web.json
+          fix='const fs=require("fs");const j=JSON.parse(fs.readFileSync("list.journey.json"));const a=j.platforms.android;const v=process.argv[1];if(v!="as-is")a.gaps=[];if(v=="core-351"||v=="with-heading")a.conventions[0].edges=["left","bottom"];if(v=="with-heading")a.conventions.push({node:{role:"heading",name:"Recipes"},field:"box",edges:["right"],why:"The title takes the width New recipe leaves it, and Roboto sets the words of that button narrower than web does."});fs.writeFileSync(v+".journey.json",JSON.stringify(j))'
+          for v in as-is no-gaps core-351 with-heading; do
+            node -e "$fix" $v
+            echo "== $v"
+            node "$GITHUB_WORKSPACE/vendor/core/ouro-same-screen.mts" $v.journey.json list.web.json "$EV/list.android.json" && echo "== $v: passed" || echo "== $v: failed"
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
