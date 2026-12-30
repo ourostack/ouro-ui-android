@@ -12,6 +12,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
@@ -141,7 +142,7 @@ class BehaviourCaseTest(private val name: String) {
     /** The sheet's list, taller than the screen so it scrolls. Its first row is the slot's one stop. */
     @Composable
     private fun TallList(words: List<String>) = Column {
-        words.forEachIndexed { i, word -> BasicText(word, Modifier.height(120.dp).then(if (i == 0) Modifier.testTag("slot:content").focusable() else Modifier)) }
+        words.forEachIndexed { i, word -> BasicText(word, Modifier.fillMaxWidth().height(120.dp).then(if (i == 0) Modifier.testTag("slot:content").focusable() else Modifier)) }
     }
 
     /** The dialog's "Name field": a text box, which TalkBack goes to when it takes focus. */
@@ -250,10 +251,10 @@ class BehaviourCaseTest(private val name: String) {
         val scroll = viewport.config[SemanticsProperties.VerticalScrollAxisRange]
         check(scroll.maxValue() > 0f && scroll.value() == 0f) { "slot ${d.slot} must overflow and be scrolled to its top, not ${scroll.value()} of ${scroll.maxValue()}" }
         val box = viewport.boundsInRoot
-        val from = box.height * (1f - d.distance) / 2f
+        val from = Offset(box.width / 2f, box.height * (1f - d.distance) / 2f)
         val content = top().first { it.tag() == "slot:${d.slot}" }.boundsInRoot
-        check(box.top + from in content.top..content.bottom) { "the drag would start at ${box.top + from}, outside slot ${d.slot}'s first row $content" }
-        on(viewport).performTouchInput { swipe(Offset(width / 2f, from), Offset(width / 2f, from + height * d.distance), d.durationMs) }
+        check(content.contains(box.topLeft + from)) { "the drag would start at ${box.topLeft + from}, outside slot ${d.slot}'s first row $content" }
+        on(viewport).performTouchInput { swipe(from, from + Offset(0f, height * d.distance), d.durationMs) }
     }
 
     /** Lets focus move and Compose send what it batches for screen readers, ten times a second. */
