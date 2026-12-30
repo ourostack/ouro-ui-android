@@ -1,9 +1,13 @@
 // Where a page header's actions sit at a phone's width, which no agent tree shows.
 package bot.ouro.ui.hx
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -87,5 +91,16 @@ class OuroPageHeaderTest {
     fun two_things_an_app_adds_are_stacked() {
         show { OuroPageHeader("Recipes", content = { OuroBadge("3 things"); OuroBadge("Shared") }, actions = { OuroButton("Cook", onPress = {}) }) }
         assertTrue(at("Shared").top >= at("3 things").bottom)
+    }
+
+    @Test
+    fun a_page_that_scrolls_sideways_squeezes_nothing() {
+        show {
+            Box(Modifier.horizontalScroll(rememberScrollState())) {
+                OuroPageHeader("Hi", content = { BoxWithConstraints { Box(Modifier.width(300.dp)) { BasicText("As wide as it asks", Modifier.fillMaxWidth()) } } }, actions = { OuroButton("New recipe", onPress = {}) })
+            }
+        }
+        assertEquals(300f, (at("As wide as it asks").right - at("As wide as it asks").left).value, 0.5f)
+        assertTrue("the button is beside the title", at("New recipe").left.value >= 300f && at("New recipe").top < at("Hi").bottom)
     }
 }
