@@ -129,6 +129,7 @@ fun OuroAppScreen(
                     },
                     if (ownPage) Modifier else Modifier.fillMaxSize().verticalScroll(rememberScrollState()).safeDrawingPadding().padding(16.dp),
                     state,
+                    catalog = app.setup.rules.catalog,
                 )
             }
             is HostScreen.Fallback -> trouble(

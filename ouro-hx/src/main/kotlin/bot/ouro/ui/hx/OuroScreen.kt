@@ -31,6 +31,8 @@ import bot.ouro.ui.hx.composed.OuroComposed
 import bot.ouro.ui.hx.composed.OuroScreenRules
 import bot.ouro.ui.hx.composed.ScreenCatalog
 import bot.ouro.ui.hx.composed.TreeProblem
+import java.util.Collections
+import java.util.IdentityHashMap
 import kotlinx.coroutines.channels.Channel
 
 /** One thing a person did on a screen. */
@@ -162,15 +164,15 @@ fun OuroScreen(
     }
 
     val shown = if (incoming.problems.isEmpty()) incoming else held.lastGood ?: return
-    OuroScreenDrawing(shown.raw!!, shown.parts, onEvent = { waiting.trySend(it) }, modifier, state, image)
+    OuroScreenDrawing(shown.raw!!, shown.parts, onEvent = { waiting.trySend(it) }, modifier, state, image, shown.catalog)
 }
 
 /**
  * [OuroScreen] without its checks, for a host that makes them itself: [tree] has passed `screenTreeProblems`, and [onEvent]
  * gets everything the person does, at once and in order. Check each with `screenEventProblems` when its turn comes.
  *
- * A new tree draws only the parts that say something new and those they sit in, so give it a new tree and never alter one
- * it has.
+ * With the [catalog] the tree was checked with, a new tree draws only the parts that say something new and those they sit
+ * in; without it, all of the app's own. Either way, give it a new tree and never alter one it has.
  */
 @Composable
 fun OuroScreenDrawing(
@@ -180,16 +182,17 @@ fun OuroScreenDrawing(
     modifier: Modifier = Modifier,
     state: OuroScreenState = remember { OuroScreenState() },
     image: OuroComposedImage = { url, description, m -> OuroRemoteImage(url, description, m) },
+    catalog: ScreenCatalog? = null,
 ) {
     val last = remember { object { var root: ComposedNode? = null } }
     val root = remember(tree) { keeping(last.root, tree as? ComposedNode ?: ComposedNode.fromJson(tree)) }
     val tell by rememberUpdatedState(onEvent)
-    val context = remember(parts, state, image) { ScreenContext(tree, parts, state, image) { tell(it) } }
+    val context = remember(parts, state, image, catalog) { ScreenContext(tree, parts, state, image, catalog) { tell(it) } }
     SideEffect {
+        context.show(last.root, root, tree)
         last.root = root
-        context.drawn = tree
     }
-    Box(modifier) { key(root.id) { ScreenNode(root, context) } }
+    Box(modifier) { key(root.id) { ScreenNode(root, null, context) } }
 }
 
 /** [new], in which each node that says what it said in [old] is that very node, so Compose skips it. */
@@ -208,8 +211,34 @@ private class ScreenContext(
     val parts: Map<String, ScreenPartRenderer>,
     val state: OuroScreenState,
     val image: OuroComposedImage,
+    private val catalog: ScreenCatalog?,
     val tell: (OuroScreenEvent) -> Unit,
 ) {
+    /** The app's own parts on the screen. */
+    val showing = mutableSetOf<Showing>()
+
+    /** Puts [tree] on the screen. A part it changes, or whose exact part it changes, keeps the tree that was there. */
+    fun show(old: ComposedNode?, new: ComposedNode, tree: Any) {
+        if (old != null && old !== new) {
+            val changed = Collections.newSetFromMap(IdentityHashMap<ComposedNode, Boolean>())
+            addChanged(old, new.takeIf { it.id == old.id }, changed)
+            for (part in showing) if (part.node in changed || part.exact in changed) part.end(drawn)
+        }
+        drawn = tree
+    }
+
+    /** Adds each node of [old] that isn't in [new] as it was: one [keeping] kept is the same object in both. */
+    private fun addChanged(old: ComposedNode, new: ComposedNode?, into: MutableSet<ComposedNode>) {
+        if (old === new) return
+        into += old
+        // Becoming exact, or no longer being it, changes what counts for everything inside.
+        val byId = new?.takeIf { isExact(it) == isExact(old) }?.children.orEmpty().associateBy { it.id }
+        for (child in old.children) addChanged(child, byId[child.id], into)
+    }
+
+    /** Whether what a person does in [node] counts only while it says what they saw. Without a catalog, anything may. */
+    fun isExact(node: ComposedNode) = catalog == null || node.props["exact"] == true || catalog.components[node.component]?.raw?.get("exact") == true
+
     fun send(id: String, event: String, value: Map<String, Any?>?, origin: OuroPressOrigin?, drawn: Any = this.drawn) = tell(
         OuroScreenEvent(
             buildMap {
@@ -223,28 +252,41 @@ private class ScreenContext(
     )
 }
 
-/** The newest tree that showed a part as it is: what a part sends once it has gone or changed is about the tree the person saw. */
-private class Showing(private val ctx: ScreenContext) : RememberObserver {
+/**
+ * The newest tree that showed a part, and the exact part it sits in, as they are. What a part sends later, such as when it
+ * goes or after a wait, is about the tree the person saw.
+ */
+private class Showing(val node: ComposedNode, val exact: ComposedNode?, private val ctx: ScreenContext) : RememberObserver {
     private var last: Any? = null
     val tree: Any get() = last ?: ctx.drawn
 
-    override fun onRemembered() = Unit
+    fun end(tree: Any) {
+        if (last == null) last = tree
+    }
+
+    override fun onRemembered() {
+        ctx.showing += this
+    }
+
     override fun onAbandoned() = Unit
 
-    // Compose says this before it runs the side effect that puts the next tree in the context.
     override fun onForgotten() {
-        last = ctx.drawn
+        end(ctx.drawn)
+        ctx.showing -= this
     }
 }
 
 @Composable
-private fun ScreenNode(node: ComposedNode, ctx: ScreenContext) {
+private fun ScreenNode(node: ComposedNode, within: ComposedNode?, ctx: ScreenContext) {
     val props = node.props
-    val children: @Composable () -> Unit = { for (child in node.children) key(child.id) { ScreenNode(child, ctx) } }
+    // The outermost one is what an event is checked against. When it changes, everything in it is drawn again, so that a
+    // press from before keeps the tree it was made on.
+    val exact = within ?: node.takeIf(ctx::isExact)
+    val children: @Composable () -> Unit = { for (child in node.children) key(child.id) { ScreenNode(child, exact, ctx) } }
     val own = ctx.parts[node.component]
     when {
         own != null -> {
-            val showing = remember(node, ctx) { Showing(ctx) }
+            val showing = remember(node, exact, ctx) { Showing(node, exact, ctx) }
             // Derived, so that a refusal elsewhere doesn't draw this part again.
             val refused by remember(node.id, ctx) { derivedStateOf { ctx.state.refused[node.id] ?: 0 } }
             OuroScreenPart(node.id, props, refused, focusFor(node.id, ctx.state), children) { event, value ->

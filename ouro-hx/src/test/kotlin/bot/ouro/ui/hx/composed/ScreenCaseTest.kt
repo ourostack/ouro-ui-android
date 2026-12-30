@@ -54,6 +54,14 @@ class ScreenCaseTest {
     }
 
     @Test
+    fun a_part_that_says_what_it_said_is_not_checked_again() {
+        fun page(id: String) = mapOf("id" to "page", "component" to "Stack", "props" to emptyMap<String, Any?>(), "children" to listOf(mapOf("id" to id, "component" to "Text", "props" to mapOf("text" to 1L), "children" to emptyList<Any?>())))
+        // No good tree holds a mistake. One in both shows which parts are looked at.
+        assertEquals(emptyList<TreeProblem>(), OuroScreenRules.screenTreeProblems(catalog, page("a"), page("a")))
+        assertEquals(1, OuroScreenRules.screenTreeProblems(catalog, page("b"), page("a")).size)
+    }
+
+    @Test
     fun a_tree_too_deep_to_walk_is_refused_after_a_good_one_and_as_what_a_person_saw() {
         val good = (cases["screens"] as Map<*, *>)["home"]
         var deep: Any? = mapOf("id" to "n", "component" to "Stack", "props" to emptyMap<String, Any?>(), "children" to emptyList<Any?>())

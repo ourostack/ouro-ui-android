@@ -2,7 +2,10 @@
 package bot.ouro.ui.hx
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -12,6 +15,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import bot.ouro.ui.hx.composed.ComposedJson
+import bot.ouro.ui.hx.composed.OuroScreenRules
+import bot.ouro.ui.hx.composed.ScreenCatalog
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -36,6 +41,12 @@ class OuroScreenRedrawTest {
         "App.Group" to {
             SideEffect { drawn += id }
             Column { children() }
+        },
+        // Its children are composed while it is measured, after the rest of the page.
+        "App.Late" to { BoxWithConstraints { children() } },
+        "App.Last" to {
+            DisposableEffect(props["label"]) { onDispose { send("press") } }
+            BasicText("${props["label"]}")
         },
         "App.Leaf" to {
             val part = this
@@ -62,9 +73,9 @@ class OuroScreenRedrawTest {
 
     private var tree by mutableStateOf<Any>(Unit)
 
-    private fun show(first: Any?) {
+    private fun show(first: Any?, catalog: ScreenCatalog? = OuroScreenRules.screenCatalog(emptyMap())) {
         tree = sent(first)
-        rule.setContent { OuroTheme { OuroScreenDrawing(tree, parts, onEvent = { events += it }, state = state, image = picture) } }
+        rule.setContent { OuroTheme { OuroScreenDrawing(tree, parts, onEvent = { events += it }, state = state, image = picture, catalog = catalog) } }
         rule.waitForIdle()
     }
 
@@ -131,5 +142,46 @@ class OuroScreenRedrawTest {
         }
         assertEquals(listOf("b", "c"), events.map { it.id })
         for (event in events) assertSame(event.id, held, event.drawn)
+    }
+
+    @Test
+    fun what_a_part_sends_as_it_goes_is_about_the_tree_that_held_it_however_late_it_is_composed() {
+        fun last(id: String, label: String = id) = node(id, "App.Last", mapOf("label" to label))
+        show(group("page", node("late", "App.Late", emptyMap(), last("a"), last("b")), last("c")))
+        val held = tree
+        rule.runOnIdle { tree = sent(group("page", node("late", "App.Late", emptyMap(), last("b", "B")))) }
+        rule.waitForIdle()
+        assertEquals(listOf("a", "b", "c"), events.map { it.id }.sorted())
+        for (event in events) assertSame(event.id, held, event.drawn)
+    }
+
+    @Test
+    fun a_late_press_in_an_exact_part_that_changed_is_about_the_one_the_person_saw() {
+        fun page(label: String, exact: Boolean, within: String) = group("page", node("ask", within, mapOf("label" to label, "exact" to exact), leaf("yes")), leaf("other"))
+        for (within in listOf("App.Group", "App.Late")) for ((was, now) in listOf(
+            page("Delete 3", true, within) to page("Delete 4", true, within),
+            page("Delete 3", false, within) to page("Delete 3", true, within),
+        )) {
+            if (tree == Unit) show(was) else rule.runOnIdle { tree = sent(was) }
+            rule.waitForIdle()
+            val seen = tree
+            val yes = senders.getValue("yes")
+            val other = senders.getValue("other")
+            rule.runOnIdle { tree = sent(now) }
+            rule.waitForIdle()
+            events.clear()
+            rule.runOnIdle {
+                yes.send("press")
+                other.send("press")
+            }
+            assertSame("$within yes", seen, events[0].drawn)
+            assertSame("$within other", tree, events[1].drawn)
+        }
+    }
+
+    @Test
+    fun without_a_catalog_every_part_of_the_apps_own_is_drawn_again() {
+        show(group("page", leaf("a"), leaf("b")), catalog = null)
+        assertEquals(listOf("a", "b", "page"), drawnBy { tree = sent(group("page", leaf("a"), leaf("b", "B"))) })
     }
 }
