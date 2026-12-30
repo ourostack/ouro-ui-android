@@ -230,11 +230,7 @@ internal fun OuroModalWindow(onEscape: () -> Unit, onOutside: (() -> Unit)?, ali
     ) {
         val view = LocalView.current
         SideEffect { (view.parent as? DialogWindowProvider)?.window?.setDimAmount(0f) }
-        DisposableEffect(view) {
-            val gained = TitleFirst(view)
-            view.viewTreeObserver.addOnWindowFocusChangeListener(gained)
-            onDispose { view.viewTreeObserver.removeOnWindowFocusChangeListener(gained) }
-        }
+        TitleSaidFirst()
         val enter = rememberEnter()
         val inside = LocalView.current
         // Touch has no focus to move, and a text box that took it would bring up the keyboard unasked.
@@ -252,15 +248,24 @@ internal fun OuroModalWindow(onEscape: () -> Unit, onOutside: (() -> Unit)?, ali
 }
 
 /**
- * As a window gains focus, Android has a screen reader say whatever in it already holds focus, which can come before a panel's title.
- * This drops that one event as the panel opens. The screen reader still goes to the control by itself, after the title. When the window
- * gains focus again later the event is sent, since no title is read then.
+ * Has a screen reader say the title of the [Dialog] this is in before anything inside it. As a window gains focus, when it opens and when
+ * somebody comes back to it, Android has a screen reader say whatever in it already holds focus, which can come before the title. This
+ * drops that one event. The screen reader still goes to the control by itself, after the title.
  */
-private class TitleFirst(private val view: View) : ViewTreeObserver.OnWindowFocusChangeListener {
+@Composable
+internal fun TitleSaidFirst() {
+    val view = LocalView.current
+    DisposableEffect(view) {
+        val gained = NoEventForWindowFocus(view)
+        view.viewTreeObserver.addOnWindowFocusChangeListener(gained)
+        onDispose { view.viewTreeObserver.removeOnWindowFocusChangeListener(gained) }
+    }
+}
+
+private class NoEventForWindowFocus(private val view: View) : ViewTreeObserver.OnWindowFocusChangeListener {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         val panel = view.parent as? ViewGroup
         if (!hasFocus || panel == null) return
-        view.viewTreeObserver.removeOnWindowFocusChangeListener(this)
         // Android sends the event right after this call, in the same turn of the main thread, so the posted line runs once it has.
         panel.setAccessibilityDelegate(NoFocusEvent)
         panel.post { panel.setAccessibilityDelegate(null) }

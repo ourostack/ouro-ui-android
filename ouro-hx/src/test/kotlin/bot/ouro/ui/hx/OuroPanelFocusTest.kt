@@ -1,5 +1,5 @@
 // As a window gains focus, Android has a screen reader say whatever in it already holds focus, which can come before a panel's title.
-// A panel sends no such event as it opens, and still puts focus where it did.
+// A panel sends no such event as it opens or when somebody comes back to it, and still puts focus where it did.
 package bot.ouro.ui.hx
 
 import android.accessibilityservice.AccessibilityServiceInfo
@@ -27,6 +27,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
+import bot.ouro.ui.hx.composed.OuroComposed
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
@@ -64,7 +65,7 @@ class OuroPanelFocusTest {
     }
 
     /**
-     * Opens [panel] and checks that its window's focus told a screen reader nothing, and that coming back to the window later does. Robolectric
+     * Opens [panel] and checks that its window's focus tells a screen reader nothing, then and on coming back. Robolectric
      * gives a dialog's window no focus by itself, so this does, once a screen reader has read the focused control: until then Compose tells Android of none.
      */
     private fun opensQuietly(panel: @Composable () -> Unit) {
@@ -77,7 +78,7 @@ class OuroPanelFocusTest {
         assertEquals("told as the panel opened", 0, fromTheWindow())
         rule.runOnIdle { window.callWindowFocusChanged(false) }
         rule.runOnIdle { window.callWindowFocusChanged(true) }
-        assertEquals("told on coming back", 1, fromTheWindow())
+        assertEquals("told on coming back", 0, fromTheWindow())
     }
 
     @Composable
@@ -102,6 +103,12 @@ class OuroPanelFocusTest {
     @Test
     fun a_confirm_dialog_opened_by_keyboard() {
         opensQuietly { OuroConfirmDialog(open, {}, {}, "Delete recipe?", "Delete") }
+        rule.onNode(isFocused()).assert(hasText("Cancel"))
+    }
+
+    @Test
+    fun a_composed_confirm_opened_by_keyboard() {
+        opensQuietly { if (open) ConfirmSheet(OuroComposed.ConfirmSheet("Share recipe", "Send it to a friend.", emptyList()), {}, {}) }
         rule.onNode(isFocused()).assert(hasText("Cancel"))
     }
 
