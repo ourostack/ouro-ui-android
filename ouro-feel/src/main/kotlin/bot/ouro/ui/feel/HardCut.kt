@@ -180,7 +180,7 @@ private class PictureCutClassifier(
             for (part in change.parts) {
                 if (!isBigEnough(part) ||
                     !isPicture(frames[i - 1].pixels, part) || !isPicture(frames[i].pixels, part) ||
-                    !isKept(part, i) || isEdge(part, i, parts) || selectionChanged(part, i)
+                    !isKept(part, i) || isEdge(part, i, parts) || selectionChanged(part, i) || smallPageOpened(part, i)
                 ) continue
                 result.add(PictureCut(i, part.minX * cellX, part.minY * cellY,
                     (part.maxX + 1) * cellX, (part.maxY + 1) * cellY, sure))
@@ -346,17 +346,29 @@ private class PictureCutClassifier(
         val page = before.filter { it.named && !it.tab }
         val later = after.filter { it.named && !it.tab }
         fun same(one: PictureThing, other: PictureThing) = one.id != null && one.id == other.id
-        if (page.size > 1 && page.count { one -> later.any { same(one, it) || samePlace(one, it) } } * 2 < page.size) return true
+        return page.size > 1 && page.count { one -> later.any { same(one, it) || samePlace(one, it) } } * 2 < page.size
+    }
+
+    /** Another page under a bar that stays, or with little on it. Whether Compose kept the picture itself says most. */
+    private fun smallPageOpened(part: Part, i: Int): Boolean {
+        val page = frames[i - 1].things.filter { it.named && !it.tab }
+        val later = frames[i].things.filter { it.named && !it.tab }
+        fun same(one: PictureThing, other: PictureThing) = one.id != null && one.id == other.id
+        val picture = page.filter { it.id != null && covers(it, part) }.minByOrNull { (it.right - it.left) * (it.bottom - it.top) }
+        if (picture != null && later.any { same(picture, it) }) return false
 
         // A bar that stays can outnumber the page under it, so what didn't change at all has no say here.
         fun stands(one: PictureThing, others: List<PictureThing>) = others.any { same(one, it) || samePlace(one, it) || sameCorner(one, it) }
         val gone = page.count { !stands(it, later) }
         val come = later.count { !stands(it, page) }
         val altered = page.count { one -> later.any { same(one, it) && (one.key != it.key || distance(one, it) > 8) } }
-        return gone > 0 && come > 0 && gone + come > 2 * altered
+        if (gone == 0 || come == 0) return false
+        // Without a picture to go by, one button giving way to another is not a page.
+        return picture != null || gone + come > max(2, 2 * altered)
     }
 
-    private fun selectionChanged(part: Part, i: Int): Boolean {
+    /** Whether the middle of [part] is on [thing], and [thing] isn't so large that it says little about it. */
+    private fun covers(thing: PictureThing, part: Part): Boolean {
         val left = part.minX * cellX
         val top = part.minY * cellY
         val right = (part.maxX + 1) * cellX
@@ -364,12 +376,14 @@ private class PictureCutClassifier(
         val middleX = (left + right) / 2
         val middleY = (top + bottom) / 2
         val size = (right - left) * (bottom - top)
-        return frames[i - 1].things.any { one ->
-            val thingArea = (one.right - one.left) * (one.bottom - one.top)
-            middleX >= one.left && middleX <= one.right && middleY >= one.top && middleY <= one.bottom &&
-                thingArea > 0 && thingArea <= 4 * size && frames[i].things.any {
-                    sameThing(one, it) && one.choice != it.choice && distance(one, it) <= 8
-                }
+        val thingArea = (thing.right - thing.left) * (thing.bottom - thing.top)
+        return middleX >= thing.left && middleX <= thing.right && middleY >= thing.top && middleY <= thing.bottom &&
+            thingArea > 0 && thingArea <= 4 * size
+    }
+
+    private fun selectionChanged(part: Part, i: Int): Boolean = frames[i - 1].things.any { one ->
+        covers(one, part) && frames[i].things.any {
+            sameThing(one, it) && one.choice != it.choice && distance(one, it) <= 8
         }
     }
 }

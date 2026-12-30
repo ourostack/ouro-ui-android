@@ -201,6 +201,22 @@ class HardCutTest {
         assertEquals("one caption fewer", 1, pageCuts(list, next.dropLast(1)).size)
     }
 
+    @Test fun `a small page opening passes, and a button giving way to another hides no cut`() {
+        fun thing(name: String, left: Float, top: Float, id: Int) = PictureThing(name, left, top, left + 40, top + 24, id = id)
+        fun bar(title: String, first: String = "Menu") = listOf(thing(first, 0f, 0f, 1), thing(title, 50f, 0f, 2), thing("Search", 350f, 0f, 3))
+        val photo = PictureThing("Photo", 40f, 40f, 200f, 200f, id = 5)
+        val list = bar("Pets") + photo + thing("Milo", 40f, 210f, 6)
+        val opened = listOf(photo.copy(id = 15), thing("Three years old", 210f, 60f, 16))
+        assertTrue(pageCuts(list, bar("Milo") + opened).isEmpty())
+        assertTrue(pageCuts(list, bar("Milo", first = "Back") + opened).isEmpty())
+
+        val next = thing("Next", 300f, 300f, 7)
+        val previous = thing("Previous", 40f, 300f, 8)
+        for (around in listOf(bar("Pets"), bar("Pets") + photo, listOf(photo))) {
+            assertEquals("$around", 1, pageCuts(around + next, around + previous).size)
+        }
+    }
+
     @Test fun `a change the clock partly skipped is not certain`() {
         val frames = film { picture(if (it < 4) 0f else 1f) }
         val skipped = frames.mapIndexed { i, frame -> if (i < 4) frame else frame.copy(millis = frame.millis + 14) }
