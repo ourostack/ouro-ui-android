@@ -272,7 +272,7 @@ class OuroUpdateSurfaceTest {
         }
         val words = bounds("Update 1.4 is available.")
         val button = bounds("Download update")
-        assertTrue(words.right.value + 16f + button.width.value < 800f)
+        assertTrue(words.right.value + 16f + (button.right - button.left).value < 800f)
         assertTrue(button.top >= words.bottom)
     }
 
