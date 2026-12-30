@@ -4,6 +4,10 @@ package bot.ouro.ui.hx
 
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityEvent
+import android.view.View
+import android.view.ViewGroup
+import android.util.Log
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
@@ -25,6 +29,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -227,12 +232,28 @@ internal fun OuroModalWindow(onEscape: () -> Unit, onOutside: (() -> Unit)?, ali
         SideEffect { (view.parent as? DialogWindowProvider)?.window?.setDimAmount(0f) }
         val enter = rememberEnter()
         val inside = LocalView.current
+        DisposableEffect(inside) {
+            val root = inside.rootView as ViewGroup
+            val previous = root.accessibilityDelegate
+            root.accessibilityDelegate = object : View.AccessibilityDelegate() {
+                override fun onRequestSendAccessibilityEvent(host: ViewGroup, child: View, event: AccessibilityEvent): Boolean {
+                    if (event.eventType == AccessibilityEvent.TYPE_VIEW_FOCUSED) {
+                        Log.i("OuroTrace", "event=$event", Throwable("focus event dispatch"))
+                    }
+                    return previous?.onRequestSendAccessibilityEvent(host, child, event)
+                        ?: super.onRequestSendAccessibilityEvent(host, child, event)
+                }
+            }
+            onDispose { root.accessibilityDelegate = previous }
+        }
         // Touch has no focus to move, and a text box that took it would bring up the keyboard unasked.
         LaunchedEffect(Unit) {
             if (!keyboard) return@LaunchedEffect
-            OuroFocusPlace.first(inside)
+            Log.i("OuroTrace", "first: window=${inside.hasWindowFocus()} result=${OuroFocusPlace.first(inside)}")
             withFrameNanos {}
-            if (!OuroFocusPlace.held(inside)) OuroFocusPlace.first(inside)
+            val held = OuroFocusPlace.held(inside)
+            Log.i("OuroTrace", "after frame: window=${inside.hasWindowFocus()} held=$held")
+            if (!held) Log.i("OuroTrace", "second: result=${OuroFocusPlace.first(inside)}")
         }
         Box(Modifier.fillMaxSize().closesOnEscape(onEscape)) {
             Box(Modifier.fillMaxSize().alpha(enter).background(Color.Black.copy(alpha = 0.5f)).pointerInput(onOutside) { detectTapGestures { onOutside?.invoke() } })
