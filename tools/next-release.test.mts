@@ -56,6 +56,17 @@ test("a change apps don't get releases nothing, and its passed run is proof of t
   assert.equal(notes("v0.13.1", later), "- Button is blue (#2)\n");
 });
 
+test("Ouro Feel changes are released, but its tests alone are not", () => {
+  const commit = repository();
+  const tests = commit("Tests", "ouro-feel/src/test/kotlin/FeelTest.kt", "test");
+  assert.equal(at([tests]).action, "none");
+  const feel = commit("Picture check", "ouro-feel/src/main/kotlin/Feel.kt", "package feel\n\nfun picturesMoveOn() {}\n");
+  assert.equal(at([feel]).tag, "v0.14.0");
+  assert.equal(notes("v0.13.1", feel), "- Picture check\n");
+  const build = commit("Publish Feel", "ouro-feel/build.gradle.kts", "plugins {}\n");
+  assert.equal(notes("v0.13.1", build), "- Publish Feel\n- Picture check\n");
+});
+
 test("work that waits too long is said, once it isn't being released", () => {
   const commit = repository();
   const blue = commit("Button is blue (#1)", KIT, BUTTON.replace("red", "blue"));
