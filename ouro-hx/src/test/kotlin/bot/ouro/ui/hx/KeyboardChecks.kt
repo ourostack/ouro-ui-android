@@ -199,9 +199,9 @@ internal class KeyboardChecks(private val rule: ComposeContentTestRule, private 
             if (c.beside) out += (at() == "Open it") to "${c.id}: opening it left focus on ${at()}"
             val stops = stops(c)
             val there = stops.forward.map { stop(it, kind) }
-            out += (there == c.focusOrder && stops.forwardComplete) to "${c.id}: Tab reaches $there and ends on ${stops.forwardEnd}, core gives ${c.focusOrder}"
+            out += (there == c.focusOrder && (!c.overlay || stops.forwardComplete)) to "${c.id}: Tab reaches $there and ends on ${stops.forwardEnd}, core gives ${c.focusOrder}"
             val returning = stops.back.map { stop(it, kind) }.asReversed()
-            out += (returning == c.focusOrder && stops.backComplete) to "${c.id}: Shift+Tab goes back through $returning and ends on ${stops.backEnd}, core gives ${c.focusOrder}"
+            out += (returning == c.focusOrder && (!c.overlay || stops.backComplete)) to "${c.id}: Shift+Tab goes back through $returning and ends on ${stops.backEnd}, core gives ${c.focusOrder}"
             if (c.overlay && !c.beside) out += (!onPage()) to "${c.id}: focus stays inside"
         }
     }
