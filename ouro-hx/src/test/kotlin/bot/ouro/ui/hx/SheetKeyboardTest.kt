@@ -24,6 +24,8 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.junit.rules.TestWatcher
+import org.junit.runner.Description
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
@@ -32,6 +34,14 @@ import org.robolectric.annotation.Config
 class SheetKeyboardTest {
     @get:Rule
     val rule = createComposeRule()
+    @get:Rule
+    val result = object : TestWatcher() {
+        override fun succeeded(description: Description) {
+            if (description.methodName == "beside_page_fails_when_close_swallows_shift_tab") {
+                println("sheet/beside-page (Shift+Tab swallowed): FAIL")
+            }
+        }
+    }
 
     @Before
     fun a_keyboard_is_in_use() = InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
@@ -56,7 +66,6 @@ class SheetKeyboardTest {
         assertTrue("Shift+Tab reached Close", swallowed)
         assertEquals(1, wrong.size)
         assertTrue(wrong.single(), wrong.single().contains("Shift+Tab") && wrong.single().contains("ends on Close"))
-        println("sheet/beside-page (Shift+Tab swallowed): FAIL")
     }
 
     @Test
