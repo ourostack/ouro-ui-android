@@ -42,6 +42,7 @@ import androidx.compose.ui.text.AnnotatedString
 import bot.ouro.ui.hx.ouroTextStyle as TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
