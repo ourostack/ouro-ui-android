@@ -229,11 +229,13 @@ class OuroAppTest {
         assertEquals(emptyList<Json>(), heard.filter { it["change"] == "link" })
     }
 
-    @Test fun back_goes_to_the_brain_first_and_then_leaves() {
+    @Test fun back_goes_to_the_brain_where_it_has_a_use_for_it_and_else_leaves() {
+        val backs = AtomicInteger()
         app { m ->
+            if (m["change"] == "back") backs.incrementAndGet()
             when {
-                m["type"] == "start" -> reply("tree" to text("t", "a page"))
-                m["change"] == "back" -> reply("tree" to text("t", "the list"))
+                m["type"] == "start" -> reply("tree" to text("t", "a page"), "canBack" to true)
+                m["change"] == "back" -> reply("tree" to text("t", "the list"), "canBack" to false)
                 else -> reply()
             }
         }
@@ -242,8 +244,11 @@ class OuroAppTest {
             phone.pressBack()
             see("the list")
             assertTrue(it.state.isAtLeast(Lifecycle.State.STARTED))
+            // Android shows where back leads only while nothing in the app takes it.
+            it.onActivity { a -> assertFalse("back is Android's here", a.onBackPressedDispatcher.hasEnabledCallbacks()) }
             phone.pressBack()
             assertTrue("it left", phone.wait(Until.gone(By.text("the list")), 10_000))
+            assertEquals("the brain isn't asked about it", 1, backs.get())
         }
     }
 

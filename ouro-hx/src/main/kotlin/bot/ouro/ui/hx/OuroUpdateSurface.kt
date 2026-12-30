@@ -26,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -40,6 +41,7 @@ import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import bot.ouro.ui.hx.ouroTextStyle as TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -194,4 +196,26 @@ private fun Progress(value: Float, fill: Color, track: Color) {
             progressBarRangeInfo = ProgressBarRangeInfo(value, 0f..1f)
         },
     ) { Box(Modifier.fillMaxWidth(value).height(4.dp).background(fill, CircleShape)) }
+}
+
+/** Android's medium window width: below it the button goes under the words. */
+private val BesideFrom = 600.dp
+
+/** [actions] at the end of [words], along their bottom edge, or under them when the width is a phone's or a word would break. */
+@Composable
+private fun TitleAndActions(words: @Composable () -> Unit, actions: (@Composable () -> Unit)?) {
+    if (actions == null) return words()
+    Layout(contents = listOf(words, actions)) { (wordsIn, actionsIn), constraints ->
+        val gap = 16.dp.roundToPx()
+        val acts = actionsIn.single().measure(Constraints(maxWidth = constraints.maxWidth))
+        val width = if (constraints.hasBoundedWidth) constraints.maxWidth else wordsIn.single().maxIntrinsicWidth(Constraints.Infinity) + gap + acts.width
+        val left = width - acts.width - gap
+        val beside = width >= BesideFrom.roundToPx() && left >= wordsIn.single().minIntrinsicWidth(Constraints.Infinity)
+        val text = wordsIn.single().measure(Constraints(maxWidth = if (beside) left else width))
+        val height = if (beside) maxOf(text.height, acts.height) else text.height + gap + acts.height
+        layout(width, height) {
+            text.placeRelative(0, if (beside) height - text.height else 0)
+            acts.placeRelative(if (beside) width - acts.width else 0, height - acts.height)
+        }
+    }
 }
