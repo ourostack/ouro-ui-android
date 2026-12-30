@@ -21,6 +21,7 @@ class ListBrain : OuroBrain {
     /** The thing the person is asked about. */
     private var deleting: Thing? = null
     private var unreadable = false
+    private var opened: Thing? = null
 
     private var jobsAsked = 0
     private var changed = false
@@ -40,11 +41,13 @@ class ListBrain : OuroBrain {
             "answer" -> answered(m["id"] as String, m["result"] as Fields, m["now"] as Long)
             "event" -> did(m["id"] as String, m["event"] as String, m["value"] as? Fields)
             "wake" -> saveAgainAt = null
+            "device" -> if (m["change"] == "back") opened = null
         }
         if (changed && !saving && saveAgainAt == null) save()
         return OuroPacket(ComposedJson.stringify(
             buildMap {
                 put("v", 2L)
+                put("canBack", opened != null)
                 tree()?.let { put("tree", it) }
                 if (jobs.isNotEmpty()) put("jobs", jobs)
                 saveAgainAt?.let { put("wakeAt", it) }
@@ -69,6 +72,7 @@ class ListBrain : OuroBrain {
                 edit = value["edit"] as Long
                 changed = true
                 say = "Added $name"
+                opened = things!!.first()
             }
             "delete" -> deleting = now?.find { it.id == id }
             "cancel" -> deleting = null
@@ -134,6 +138,7 @@ class ListBrain : OuroBrain {
             node("try-again", "Screen.Button", mapOf("label" to "Try again")),
         )
         val things = things ?: return null
+        opened?.let { return node("thing", "App.Page", mapOf("title" to it.name), text("thing-words", "A page of its own. Back goes to the list.")) }
         val rows = things.map { node(it.id, "App.Thing", mapOf("name" to it.name)) }
         return node(
             "list", "App.Page", mapOf("title" to "List"),

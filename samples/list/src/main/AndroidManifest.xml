@@ -3,6 +3,7 @@
 
     <application
         android:name=".ListApp"
+        android:enableOnBackInvokedCallback="true"
         android:label="Ouro List"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
