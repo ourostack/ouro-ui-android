@@ -31,7 +31,6 @@ import bot.ouro.ui.hx.composed.OuroComposed
 import bot.ouro.ui.hx.composed.OuroScreenRules
 import bot.ouro.ui.hx.composed.ScreenCatalog
 import bot.ouro.ui.hx.composed.TreeProblem
-import java.util.Collections
 import java.util.IdentityHashMap
 import kotlinx.coroutines.channels.Channel
 
@@ -217,27 +216,28 @@ private class ScreenContext(
     /** The app's own parts on the screen. */
     val showing = mutableSetOf<Showing>()
 
-    /** Puts [tree] on the screen. A part it changes, or whose exact part it changes, keeps the tree that was there. */
+    /** Puts [tree] on the screen. A part it no longer holds, or whose exact part it changes, keeps the tree that was there. */
     fun show(old: ComposedNode?, new: ComposedNode, tree: Any) {
-        if (old != null && old !== new) {
-            val changed = Collections.newSetFromMap(IdentityHashMap<ComposedNode, Boolean>())
-            addChanged(old, new.takeIf { it.id == old.id }, changed)
-            for (part in showing) if (part.node in changed || part.exact in changed) part.end(drawn)
+        if (old !== new) {
+            val exactOf = IdentityHashMap<ComposedNode, ComposedNode?>()
+            fun note(node: ComposedNode, within: ComposedNode?) {
+                val exact = exactFor(node, within)
+                exactOf[node] = exact
+                for (child in node.children) note(child, exact)
+            }
+            note(new, null)
+            // The parts this tree drew are here already, and match it.
+            for (part in showing) if (!exactOf.containsKey(part.node) || exactOf[part.node] !== part.exact) part.end(drawn)
         }
         drawn = tree
     }
 
-    /** Adds each node of [old] that isn't in [new] as it was: one [keeping] kept is the same object in both. */
-    private fun addChanged(old: ComposedNode, new: ComposedNode?, into: MutableSet<ComposedNode>) {
-        if (old === new) return
-        into += old
-        // Becoming exact, or no longer being it, changes what counts for everything inside.
-        val byId = new?.takeIf { isExact(it) == isExact(old) }?.children.orEmpty().associateBy { it.id }
-        for (child in old.children) addChanged(child, byId[child.id], into)
-    }
-
-    /** Whether what a person does in [node] counts only while it says what they saw. Without a catalog, anything may. */
-    fun isExact(node: ComposedNode) = catalog == null || node.props["exact"] == true || catalog.components[node.component]?.raw?.get("exact") == true
+    /**
+     * The outermost exact part [node] is in, or is, given the one it is [within]: what a person does counts only while that
+     * one says what they saw. Without a catalog, any part may be exact.
+     */
+    fun exactFor(node: ComposedNode, within: ComposedNode?): ComposedNode? =
+        within ?: node.takeIf { catalog == null || it.props["exact"] == true || catalog.components[it.component]?.raw?.get("exact") == true }
 
     fun send(id: String, event: String, value: Map<String, Any?>?, origin: OuroPressOrigin?, drawn: Any = this.drawn) = tell(
         OuroScreenEvent(
@@ -279,9 +279,8 @@ private class Showing(val node: ComposedNode, val exact: ComposedNode?, private 
 @Composable
 private fun ScreenNode(node: ComposedNode, within: ComposedNode?, ctx: ScreenContext) {
     val props = node.props
-    // The outermost one is what an event is checked against. When it changes, everything in it is drawn again, so that a
-    // press from before keeps the tree it was made on.
-    val exact = within ?: node.takeIf(ctx::isExact)
+    // When it changes, everything in it is drawn again, so that a press from before keeps the tree it was made on.
+    val exact = ctx.exactFor(node, within)
     val children: @Composable () -> Unit = { for (child in node.children) key(child.id) { ScreenNode(child, exact, ctx) } }
     val own = ctx.parts[node.component]
     when {

@@ -156,26 +156,31 @@ class OuroScreenRedrawTest {
     }
 
     @Test
-    fun a_late_press_in_an_exact_part_that_changed_is_about_the_one_the_person_saw() {
-        fun page(label: String, exact: Boolean, within: String) = group("page", node("ask", within, mapOf("label" to label, "exact" to exact), leaf("yes")), leaf("other"))
-        for (within in listOf("App.Group", "App.Late")) for ((was, now) in listOf(
-            page("Delete 3", true, within) to page("Delete 4", true, within),
-            page("Delete 3", false, within) to page("Delete 3", true, within),
+    fun a_late_press_is_about_the_exact_part_the_person_saw_and_a_new_one_about_what_is_there_now() {
+        fun page(label: String, exact: Boolean, within: String, id: String = "page") =
+            node(id, "App.Group", emptyMap(), node("ask", within, mapOf("label" to label, "exact" to exact), leaf("yes")), leaf("other"))
+        fun root(id: String, within: String) = node(id, within, mapOf("exact" to true), leaf("yes"), leaf("other"))
+        for (within in listOf("App.Group", "App.Late")) for ((why, was, now) in listOf(
+            Triple("changed", page("Delete 3", true, within), page("Delete 4", true, within)),
+            Triple("became exact", page("Delete 3", false, within), page("Delete 3", true, within)),
+            Triple("is no longer exact", page("Delete 3", true, within), page("Delete 3", false, within)),
+            Triple("another root", root("ask1", within), root("ask2", within)),
         )) {
             if (tree == Unit) show(was) else rule.runOnIdle { tree = sent(was) }
             rule.waitForIdle()
             val seen = tree
-            val yes = senders.getValue("yes")
-            val other = senders.getValue("other")
+            val early = senders.getValue("yes")
             rule.runOnIdle { tree = sent(now) }
             rule.waitForIdle()
             events.clear()
             rule.runOnIdle {
-                yes.send("press")
-                other.send("press")
+                early.send("press")
+                senders.getValue("yes").send("press")
+                senders.getValue("other").send("press")
             }
-            assertSame("$within yes", seen, events[0].drawn)
-            assertSame("$within other", tree, events[1].drawn)
+            assertSame("$within $why, from before", seen, events[0].drawn)
+            assertSame("$within $why, now", tree, events[1].drawn)
+            assertSame("$within $why, elsewhere", tree, events[2].drawn)
         }
     }
 
