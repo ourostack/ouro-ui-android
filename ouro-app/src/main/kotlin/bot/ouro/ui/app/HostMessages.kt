@@ -1,9 +1,11 @@
 // The checks on every message, job and reply that passes between a host and its brain: core's src/app-host.mts, ported.
 // The shapes are in core's docs/decisions/2026-12-29-app-host.md. JSON values are the kit's: null, Boolean, Long or
-// Double, String, List and Map (ComposedJson), so a whole number keeps all 64 bits.
+// Double, String, List and Map (ComposedJson), so a whole number keeps all 64 bits. A field that holds bytes holds a
+// ByteArray here, and travels to and from the brain in an OuroAppPacket.
 package bot.ouro.ui.app
 
 import bot.ouro.ui.actions.OuroPressOrigin
+import bot.ouro.ui.hx.composed.ComposedJson
 
 internal typealias Json = Map<String, Any?>
 
@@ -11,7 +13,7 @@ private const val MAX_SAFE = 9_007_199_254_740_991L
 private const val MAX_LEVELS = 100
 
 internal object HostMessages {
-    const val VERSION = 1L
+    const val VERSION = 2L
     val JOB_ERRORS = listOf("missing", "damaged", "locked", "offline", "refused", "timed-out", "cancelled", "unsupported")
     private val STORE_ERRORS = JOB_ERRORS - "offline"
 
@@ -32,10 +34,47 @@ internal object HostMessages {
     /** The jobs that change the store. */
     val STORE_JOBS = setOf("file-write", "file-delete", "setting-write", "key-write")
 
+    private val BYTE_FIELDS: Map<Any?, String> = mapOf("request" to "body", "file-write" to "bytes", "key-write" to "bytes")
+
+    /** Packs a checked message. Its bytes are listed in the order their fields come. */
+    fun pack(message: Json): OuroAppPacket {
+        val bytes = mutableListOf<ByteArray>()
+        fun placed(v: Any?): Any? = when (v) {
+            is ByteArray -> bytes.size.toLong().also { bytes += v }
+            is Map<*, *> -> v.mapValues { placed(it.value) }
+            is List<*> -> v.map(::placed)
+            else -> v
+        }
+        return OuroAppPacket(ComposedJson.stringify(placed(message)), bytes)
+    }
+
+    /**
+     * Reads a reply. What comes back is untrusted: give it to [replyProblems]. Throws when the text isn't JSON.
+     *
+     * A place that isn't in the list, or that an earlier field took, stays a number, and the checks refuse it as they do
+     * any wrong value. Each array is copied, so the brain may use its own again.
+     */
+    fun unpack(packet: OuroAppPacket): Any? {
+        val parsed = ComposedJson.parse(packet.json)
+        val reply = obj(parsed)
+        val jobs = reply?.get("jobs") as? List<*> ?: return parsed
+        val left = packet.bytes.toMutableList<ByteArray?>()
+        fun filled(raw: Any?): Any? {
+            val job = obj(raw) ?: return raw
+            val field = BYTE_FIELDS[job["kind"]] ?: return raw
+            val input = obj(job["input"]) ?: return raw
+            val place = whole(input[field])?.takeIf { it >= 0 && it < left.size }?.toInt() ?: return raw
+            val bytes = left[place] ?: return raw
+            left[place] = null
+            return job + ("input" to input + (field to bytes.copyOf()))
+        }
+        return reply + ("jobs" to jobs.map(::filled))
+    }
+
     /** Problems in a message to the brain. With [job], an answer is checked against the job it answers too. */
     fun messageProblems(value: Any?, job: Json? = null): List<String> {
         val p = Problems()
-        json(value, "$", p)
+        jsonOrBytes(value, "$", p)
         if (p.any()) return p.list
         val m = obj(value) ?: return listOf("$: expected an object")
         fun check(vararg own: Pair<String, Check>, optional: Map<String, Check> = emptyMap()) =
@@ -46,7 +85,7 @@ internal object HostMessages {
                 check("id" to text, "result" to result)
                 if (job != null) answerProblems(m, job, p)
             }
-            "event" -> check("id" to text, "event" to text, optional = mapOf("value" to anObject, "origin" to oneOf(OuroPressOrigin.entries.map { it.wire })))
+            "event" -> check("id" to text, "event" to text, optional = mapOf("value" to jsonObject, "origin" to oneOf(OuroPressOrigin.entries.map { it.wire })))
             "wake" -> check()
             "errand" -> check("id" to text, "value" to json)
             "life" -> check("state" to oneOf(listOf("foreground", "background", "closing")))
@@ -67,15 +106,14 @@ internal object HostMessages {
         if (m["id"] != job["id"]) p.add("$.id", "does not match the job")
         val r = obj(m["result"]) ?: return
         val kind = job["kind"]
-        val errors = ERRORS_BY_KIND[kind] ?: return
-        if (r["ok"] == false && r["error"] !in errors) p.add("$.result.error", "not a failure for this job kind")
+        val errors = ERRORS_BY_KIND[kind]
+        if (errors != null && r["ok"] == false && r["error"] !in errors) p.add("$.result.error", "not a failure for this job kind")
         if (r["ok"] != true || !r.containsKey("value")) return
         val value = r["value"]
-        RESULTS.getValue(kind as String)(value, "$.result.value", p)
+        (RESULTS[kind] ?: json)(value, "$.result.value", p)
         val count = obj(job["input"])?.get("count")
-        if (kind == "random" && value is String && count is Number) {
-            val padding = if (value.endsWith("==")) 2 else if (value.endsWith("=")) 1 else 0
-            if (value.length / 4L * 3 - padding != count.toLong()) p.add("$.result.value", "does not match the requested byte count")
+        if (kind == "random" && value is ByteArray && count is Number && value.size.toLong() != count.toLong()) {
+            p.add("$.result.value", "does not match the requested byte count")
         }
     }
 
@@ -85,7 +123,7 @@ internal object HostMessages {
         val whole = obj(value)
         val refusesVersion = whole?.containsKey("unsupportedVersion") == true
         val rest = if (whole != null && !refusesVersion) whole - "tree" else value
-        json(rest, "$", p)
+        jsonOrBytes(rest, "$", p)
         if (p.any()) return p.list
         if (refusesVersion) {
             shape(mapOf("v" to version, "unsupportedVersion" to count))(rest, "$", p)
@@ -135,21 +173,8 @@ private val count = check("expected a positive safe integer") { v -> HostMessage
 private val version = check("expected ${HostMessages.VERSION}") { HostMessages.whole(it) == HostMessages.VERSION }
 private val nothing = check("expected null") { it == null }
 private val status = check("expected an HTTP status") { v -> HostMessages.whole(v)?.let { it in 100..599 } == true }
-private val anObject = check("expected an object") { HostMessages.obj(it) != null }
-private val BASE64 = Regex("(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?")
-
-// The engine behind Regex recurses once per repeat, so a file of a few megabytes is read by hand and only its end by pattern.
-private fun isBase64(s: String): Boolean {
-    if (s.length % 4 != 0) return false
-    val end = maxOf(0, s.length - 4)
-    for (i in 0 until end) {
-        val c = s[i]
-        if (!(c in 'A'..'Z' || c in 'a'..'z' || c in '0'..'9' || c == '+' || c == '/')) return false
-    }
-    return BASE64.matches(s.substring(end))
-}
-private val bytes = check("expected canonical base64") { it is String && isBase64(it) }
-private val seed = check("expected 32 bytes in canonical base64") { it is String && it.length == 44 && it.endsWith("=") && !it.endsWith("==") && isBase64(it) }
+private val bytes = check("expected bytes") { it is ByteArray }
+private val seed = check("expected 32 bytes") { it is ByteArray && it.size == 32 }
 
 private fun oneOf(values: List<String>) = check("expected ${values.joinToString(" or ")}") { it in values }
 private fun orNull(inner: Check): Check = { v, at, p -> if (v != null) inner(v, at, p) }
@@ -171,18 +196,24 @@ private fun shape(required: Map<String, Check>, optional: Map<String, Check> = e
     }
 }
 
-private val json: Check = { v, at, p -> jsonAt(v, at, 0, p) }
+private fun jsonWith(allowsBytes: Boolean): Check = { v, at, p -> jsonAt(v, at, 0, p, allowsBytes) }
 
-private fun jsonAt(v: Any?, at: String, depth: Int, p: Problems) {
+private val json = jsonWith(false)
+
+/** What a whole message may hold before anyone knows its shape. The check on each field then says where bytes belong. */
+private val jsonOrBytes = jsonWith(true)
+
+private fun jsonAt(v: Any?, at: String, depth: Int, p: Problems, allowsBytes: Boolean) {
     when (v) {
+        is ByteArray -> if (!allowsBytes) p.add(at, "expected JSON with at most $MAX_LEVELS levels")
         null, is String, is Boolean, is Long, is Int, is Short, is Byte -> {}
         is Double -> if (!v.isFinite()) p.add(at, "expected a finite number")
             else if (v % 1.0 == 0.0 && HostMessages.whole(v) == null) p.add(at, "integer lost precision")
         else -> {
             val o = HostMessages.obj(v)
             if ((o == null && v !is List<*>) || depth > MAX_LEVELS) p.add(at, "expected JSON with at most $MAX_LEVELS levels")
-            else if (o != null) for ((key, x) in o) jsonAt(x, "$at.$key", depth + 1, p)
-            else (v as List<*>).forEachIndexed { i, x -> jsonAt(x, "$at[$i]", depth + 1, p) }
+            else if (o != null) for ((key, x) in o) jsonAt(x, "$at.$key", depth + 1, p, allowsBytes)
+            else (v as List<*>).forEachIndexed { i, x -> jsonAt(x, "$at[$i]", depth + 1, p, allowsBytes) }
         }
     }
 }
@@ -193,9 +224,18 @@ private val ENVELOPE: Map<String, Check> = mapOf("v" to version, "now" to time)
 private val CHANGES: Map<Any?, Check> = mapOf(
     "link" to text, "push" to json, "timeZone" to text, "language" to text, "network" to network, "textSize" to positive, "reducedMotion" to bool,
 )
+private val jsonObject: Check = { v, at, p -> if (HostMessages.obj(v) == null) p.add(at, "expected an object") else json(v, at, p) }
+
+/** Without its job, nobody knows what an answer should hold, but bytes can only be all of it or a request's body. */
+private val answerValue: Check = { v, at, p ->
+    if (v !is ByteArray) {
+        val o = HostMessages.obj(v)
+        json(if (o?.get("body") is ByteArray) o - "body" else v, at, p)
+    }
+}
 private val result: Check = { v, at, p ->
     when (HostMessages.obj(v)?.get("ok")) {
-        true -> shape(mapOf("ok" to bool, "value" to json))(v, at, p)
+        true -> shape(mapOf("ok" to bool, "value" to answerValue))(v, at, p)
         false -> shape(mapOf("ok" to bool, "error" to oneOf(HostMessages.JOB_ERRORS)))(v, at, p)
         else -> p.add("$at.ok", "expected a boolean")
     }
@@ -247,6 +287,7 @@ private val jobShape: Check = { v, at, p ->
 internal fun same(a: Any?, b: Any?): Boolean = when {
     a is Number && b is Number -> java.math.BigDecimal(a.toString()).compareTo(java.math.BigDecimal(b.toString())) == 0
     a is Map<*, *> && b is Map<*, *> -> a.keys == b.keys && a.all { (key, x) -> same(x, b[key]) }
+    a is ByteArray && b is ByteArray -> a.contentEquals(b)
     a is List<*> && b is List<*> -> a.size == b.size && a.zip(b).all { (x, y) -> same(x, y) }
     else -> a == b
 }

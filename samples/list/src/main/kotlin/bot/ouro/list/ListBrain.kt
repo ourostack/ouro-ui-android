@@ -1,6 +1,7 @@
 // The list's rules. Nothing here knows about Android: an app on several platforms compiles this one file for each.
 package bot.ouro.list
 
+import bot.ouro.ui.app.OuroAppPacket
 import bot.ouro.ui.app.OuroBrain
 import bot.ouro.ui.hx.composed.ComposedJson
 
@@ -30,8 +31,8 @@ class ListBrain : OuroBrain {
     private val jobs = mutableListOf<Map<String, Any?>>()
     private var say: String? = null
 
-    override suspend fun reply(message: String): String {
-        val m = ComposedJson.parse(message) as Fields
+    override suspend fun reply(message: OuroAppPacket): OuroAppPacket {
+        val m = ComposedJson.parse(message.json) as Fields
         jobs.clear()
         say = null
         when (m["type"]) {
@@ -41,15 +42,16 @@ class ListBrain : OuroBrain {
             "wake" -> saveAgainAt = null
         }
         if (changed && !saving && saveAgainAt == null) save()
-        return ComposedJson.stringify(
+        val answer = ComposedJson.stringify(
             buildMap {
-                put("v", 1L)
+                put("v", 2L)
                 tree()?.let { put("tree", it) }
                 if (jobs.isNotEmpty()) put("jobs", jobs)
                 saveAgainAt?.let { put("wakeAt", it) }
                 say?.let { put("say", it) }
             },
         )
+        return OuroAppPacket(answer)
     }
 
     private fun did(id: String, event: String, value: Fields?) {

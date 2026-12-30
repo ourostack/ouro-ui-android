@@ -74,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import bot.ouro.ui.app.OuroApp
 import bot.ouro.ui.app.OuroAppPart
 import bot.ouro.ui.app.OuroAppScreen
+import bot.ouro.ui.app.OuroAppPacket
 import bot.ouro.ui.app.OuroBrain
 import bot.ouro.ui.hx.OuroPageHeader
 import bot.ouro.ui.hx.OuroTheme
@@ -118,8 +119,8 @@ class WalksBrain : OuroBrain {
     private var walks: Long? = null
     private var words = ""
 
-    override suspend fun reply(message: String): String {
-        val m = ComposedJson.parse(message) as Map<*, *>
+    override suspend fun reply(message: OuroAppPacket): OuroAppPacket {
+        val m = ComposedJson.parse(message.json) as Map<*, *>
         val jobs = mutableListOf<Any?>()
         when (m["type"]) {
             "start" -> jobs += job("read", "setting-read", mapOf("key" to "walks"))
@@ -143,7 +144,7 @@ class WalksBrain : OuroBrain {
             node("add", "Screen.Button", mapOf("label" to "Add a walk", "disabled" to (walks == null))),
         )
         // Until the walks are read there is nothing to show, so Android keeps its launch screen up.
-        return ComposedJson.stringify(mapOf("v" to 1L, "jobs" to jobs) + if (words.isEmpty()) emptyMap() else mapOf("tree" to tree))
+        return OuroAppPacket(ComposedJson.stringify(mapOf("v" to 2L, "jobs" to jobs) + if (words.isEmpty()) emptyMap() else mapOf("tree" to tree)))
     }
 
     private fun job(id: String, kind: String, input: Any?) = mapOf("id" to id, "kind" to kind, "input" to input)
@@ -157,11 +158,13 @@ class WalksBrain : OuroBrain {
 
 **Your own parts.** A prop's `kind` is `string`, `strings`, `boolean`, `enum`, `level`, `terms` or `children`; a list of things is a part for each, as `children`. A part tells the brain what a person did with `send("choose")`, or `send("choose", mapOf("name" to name))` when the event declares that value: `"events" to mapOf("choose" to mapOf("description" to "They chose one.", "value" to mapOf("name" to mapOf("description" to "Which.", "type" to "string"))))`. For a text field, copy `App.Add` from the list, which loses no letter to a slow reply. A new `tree` draws only the parts whose props or children changed, so a part that reads anything else that changes, such as a clock, reads it from Compose state.
 
-**What the brain hears.** Every message has `v` (1), `type` and `now` (milliseconds):
+**Bytes.** A message and a reply are each an `OuroAppPacket`: `json`, and `bytes`, a list of `ByteArray` beside it. A field that holds bytes, such as a file's, has a number in the JSON: the place of its bytes in that list, counted from 0. No two may name the same place. To write a file, give the job the input `mapOf("path" to "notes", "bytes" to 0)` and answer `OuroAppPacket(json, listOf(data))`. An answer doesn't say its job's kind, so tell by its `id`: for a file, a key or random bytes, `result.value` is the place in `message.bytes`, and for a request, `result.value.body` is.
+
+**What the brain hears.** Every message has `v` (2), `type` and `now` (milliseconds):
 
 | `type` | When, and what comes with it |
 |---|---|
-| `start` | First. `link` if one opened the app, `device` (`timeZone`, `language`, `network` as `online` or `offline`, `textSize`, `reducedMotion`), `seed` (random, for making ids), and `capabilities`: the job kinds this host does |
+| `start` | First. `link` if one opened the app, `device` (`timeZone`, `language`, `network` as `online` or `offline`, `textSize`, `reducedMotion`), `seed` (32 random bytes, for making ids), and `capabilities`: the job kinds this host does |
 | `event` | The person used a part: `id`, `event`, and `value` if the part sent one |
 | `answer` | A job ended: its `id`, and `result`, which is `{ok: true, value}` or `{ok: false, error}`, with `error` one of the words below |
 | `device` | Something changed. `change` says what, and `value` to what: `link`, `push`, `back`, `timeZone`, `language`, `network`, `textSize`, `reducedMotion` |
@@ -169,7 +172,7 @@ class WalksBrain : OuroBrain {
 | `wake` | The time the brain asked for with `wakeAt` |
 | `life` | `state` is `foreground`, `background`, or `closing` |
 
-**What it answers.** `v` (1), and any of these: `tree`, the new screen; `jobs`, each `{id, kind, input}`; `cancel`, ids of jobs; `wakeAt`, a time to be woken; `errandsDone`; `focus`, the id of a part; `say`, words for a screen reader; `canBack`, whether back does something on this screen.
+**What it answers.** `v` (2), and any of these: `tree`, the new screen; `jobs`, each `{id, kind, input}`; `cancel`, ids of jobs; `wakeAt`, a time to be woken; `errandsDone`; `focus`, the id of a part; `say`, words for a screen reader; `canBack`, whether back does something on this screen.
 
 - **Give each job an id this brain hasn't used since its `start`.** One with a used id is left out, so a second `save` wouldn't be saved.
 - **Put `wakeAt` in every reply while you still want it.** A reply without it cancels the last one.
@@ -178,10 +181,10 @@ class WalksBrain : OuroBrain {
 
 | Job | `input` | Its value |
 |---|---|---|
-| `request` | `url`, `method`, `headers` (names to text) and `retryable`; `body` in base64 if there is one. With `retryable: true`, an `idempotencyKey` too | `{status, headers, body}`, with header names in lower case and `body` in base64. Any status is `ok` |
-| `file-read`, `file-write`, `file-delete` | `path`, and `bytes` in base64 to write | The bytes, for a read |
+| `request` | `url`, `method`, `headers` (names to text) and `retryable`; `body` as bytes if there is one. With `retryable: true`, an `idempotencyKey` too | `{status, headers, body}`, with header names in lower case and `body` as bytes. Any status is `ok` |
+| `file-read`, `file-write`, `file-delete` | `path`, and `bytes` to write | The bytes, for a read |
 | `setting-read`, `setting-write` | `key`, and `value` to write: anything JSON can hold | The value, for a read |
-| `key-read`, `key-write` | `key`, and `bytes` in base64 to write | The bytes, for a read. Sealed by the Android Keystore |
+| `key-read`, `key-write` | `key`, and `bytes` to write | The bytes, for a read. Sealed by the Android Keystore |
 | `random` | `count` | That many bytes |
 | `action` | `name`, `input` | What your `actions` gives back |
 | `App.…` | Yours | What your job gives back |
