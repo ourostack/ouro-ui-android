@@ -1,26 +1,27 @@
 // What comes from ouro-ui-core is vendored from a release, by SHA-256, and never edited (AGENTS.md).
-// core-provenance.json names the core tag, the commit it points at and, for each file here, the path it came from and
-// its hash. A path under dist/ comes from the release's dist zip; any other path is a file in core's source tree at the
+// core-provenance.json names the default core tag, the commit it points at and, for each file here, the path it came from,
+// its hash and optionally its own coreTag. A path under dist/ comes from the release's dist zip; any other path is in the
 // tag's commit (the composed tree's conformance cases and the app catalog they use, which the dist doesn't carry).
 //
 //   node scripts/provenance.mjs check            every vendored file matches its recorded hash; every dist hash matches
 //                                                the release's dist-manifest.json, every source file the tag's commit,
 //                                                and the tag still points at the recorded commit (fetched from GitHub)
 //   node scripts/provenance.mjs update vX.Y.Z    take every file from that core release and record it
+//     --keep-app-host-cases                    leave the host's cases at their recorded release
 //
 // update downloads the release's dist zip; check needs only the network and git. Both read core's source
-// files from one git fetch of the tag.
+// files from one git fetch per tag.
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync, mkdirSync, copyFileSync, readdirSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const root = new URL("..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
-const file = join(root, "core-provenance.json");
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
-const [cmd, tag] = process.argv.slice(2);
 const CORE = "ourostack/ouro-ui-core";
+const HOST_CASES = "vendor/core/app-host.cases.json";
 
 /** Where each file here comes from in a core release: dist/ paths from its dist zip, others from its source tree. A key
  * ending in / is a folder: every file in it at the tag. */
@@ -112,75 +113,133 @@ async function get(url, tries = 4) {
   return get(url, tries - 1);
 }
 
-if (cmd === "update" && /^v\d+\.\d+\.\d+$/.test(tag ?? "")) {
-  const core = await coreAt(tag);
-  const { commit } = core;
-  const dir = mkdtempSync(join(tmpdir(), "ouro-core-"));
-  const zip = `ouro-ui-core-${tag}-dist.zip`;
-  const response = await get(`https://github.com/${CORE}/releases/download/${tag}/${zip}`);
-  if (!response.ok) throw new Error(`release download failed: ${response.status}`);
-  writeFileSync(join(dir, zip), Buffer.from(await response.arrayBuffer()));
-  execFileSync("unzip", ["-q", join(dir, `ouro-ui-core-${tag}-dist.zip`), "-d", join(dir, "dist")], { stdio: "inherit" });
-  const files = {};
-  const take = (here, from) => {
-    mkdirSync(dirname(join(root, here)), { recursive: true });
-    if (fromDist(from)) copyFileSync(join(dir, from), join(root, here));
-    else writeFileSync(join(root, here), core.bytes(from));
-    files[here] = { from, sha256: sha(readFileSync(join(root, here))) };
-  };
-  for (const [here, from] of Object.entries(MAP)) {
-    if (!here.endsWith("/")) { take(here, from); continue; }
-    // A folder: what the tag holds now, and nothing it no longer holds.
-    if (existsSync(join(root, here))) for (const f of readdirSync(join(root, here))) rmSync(join(root, here, f));
-    for (const name of core.list(from).sort()) take(here + name, from + name);
+export async function main(args, {
+  root = ROOT,
+  loadCore = coreAt,
+  request = get,
+  extract = (zip, dir) => execFileSync("unzip", ["-q", zip, "-d", dir], { stdio: "inherit" }),
+  log = console.log,
+  error = console.error,
+} = {}) {
+  const [cmd, tag, ...options] = args;
+  const keepCases = options.length === 1 && options[0] === "--keep-app-host-cases";
+  if (!(cmd === "check" && args.length === 1) &&
+      !(cmd === "update" && /^v\d+\.\d+\.\d+$/.test(tag ?? "") && (options.length === 0 || keepCases))) {
+    error("usage: node scripts/provenance.mjs check | update vX.Y.Z [--keep-app-host-cases]");
+    return 2;
   }
-  rmSync(dir, { recursive: true, force: true });
-  writeFileSync(file, `${JSON.stringify({ coreTag: tag, coreCommit: commit, files }, null, 2)}\n`);
-  console.log(`provenance: vendored ${Object.keys(files).length} files from ouro-ui-core ${tag} (${commit}). Run the generators (README) and commit.`);
-} else if (cmd === "check") {
+  const file = join(root, "core-provenance.json");
   const recorded = JSON.parse(readFileSync(file, "utf8"));
-  const fix = `Fix: node scripts/provenance.mjs update ${recorded.coreTag}`;
-  const problems = [];
-  const core = await coreAt(recorded.coreTag);
-  const folders = Object.keys(MAP).filter((k) => k.endsWith("/"));
-  for (const [here, from] of Object.entries(MAP)) {
-    if (!here.endsWith("/")) {
-      if (!recorded.files[here]) problems.push(`${here}: not recorded. ${fix}`);
-      else if (recorded.files[here].from !== from) problems.push(`${here}: recorded from ${recorded.files[here].from}, not ${from}. ${fix}`);
-      continue;
+  const cores = new Map();
+  const at = async (tag) => {
+    if (!cores.has(tag)) {
+      try { cores.set(tag, await loadCore(tag)); }
+      catch (cause) { throw new Error(`provenance: cannot read core tag ${tag}. Fix: check the connection and release tag, then rerun node scripts/provenance.mjs ${args.join(" ")}.`, { cause }); }
     }
-    // A folder holds exactly what the tag holds there: no file dropped, none added.
-    const recordedHere = Object.keys(recorded.files).filter((k) => k.startsWith(here)).sort();
-    for (const k of recordedHere) if (recorded.files[k].from !== from + k.slice(here.length)) problems.push(`${k}: recorded from ${recorded.files[k].from}, not ${from + k.slice(here.length)}. ${fix}`);
-    const present = existsSync(join(root, here)) ? readdirSync(join(root, here)).map((f) => here + f) : [];
-    for (const f of present) if (!recorded.files[f]) problems.push(`${f}: not from ${recorded.coreTag}. Vendored folders hold only core's files. ${fix}`);
-    const atTag = core.list(from).map((name) => here + name).sort();
-    if (JSON.stringify(atTag) !== JSON.stringify(recordedHere)) problems.push(`${here}: ${recorded.coreTag}'s ${from} holds ${atTag.length} files, ${recordedHere.length} recorded. ${fix}`);
+    return cores.get(tag);
+  };
+  if (cmd === "update") {
+    let kept;
+    if (keepCases) {
+      const entry = recorded.files[HOST_CASES];
+      if (!entry) {
+        error(`provenance: ${HOST_CASES}: not recorded. Fix: node scripts/provenance.mjs update ${recorded.coreTag}`);
+        return 1;
+      }
+      // Verify the old release before retaining its claim; a new record must never bless edited cases.
+      const status = await main(["check"], { root, loadCore: at, request, log: () => {}, error });
+      if (status) return status;
+      kept = { ...entry, coreTag: entry.coreTag ?? recorded.coreTag };
+    }
+    const core = await at(tag);
+    const { commit } = core;
+    const dir = mkdtempSync(join(tmpdir(), "ouro-core-"));
+    const zip = `ouro-ui-core-${tag}-dist.zip`;
+    try {
+      const response = await request(`https://github.com/${CORE}/releases/download/${tag}/${zip}`);
+      if (!response.ok) throw new Error(`release download failed for ${tag}: ${response.status}. Fix: check that ${tag} is released, then rerun node scripts/provenance.mjs update ${tag}${keepCases ? " --keep-app-host-cases" : ""}.`);
+      writeFileSync(join(dir, zip), Buffer.from(await response.arrayBuffer()));
+      extract(join(dir, zip), join(dir, "dist"));
+      const files = {};
+      const take = (here, from) => {
+        if (here === HOST_CASES && kept) { files[here] = kept; return; }
+        mkdirSync(dirname(join(root, here)), { recursive: true });
+        if (fromDist(from)) copyFileSync(join(dir, from), join(root, here));
+        else writeFileSync(join(root, here), core.bytes(from));
+        files[here] = { from, sha256: sha(readFileSync(join(root, here))) };
+        if (Object.hasOwn(recorded.files[here] ?? {}, "coreTag")) files[here].coreTag = tag;
+      };
+      for (const [here, from] of Object.entries(MAP)) {
+        if (!here.endsWith("/")) { take(here, from); continue; }
+        // A folder: what the tag holds now, and nothing it no longer holds.
+        if (existsSync(join(root, here))) for (const f of readdirSync(join(root, here))) rmSync(join(root, here, f));
+        for (const name of core.list(from).sort()) take(here + name, from + name);
+      }
+      writeFileSync(file, `${JSON.stringify({ coreTag: tag, coreCommit: commit, files }, null, 2)}\n`);
+      log(`provenance: vendored ${Object.keys(files).length - (kept ? 1 : 0)} files from ouro-ui-core ${tag} (${commit}).${kept ? ` Kept ${HOST_CASES} at ${kept.coreTag}; move it with the Android host when its cases pass.` : ""} Run the generators (README) and commit.`);
+      return 0;
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  } else {
+    const fix = `Fix: node scripts/provenance.mjs update ${recorded.coreTag}`;
+    const problems = [];
+    const core = await at(recorded.coreTag);
+    const folders = Object.keys(MAP).filter((k) => k.endsWith("/"));
+    for (const [here, from] of Object.entries(MAP)) {
+      if (!here.endsWith("/")) {
+        if (!recorded.files[here]) problems.push(`${here}: not recorded. ${fix}`);
+        else if (recorded.files[here].from !== from) problems.push(`${here}: recorded from ${recorded.files[here].from}, not ${from}. ${fix}`);
+        continue;
+      }
+      // Unpinned folder entries follow the default tag; pinned entries are checked against their own release below.
+      const recordedHere = Object.keys(recorded.files).filter((k) => k.startsWith(here)).sort();
+      for (const k of recordedHere) if (recorded.files[k].from !== from + k.slice(here.length)) problems.push(`${k}: recorded from ${recorded.files[k].from}, not ${from + k.slice(here.length)}. ${fix}`);
+      const present = existsSync(join(root, here)) ? readdirSync(join(root, here)).map((f) => here + f) : [];
+      for (const f of present) if (!recorded.files[f]) problems.push(`${f}: not from ${recorded.coreTag}. Vendored folders hold only core's files. ${fix}`);
+      // Individually pinned files may have been added or removed since their own release.
+      const pinned = (name) => recorded.files[name]?.coreTag && recorded.files[name].coreTag !== recorded.coreTag;
+      const atTag = core.list(from).map((name) => here + name).filter((name) => !pinned(name)).sort();
+      const following = recordedHere.filter((name) => !pinned(name));
+      if (JSON.stringify(atTag) !== JSON.stringify(following)) problems.push(`${here}: ${recorded.coreTag}'s ${from} holds ${atTag.length} unpinned files, ${following.length} recorded. ${fix}`);
+    }
+    for (const here of Object.keys(recorded.files)) if (!MAP[here] && !folders.some((f) => here.startsWith(f))) problems.push(`${here}: recorded but not vendored by this script. ${fix}`);
+    for (const [here, { from, sha256, coreTag = recorded.coreTag }] of Object.entries(recorded.files)) {
+      let bytes;
+      try { bytes = readFileSync(join(root, here)); } catch { problems.push(`${here}: missing. ${fix}`); continue; }
+      if (sha(bytes) !== sha256) problems.push(`${here}: differs from ${coreTag}'s ${from}. Vendored files are never edited. Fix: change core, release it, then update.`);
+    }
+    if (core.commit !== recorded.coreCommit) problems.push(`${recorded.coreTag} points at ${core.commit}, not the recorded ${recorded.coreCommit}. ${fix}`);
+    const tags = new Set([recorded.coreTag, ...Object.values(recorded.files).map((entry) => entry.coreTag ?? recorded.coreTag)]);
+    for (const tag of tags) {
+      const entries = Object.entries(recorded.files).filter(([, entry]) => (entry.coreTag ?? recorded.coreTag) === tag);
+      if (entries.some(([, { from }]) => fromDist(from))) {
+        const url = `https://github.com/${CORE}/releases/download/${tag}/dist-manifest.json`;
+        const response = await request(url);
+        if (!response.ok) problems.push(`${url}: ${response.status}. Fix: is ${tag} released? Run node scripts/provenance.mjs update <released core tag>.`);
+        else {
+          const manifest = await response.json();
+          for (const [here, { from, sha256 }] of entries) if (fromDist(from) && manifest.files[from] !== sha256) problems.push(`${here}: recorded hash isn't ${tag}'s ${from}. ${fix}`);
+        }
+      }
+      const source = entries.filter(([, { from }]) => !fromDist(from));
+      if (source.length) {
+        const tree = await at(tag);
+        for (const [here, { from, sha256 }] of source) {
+          let bytes;
+          try { bytes = tree.bytes(from); } catch { problems.push(`${here}: ${tag} has no ${from}. ${fix}`); continue; }
+          if (sha(bytes) !== sha256) problems.push(`${here}: recorded hash isn't ${tag}'s ${from}. ${fix}`);
+        }
+      }
+    }
+    for (const p of problems) error(`provenance: ${p}`);
+    if (problems.length) return 1;
+    const counts = [...tags].map((tag) => `${Object.values(recorded.files).filter((entry) => (entry.coreTag ?? recorded.coreTag) === tag).length} at ${tag}`);
+    log(`provenance: ${Object.keys(recorded.files).length} files match ouro-ui-core (${counts.join(", ")}).`);
+    return 0;
   }
-  for (const here of Object.keys(recorded.files)) if (!MAP[here] && !folders.some((f) => here.startsWith(f))) problems.push(`${here}: recorded but not vendored by this script. ${fix}`);
-  for (const [here, { from, sha256 }] of Object.entries(recorded.files)) {
-    let bytes;
-    try { bytes = readFileSync(join(root, here)); } catch { problems.push(`${here}: missing. ${fix}`); continue; }
-    if (sha(bytes) !== sha256) problems.push(`${here}: differs from ${recorded.coreTag}'s ${from}. Vendored files are never edited. Fix: change core, release it, then update.`);
-  }
-  const url = `https://github.com/${CORE}/releases/download/${recorded.coreTag}/dist-manifest.json`;
-  const response = await get(url);
-  if (!response.ok) problems.push(`${url}: ${response.status}. Fix: is ${recorded.coreTag} released?`);
-  else {
-    const manifest = await response.json();
-    for (const [here, { from, sha256 }] of Object.entries(recorded.files)) if (fromDist(from) && manifest.files[from] !== sha256) problems.push(`${here}: recorded hash isn't ${recorded.coreTag}'s ${from}. ${fix}`);
-  }
-  const source = Object.entries(recorded.files).filter(([, { from }]) => !fromDist(from));
-  if (core.commit !== recorded.coreCommit) problems.push(`${recorded.coreTag} points at ${core.commit}, not the recorded ${recorded.coreCommit}. ${fix}`);
-  else for (const [here, { from, sha256 }] of source) {
-    let bytes;
-    try { bytes = core.bytes(from); } catch { problems.push(`${here}: ${recorded.coreTag} has no ${from}. ${fix}`); continue; }
-    if (sha(bytes) !== sha256) problems.push(`${here}: recorded hash isn't ${recorded.coreTag}'s ${from}. ${fix}`);
-  }
-  for (const p of problems) console.error(`provenance: ${p}`);
-  if (problems.length) process.exit(1);
-  console.log(`provenance: ${Object.keys(recorded.files).length} files match ouro-ui-core ${recorded.coreTag}.`);
-} else {
-  console.error("usage: node scripts/provenance.mjs check | update vX.Y.Z");
-  process.exit(2);
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
+  process.exitCode = await main(process.argv.slice(2));
 }
