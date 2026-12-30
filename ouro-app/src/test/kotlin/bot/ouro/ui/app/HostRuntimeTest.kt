@@ -59,7 +59,16 @@ internal class TestDevice : HostDevice {
 }
 
 internal fun text(id: String, words: String): Json = mapOf("id" to id, "component" to "Text", "props" to mapOf("text" to words), "children" to emptyList<Any?>())
-internal fun reply(vararg fields: Pair<String, Any?>): Json = mapOf("v" to 1L) + fields
+internal fun reply(vararg fields: Pair<String, Any?>): Json = mapOf("v" to 2L) + fields
+
+/** A message's fields with its bytes back in them. The host sends one array at most: a start's seed, or an answer's. */
+internal fun opened(message: OuroPacket): Json {
+    val m = HostMessages.obj(ComposedJson.parse(message.json))!!
+    val bytes = message.bytes.singleOrNull() ?: return m
+    if (m["type"] == "start") return m + ("seed" to bytes)
+    val result = HostMessages.obj(m["result"])!!
+    return m + ("result" to result + ("value" to (HostMessages.obj(result["value"])?.plus("body" to bytes) ?: bytes)))
+}
 
 class HostRuntimeTest {
     @get:Rule val folder = TemporaryFolder()
@@ -69,6 +78,9 @@ class HostRuntimeTest {
 
     /** Every message any brain here was given. */
     private val heard = CopyOnWriteArrayList<Json>()
+
+    /** The JSON of every message and reply that passed between a host and a brain. */
+    private val texts = CopyOnWriteArrayList<String>()
 
     @After fun closeAll() = runBlocking {
         for (host in hosts) host.close()
@@ -80,9 +92,9 @@ class HostRuntimeTest {
         return HostRuntime(
             store, phone,
             { OuroBrain { message ->
-                val given = HostMessages.obj(ComposedJson.parse(message))!!
+                val given = opened(message)
                 heard += given
-                ComposedJson.stringify(brain(given))
+                HostMessages.pack(brain(given)).also { texts += listOf(message.json, it.json) }
             } },
             AppScreenRules(), Dispatchers.IO, { what, _ -> problems += what }, after?.stopped,
         ) { host, scope ->
@@ -133,6 +145,23 @@ class HostRuntimeTest {
         val second = host(brain = app)
         second.foreground()
         second.shows("kept")
+        assertEquals(emptyList<String>(), problems)
+    }
+
+    @Test fun `a photo goes to the brain and back beside the JSON, and never in it`() = runBlocking {
+        val photo = ByteArray(600_000) { (it * 31).toByte() }
+        val host = host { m ->
+            when {
+                m["type"] == "start" -> reply("jobs" to listOf(mapOf("id" to "save", "kind" to "file-write", "input" to mapOf("path" to "photo", "bytes" to photo))))
+                m["id"] == "save" -> reply("jobs" to listOf(mapOf("id" to "read", "kind" to "file-read", "input" to mapOf("path" to "photo"))))
+                m["id"] == "read" -> reply("tree" to text("t", if (photo.contentEquals(HostMessages.obj(m["result"])!!["value"] as? ByteArray)) "the same" else "changed"))
+                else -> reply()
+            }
+        }
+        host.foreground()
+        host.shows("the same")
+        assertEquals(32, (heard("start").single()["seed"] as ByteArray).size)
+        assertTrue("some JSON is ${texts.maxOf { it.length }} characters long", texts.all { it.length < 1_000 })
         assertEquals(emptyList<String>(), problems)
     }
 
