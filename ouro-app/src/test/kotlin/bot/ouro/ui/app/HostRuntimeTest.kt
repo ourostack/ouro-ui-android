@@ -87,7 +87,7 @@ class HostRuntimeTest {
         withTimeout(20_000) { for (host in hosts) host.stopped.await() }
     }
 
-    private fun host(phone: TestDevice = device, after: HostRuntime? = null, syncFolder: (File) -> Unit = {}, action: (suspend (String, Any?, String?) -> Any?)? = null, brain: suspend (Json) -> Json): HostRuntime {
+    private fun host(phone: TestDevice = device, after: HostRuntime? = null, parts: Json = emptyMap(), syncFolder: (File) -> Unit = {}, action: (suspend (String, Any?, String?) -> Any?)? = null, brain: suspend (Json) -> Json): HostRuntime {
         val store = storeIn(folder.root, syncFolder = syncFolder)
         return HostRuntime(
             store, phone,
@@ -96,7 +96,7 @@ class HostRuntimeTest {
                 heard += given
                 HostMessages.pack(brain(given)).also { texts += listOf(message.json, it.json) }
             } },
-            AppScreenRules(), Dispatchers.IO, { what, _ -> problems += what }, after?.stopped,
+            AppScreenRules(parts), Dispatchers.IO, { what, _ -> problems += what }, after?.stopped,
         ) { host, scope ->
             HostJobs(scope, Dispatchers.IO, store, HttpRequests(), action, emptyMap(), emptyMap(), { what, cause -> host.tell(what, cause) }, host::jobResult, host::jobTimeout)
         }.also { hosts += it }
@@ -167,28 +167,34 @@ class HostRuntimeTest {
 
     @Test fun `an event with bytes in it is reported, and loses nothing else`() {
         val held = CountDownLatch(1)
-        val drawn = text("t", "first")
-        val host = host { m ->
+        val word = mapOf("description" to "What it holds.", "type" to mapOf("kind" to "string"))
+        fun sent(type: String) = mapOf("description" to "What it holds.", "type" to type)
+        val note = mapOf(
+            "description" to "Words a person writes.", "namedBy" to "label", "props" to mapOf("label" to word, "text" to word),
+            "events" to mapOf("change" to mapOf("description" to "What it says now.", "value" to mapOf("text" to sent("string"), "edit" to sent("number")))),
+        )
+        fun drawn(words: String): Json = mapOf("id" to "n", "component" to "App.Note", "props" to mapOf("label" to "Note", "text" to words), "children" to emptyList<Any?>())
+        val host = host(parts = mapOf("App.Note" to note)) { m ->
             when (m["type"]) {
-                "start" -> reply("tree" to drawn)
-                "device" -> { held.await(); reply("tree" to text("t", "second"), "jobs" to listOf(save("s", "kept"))) }
+                "start" -> reply("tree" to drawn("first"))
+                "device" -> { held.await(); reply("tree" to drawn("second"), "jobs" to listOf(save("s", "kept"))) }
                 else -> reply()
             }
         }
         host.foreground()
-        host.shows("first")
+        soon("shows first") { host.screen.value == HostScreen.Tree(drawn("first")) }
         device.language = "fr"
         host.deviceChanged()
         soon("the brain is busy") { heard("device").isNotEmpty() }
-        host.event("t", "change", mapOf("edit" to 1L, "value" to byteArrayOf(1)), null, drawn)
-        host.event("t", "change", mapOf("edit" to 2L, "value" to "good"), null, drawn)
+        host.event("n", "change", mapOf("edit" to 1L, "text" to byteArrayOf(1)), null, drawn("first"))
+        host.event("n", "change", mapOf("edit" to 2L, "text" to "good"), null, drawn("first"))
         soon("reported") { problems.isNotEmpty() }
         held.countDown()
-        host.shows("second")
+        soon("shows second") { host.screen.value == HostScreen.Tree(drawn("second")) }
         soon("saved") { heard("answer").any { it["id"] == "s" } }
         assertEquals("kept", setting())
         soon("the good event arrives") { heard("event").isNotEmpty() }
-        assertEquals(listOf("good"), heard("event").map { HostMessages.obj(it["value"])!!["value"] })
+        assertEquals(listOf("good"), heard("event").map { HostMessages.obj(it["value"])!!["text"] })
         assertEquals(1, problems.size)
     }
 
