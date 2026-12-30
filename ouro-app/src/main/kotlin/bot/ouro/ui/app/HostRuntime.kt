@@ -1,12 +1,10 @@
 package bot.ouro.ui.app
 
-import bot.ouro.ui.hx.composed.ComposedJson
 import java.io.Closeable
 import java.security.SecureRandom
 import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicReference
-import kotlin.io.encoding.Base64
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -498,7 +496,7 @@ internal class HostRuntime(
         now, "start",
         "capabilities" to jobs.capabilities,
         "link" to link,
-        "seed" to Base64.encode(ByteArray(32).also { SecureRandom().nextBytes(it) }),
+        "seed" to ByteArray(32).also { SecureRandom().nextBytes(it) },
         "device" to told,
     )
 
@@ -627,9 +625,9 @@ internal class HostRuntime(
                 val reply = runBlocking {
                     asking.set(coroutineContext.job)
                     if (dropped) throw CancellationException("dropped")
-                    made.reply(ComposedJson.stringify(message))
+                    made.reply(HostMessages.pack(message))
                 }
-                val parsed = runCatching { ComposedJson.parse(reply) }.getOrElse { "text that isn't JSON" }
+                val parsed = runCatching { HostMessages.unpack(reply) }.getOrElse { "text that isn't JSON" }
                 if (!dropped) post { replied(parsed, generation) }
             } catch (failure: Throwable) {
                 if (!dropped) post {

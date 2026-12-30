@@ -24,7 +24,6 @@ import java.lang.ref.WeakReference
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
-import kotlin.io.encoding.Base64
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
@@ -313,7 +312,7 @@ class OuroAppTest {
     }
 
     @Test fun a_push_with_the_app_closed_is_done_with_no_screen_and_a_key_comes_back_from_the_keystore() {
-        val secret = Base64.encode(byteArrayOf(1, 2, 3))
+        val secret = byteArrayOf(1, 2, 3)
         val read = CompletableDeferred<Any?>()
         val app = app { m ->
             when {
@@ -325,7 +324,7 @@ class OuroAppTest {
         }
         assertTrue(runBlocking { withTimeout(30_000) { app.push(mapOf("sync" to true)) } })
         assertTrue("the work is over when push ends", read.isCompleted)
-        assertEquals(secret, runBlocking { read.await() })
+        assertTrue("the key came back", secret.contentEquals(runBlocking { read.await() } as? ByteArray))
         val stored = File(context.noBackupFilesDir, "ouro-app/s-$store/keys").listFiles()!!.single().readBytes()
         assertFalse("sealed on disk", stored.toList().windowed(3).any { it == listOf<Byte>(1, 2, 3) })
         assertEquals(emptyList<OuroAppProblem>(), problems)

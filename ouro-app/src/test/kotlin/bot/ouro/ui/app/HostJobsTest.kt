@@ -7,7 +7,6 @@ import java.net.ServerSocket
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
-import kotlin.io.encoding.Base64
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -51,7 +50,7 @@ class HostJobsTest {
 
     private fun HostJobs.ask(kind: String, input: Any?, id: String = kind) = start(mapOf("id" to id, "kind" to kind, "input" to input), 1)
     private fun next() = answers.poll(10, TimeUnit.SECONDS) ?: error("no answer came")
-    private fun ok(value: Any?) = mapOf("ok" to true, "value" to value)
+    private fun ok(value: Any?): Json = mapOf("ok" to true, "value" to value)
     private fun failed(why: String) = mapOf("ok" to false, "error" to why)
     private fun request(url: String, vararg more: Pair<String, Any?>) =
         mapOf("url" to url, "method" to "GET", "headers" to emptyMap<String, Any?>(), "retryable" to false) + more
@@ -81,13 +80,13 @@ class HostJobsTest {
     @Test fun `each job answers in the shape core gives it`() {
         val jobs = jobs(action = { name, input, _ -> listOf(name, input) }, own = mapOf("Mine" to AppJob { input, _ -> input }))
         val asked = listOf(
-            Triple("file-write", mapOf("path" to "/a", "bytes" to "aGk="), ok(null)),
-            Triple("file-read", mapOf("path" to "/a"), ok("aGk=")),
+            Triple("file-write", mapOf("path" to "/a", "bytes" to HI), ok(null)),
+            Triple("file-read", mapOf("path" to "/a"), ok(HI)),
             Triple("file-delete", mapOf("path" to "/a"), ok(null)),
             Triple("setting-write", mapOf("key" to "k", "value" to listOf(1L)), ok(null)),
             Triple("setting-read", mapOf("key" to "k"), ok(listOf(1L))),
-            Triple("key-write", mapOf("key" to "k", "bytes" to "aGk="), ok(null)),
-            Triple("key-read", mapOf("key" to "k"), ok("aGk=")),
+            Triple("key-write", mapOf("key" to "k", "bytes" to HI), ok(null)),
+            Triple("key-read", mapOf("key" to "k"), ok(HI)),
             Triple("action", mapOf("name" to "add", "input" to 1L), ok(listOf("add", 1L))),
             Triple("Mine", "x", ok("x")),
             Triple("random", mapOf("count" to 2_000_000L), failed("refused")),
@@ -95,21 +94,23 @@ class HostJobsTest {
         for ((kind, input, expected) in asked) {
             jobs.ask(kind, input)
             val (_, answer) = next()
-            assertEquals(kind, expected, answer)
+            assertTrue("$kind: $answer", same(expected, answer))
             val job = mapOf("id" to kind, "kind" to kind, "input" to input)
-            assertEquals(kind, emptyList<String>(), HostMessages.messageProblems(mapOf("v" to 1L, "now" to 1L, "type" to "answer", "id" to kind, "result" to answer), job))
+            assertEquals(kind, emptyList<String>(), HostMessages.messageProblems(mapOf("v" to 2L, "now" to 1L, "type" to "answer", "id" to kind, "result" to answer), job))
         }
         jobs.ask("random", mapOf("count" to 7L))
-        assertEquals(7, Base64.decode(next().second["value"] as String).size)
+        assertEquals(7, (next().second["value"] as ByteArray).size)
         assertTrue("action" !in jobs().capabilities && "action" in jobs.capabilities && "Mine" in jobs.capabilities)
     }
 
     @Test fun `jobs on one file keep their order, and so do their answers`() {
         val jobs = jobs()
-        for (i in 1..40) jobs.ask("file-write", mapOf("path" to "a", "bytes" to Base64.encode("$i".repeat(i * 500).toByteArray())), "w$i")
+        for (i in 1..40) jobs.ask("file-write", mapOf("path" to "a", "bytes" to "$i".repeat(i * 500).toByteArray()), "w$i")
         jobs.ask("file-read", mapOf("path" to "a"), "read")
         assertEquals((1..40).map { "w$it" }, List(40) { next().first })
-        assertEquals("read" to ok(Base64.encode("40".repeat(20_000).toByteArray())), next())
+        val (last, answer) = next()
+        assertEquals("read", last)
+        assertTrue(same(ok("40".repeat(20_000).toByteArray()), answer))
     }
 
     @Test fun `a job that runs over is told once, and holds nothing else up`() {
@@ -127,10 +128,10 @@ class HostJobsTest {
 
     @Test fun `a stopped job never answers, and the next on its file goes on`() {
         val jobs = jobs()
-        val bytes = Base64.encode(ByteArray(4_000_000))
+        val bytes = ByteArray(4_000_000)
         jobs.ask("file-write", mapOf("path" to "a", "bytes" to bytes), "stopped")
         jobs.cancel("stopped", 1)
-        jobs.ask("file-write", mapOf("path" to "a", "bytes" to "aGk="), "after")
+        jobs.ask("file-write", mapOf("path" to "a", "bytes" to HI), "after")
         assertEquals("after" to ok(null), next())
         assertEquals("hi", String(store.readFile("a")))
         assertNull(answers.poll(200, TimeUnit.MILLISECONDS))
@@ -150,10 +151,10 @@ class HostJobsTest {
         }
         server.start()
         try {
-            jobs().ask("request", request("http://127.0.0.1:${server.address.port}/list", "method" to "POST", "body" to "aGk=", "retryable" to true, "idempotencyKey" to "once"))
+            jobs().ask("request", request("http://127.0.0.1:${server.address.port}/list", "method" to "POST", "body" to HI, "retryable" to true, "idempotencyKey" to "once"))
             val value = HostMessages.obj(next().second["value"])!!
             assertEquals(404L, value["status"])
-            assertEquals("no such list", String(Base64.decode(value["body"] as String)))
+            assertEquals("no such list", String(value["body"] as ByteArray))
             assertEquals("a, b", HostMessages.obj(value["headers"])!!["x-two"]?.toString()?.split(", ")?.sorted()?.joinToString(", "))
             assertEquals("once" to "hi", seen.poll())
         } finally {
@@ -194,4 +195,6 @@ class HostJobsTest {
         jobs.stopAll()
         assertNull(answers.poll(100, TimeUnit.MILLISECONDS))
     }
+
+    private companion object { val HI = "hi".toByteArray() }
 }
