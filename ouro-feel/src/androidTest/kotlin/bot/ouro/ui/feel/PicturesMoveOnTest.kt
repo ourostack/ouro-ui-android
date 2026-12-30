@@ -69,7 +69,7 @@ class PicturesMoveOnTest {
             animationSpec = tween(250),
             label = "picture fade",
         )
-        val pictureChanges = change != Change.Words
+        val pictureChanges = change != Change.Words && change != Change.Dark
         val fraction = if (!pictureChanges) 0f else if (change == Change.Fade) amount else if (changed) 1f else 0f
         val green = Color(136, 159, 42)
         val blue = Color(60, 122, 193)
