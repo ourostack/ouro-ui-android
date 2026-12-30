@@ -121,6 +121,8 @@ jobs:
             ouro-hx/build/ouro
             ouro-hx/build/reports/tests
             ouro-actions/build/reports/tests
+            ouro-app/build/reports/tests
+            ouro-app/build/test-results
       - uses: actions/upload-artifact@v4
         with:
           name: maven
