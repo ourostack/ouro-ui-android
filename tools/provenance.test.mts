@@ -33,7 +33,8 @@ function fixture(t: TestContext) {
   record.coreCommit = "a".repeat(40);
   for (const [here, entry] of Object.entries(record.files) as [string, { from: string; sha256: string; coreTag?: string }][]) {
     entry.sha256 = hash(releases[OLD][entry.from]);
-    if (Object.hasOwn(entry, "coreTag")) entry.coreTag = OLD;
+    // Ouro Current adds and drops real pins, so each test sets its own.
+    delete entry.coreTag;
     put(here, releases[OLD][entry.from]);
   }
   const save = () => put("core-provenance.json", JSON.stringify(record));
@@ -177,6 +178,7 @@ test("update keeps cases explicitly at their effective release, then a plain upd
 
 test("update preserves explicit dist and source tag fields and refreshes directory membership", async (t) => {
   const f = fixture(t);
+  f.pin(CASES, OLD);
   f.pin(SOURCE, OLD);
   f.pin("vendor/core/screens.cases.json", OLD);
   const from = f.record.files[SOURCE].from;
