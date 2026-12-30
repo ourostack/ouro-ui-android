@@ -17,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsFocused
@@ -34,7 +35,9 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowDialog
+import org.robolectric.shadows.ShadowViewRootImpl
 
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w800dp-h1000dp")
@@ -60,15 +63,20 @@ class OuroPanelFocusTest {
         manager.sentAccessibilityEvents.filter { it.eventType == AccessibilityEvent.TYPE_VIEW_FOCUSED && it.className == null }.map { it.text.joinToString() }
     }
 
-    /** Opens [panel] and checks that its window's focus said nothing, and that coming back to the window later still says [control]. */
+    /**
+     * Opens [panel] and checks that its window's focus said nothing, and that coming back to the window later still says [control]. Robolectric
+     * gives a dialog's window no focus by itself, so this does, once a screen reader has read the focused control: until then Compose tells Android of none.
+     */
     private fun opensQuietly(control: String, panel: @Composable () -> Unit) {
         rule.setContent { panel() }
         rule.runOnIdle { open = true }
-        rule.waitForIdle()
+        val focused = rule.onNode(isFocused()).fetchSemanticsNode()
+        rule.runOnIdle { (focused.root as ViewRootForTest).view.accessibilityNodeProvider.createAccessibilityNodeInfo(focused.id) }
+        val window = Shadow.extract<ShadowViewRootImpl>(ShadowDialog.getLatestDialog().window!!.decorView.parent)
+        rule.runOnIdle { window.callWindowFocusChanged(true) }
         assertEquals("said as the panel opened", emptyList<String>(), fromTheWindow())
-        val dialog = ShadowDialog.getLatestDialog()
-        rule.runOnIdle { dialog.windowFocus(false) }
-        rule.runOnIdle { dialog.windowFocus(true) }
+        rule.runOnIdle { window.callWindowFocusChanged(false) }
+        rule.runOnIdle { window.callWindowFocusChanged(true) }
         assertEquals("said on coming back", listOf(control), fromTheWindow())
     }
 
