@@ -1,7 +1,7 @@
 // The checks on every message, job and reply that passes between a host and its brain: core's src/app-host.mts, ported.
 // The shapes are in core's docs/decisions/2026-12-29-app-host.md. JSON values are the kit's: null, Boolean, Long or
-// Double, String, List and Map (ComposedJson), so a whole number keeps all 64 bits. A field
-// that holds bytes is a ByteArray here; in the JSON it is their place in the packet.
+// Double, String, List and Map (ComposedJson), so a whole number keeps all 64 bits.
+// A field that holds bytes is a ByteArray here; in the JSON it is their place in the packet.
 package bot.ouro.ui.app
 
 import bot.ouro.ui.actions.OuroPressOrigin
@@ -85,7 +85,7 @@ internal object HostMessages {
                 check("id" to text, "result" to result)
                 if (job != null) answerProblems(m, job, p)
             }
-            "event" -> check("id" to text, "event" to text, optional = mapOf("value" to anObject, "origin" to oneOf(OuroPressOrigin.entries.map { it.wire })))
+            "event" -> check("id" to text, "event" to text, optional = mapOf("value" to jsonObject, "origin" to oneOf(OuroPressOrigin.entries.map { it.wire })))
             "wake" -> check()
             "errand" -> check("id" to text, "value" to json)
             "life" -> check("state" to oneOf(listOf("foreground", "background", "closing")))
@@ -173,7 +173,6 @@ private val count = check("expected a positive safe integer") { v -> HostMessage
 private val version = check("expected ${HostMessages.VERSION}") { HostMessages.whole(it) == HostMessages.VERSION }
 private val nothing = check("expected null") { it == null }
 private val status = check("expected an HTTP status") { v -> HostMessages.whole(v)?.let { it in 100..599 } == true }
-private val anObject = check("expected an object") { HostMessages.obj(it) != null }
 private val bytes = check("expected bytes") { it is ByteArray }
 private val seed = check("expected 32 bytes") { it is ByteArray && it.size == 32 }
 
@@ -198,6 +197,8 @@ private fun shape(required: Map<String, Check>, optional: Map<String, Check> = e
 }
 
 private val json: Check = { v, at, p -> jsonAt(v, at, 0, p, bytesToo = false) }
+
+private val jsonObject: Check = { v, at, p -> if (HostMessages.obj(v) == null) p.add(at, "expected an object") else json(v, at, p) }
 
 /** What a whole message may hold before anyone knows its shape. The check on each field then says where bytes belong. */
 private val jsonOrBytes: Check = { v, at, p -> jsonAt(v, at, 0, p, bytesToo = true) }

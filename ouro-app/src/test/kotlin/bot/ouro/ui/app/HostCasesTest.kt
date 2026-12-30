@@ -63,6 +63,11 @@ class HostCasesTest {
         for (kind in listOf("App.photo", "action", "setting-read")) assertTrue(kind, answered(some, kind).isNotEmpty())
         assertTrue(HostMessages.replyProblems(mapOf("v" to 2L, "say" to some)).isNotEmpty())
         assertTrue(HostMessages.replyProblems(mapOf("v" to 2L, "jobs" to listOf(mapOf("id" to "a", "kind" to "App.photo", "input" to some)))).isNotEmpty())
+        fun event(value: Json) = HostMessages.messageProblems(mapOf("v" to 2L, "now" to 1L, "type" to "event", "id" to "a", "event" to "change", "value" to value))
+        for (edit in listOf(emptyMap(), mapOf("edit" to 1L))) {
+            for (value in listOf(some, mapOf("in" to some), listOf(some))) assertTrue("$edit $value", event(edit + ("value" to value)).isNotEmpty())
+            for (value in listOf("words", mapOf("in" to 1L), listOf(true))) assertEquals(emptyList<String>(), event(edit + ("value" to value)))
+        }
     }
 
     @Test

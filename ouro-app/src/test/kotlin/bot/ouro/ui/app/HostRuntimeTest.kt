@@ -165,6 +165,33 @@ class HostRuntimeTest {
         assertEquals(emptyList<String>(), problems)
     }
 
+    @Test fun `an event with bytes in it is reported, and loses nothing else`() {
+        val held = CountDownLatch(1)
+        val drawn = text("t", "first")
+        val host = host { m ->
+            when (m["type"]) {
+                "start" -> reply("tree" to drawn)
+                "device" -> { held.await(); reply("tree" to text("t", "second"), "jobs" to listOf(save("s", "kept"))) }
+                else -> reply()
+            }
+        }
+        host.foreground()
+        host.shows("first")
+        device.language = "fr"
+        host.deviceChanged()
+        soon("the brain is busy") { heard("device").isNotEmpty() }
+        host.event("t", "change", mapOf("edit" to 1L, "value" to byteArrayOf(1)), null, drawn)
+        host.event("t", "change", mapOf("edit" to 2L, "value" to "good"), null, drawn)
+        soon("reported") { problems.isNotEmpty() }
+        held.countDown()
+        host.shows("second")
+        soon("saved") { heard("answer").any { it["id"] == "s" } }
+        assertEquals("kept", setting())
+        soon("the good event arrives") { heard("event").isNotEmpty() }
+        assertEquals(listOf("good"), heard("event").map { HostMessages.obj(it["value"])!!["value"] })
+        assertEquals(1, problems.size)
+    }
+
     @Test fun `a brain that throws gives the fallback page, and its process ends once nobody looks`() {
         val host = host { error("broken") }
         host.foreground()
