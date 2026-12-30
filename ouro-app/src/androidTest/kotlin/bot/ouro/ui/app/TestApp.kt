@@ -15,8 +15,9 @@ import bot.ouro.ui.hx.OuroTheme
 import bot.ouro.ui.hx.composed.ComposedJson
 import bot.ouro.ui.hx.tokens.OuroThemeName
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.io.encoding.Base64
 
-internal fun reply(vararg fields: Pair<String, Any?>): Json = mapOf("v" to 2L) + fields
+internal fun reply(vararg fields: Pair<String, Any?>): Json = mapOf("v" to 1L) + fields
 internal fun node(id: String, component: String, props: Json, vararg children: Json): Json =
     mapOf("id" to id, "component" to component, "props" to props, "children" to children.toList())
 internal fun text(id: String, words: String) = node(id, "Text", mapOf("text" to words))
@@ -24,7 +25,7 @@ internal fun button(id: String, label: String) = node(id, "Screen.Button", mapOf
 internal fun job(id: String, kind: String, input: Any?): Json = mapOf("id" to id, "kind" to kind, "input" to input)
 
 /** A brain from a function of the message's fields. */
-internal fun brain(answer: suspend (Json) -> Json) = OuroBrain { HostMessages.pack(answer(HostMessages.obj(ComposedJson.parse(it.json))!!)) }
+internal fun brain(answer: suspend (Json) -> Json) = OuroBrain { ComposedJson.stringify(answer(HostMessages.obj(ComposedJson.parse(it))!!)) }
 
 class TestActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -84,7 +85,7 @@ class OtherProcess : ContentProvider() {
                 var saves = 0
                 brain { m ->
                     if (m["type"] != "start" && m["type"] != "answer") reply()
-                    else reply("jobs" to listOf(job("save-${++saves}", "file-write", mapOf("path" to "log", "bytes" to ByteArray(SAVED) { ('a' + saves % 26).code.toByte() }))))
+                    else reply("jobs" to listOf(job("save-${++saves}", "file-write", mapOf("path" to "log", "bytes" to Base64.encode(ByteArray(SAVED) { ('a' + saves % 26).code.toByte() })))))
                 }
             }).let { it.host.running(it.setup).foreground() }
         }

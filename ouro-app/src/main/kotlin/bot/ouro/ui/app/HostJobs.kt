@@ -2,6 +2,7 @@ package bot.ouro.ui.app
 
 import java.security.SecureRandom
 import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.io.encoding.Base64
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -136,23 +137,23 @@ internal class HostJobs(
         appJobs[kind]?.let { return it.run(input, item.asking) }
         val fields = HostMessages.obj(input).orEmpty()
         fun text(name: String) = fields[name] as String
-        fun bytes() = fields["bytes"] as ByteArray
+        fun bytes() = Base64.decode(text("bytes"))
         return when (kind) {
             "request" -> requests.send(fields) { stop ->
                 item.stopWith = stop
                 if (item.over.isCompleted) stop()
             }
-            "file-read" -> store.readFile(text("path"))
+            "file-read" -> Base64.encode(store.readFile(text("path")))
             "file-write" -> nothing { store.writeFile(text("path"), bytes(), item.save) }
             "file-delete" -> nothing { store.deleteFile(text("path"), item.save) }
             "setting-read" -> store.readSetting(text("key"))
             "setting-write" -> nothing { store.writeSetting(text("key"), fields["value"], item.save) }
-            "key-read" -> store.readKey(text("key"))
+            "key-read" -> Base64.encode(store.readKey(text("key")))
             "key-write" -> nothing { store.writeKey(text("key"), bytes(), item.save) }
             "random" -> {
                 val count = HostMessages.whole(fields["count"])!!
                 if (count > MOST_RANDOM_BYTES) throw JobFailed("refused")
-                ByteArray(count.toInt()).also { SecureRandom().nextBytes(it) }
+                Base64.encode(ByteArray(count.toInt()).also { SecureRandom().nextBytes(it) })
             }
             "action" -> (action ?: throw JobFailed("unsupported"))(text("name"), fields["input"], item.origin)
             else -> throw JobFailed("unsupported")

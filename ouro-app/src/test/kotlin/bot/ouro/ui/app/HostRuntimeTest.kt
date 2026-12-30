@@ -59,7 +59,7 @@ internal class TestDevice : HostDevice {
 }
 
 internal fun text(id: String, words: String): Json = mapOf("id" to id, "component" to "Text", "props" to mapOf("text" to words), "children" to emptyList<Any?>())
-internal fun reply(vararg fields: Pair<String, Any?>): Json = mapOf("v" to 2L) + fields
+internal fun reply(vararg fields: Pair<String, Any?>): Json = mapOf("v" to 1L) + fields
 
 class HostRuntimeTest {
     @get:Rule val folder = TemporaryFolder()
@@ -80,9 +80,9 @@ class HostRuntimeTest {
         return HostRuntime(
             store, phone,
             { OuroBrain { message ->
-                val given = HostMessages.obj(ComposedJson.parse(message.json))!!
+                val given = HostMessages.obj(ComposedJson.parse(message))!!
                 heard += given
-                HostMessages.pack(brain(given))
+                ComposedJson.stringify(brain(given))
             } },
             AppScreenRules(), Dispatchers.IO, { what, _ -> problems += what }, after?.stopped,
         ) { host, scope ->
