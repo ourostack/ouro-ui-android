@@ -237,7 +237,7 @@ internal fun OuroModalWindow(onEscape: () -> Unit, onOutside: (() -> Unit)?, ali
             val previous = root.accessibilityDelegate
             root.accessibilityDelegate = object : View.AccessibilityDelegate() {
                 override fun onRequestSendAccessibilityEvent(host: ViewGroup, child: View, event: AccessibilityEvent): Boolean {
-                    if (event.eventType == AccessibilityEvent.TYPE_VIEW_FOCUSED) {
+                    if (event.eventType == AccessibilityEvent.TYPE_VIEW_FOCUSED && event.text.isNotEmpty()) {
                         Log.i("OuroTrace", "event=$event", Throwable("focus event dispatch"))
                     }
                     return previous?.onRequestSendAccessibilityEvent(host, child, event)

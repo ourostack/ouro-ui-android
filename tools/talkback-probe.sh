@@ -50,7 +50,7 @@ panel() { # <case> <button> [touch]: by keyboard unless touch, when nothing has 
 adb logcat -G 16M
 pass=0; fail=0
 want="Edit recipe"$'\n'"Editing, Lemon orzo, Edit box, Title"$'\n'"Change the title and the notes."
-for i in $(seq -w 1 30); do
+for i in $(seq -w 1 100); do
   panel dialog "Edit recipe"
   adb logcat -d -v threadtime | gzip > "$EV/dialog-$i.log.gz"
   cp "$EV/speech-dialog.txt" "$EV/speech-dialog-$i.txt"
