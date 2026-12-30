@@ -14,19 +14,19 @@ for _ in $(seq 1 60); do
 done
 sleep 20
 
-./gradlew --no-daemon --continue :samples:shop:connectedDebugAndroidTest :ouro-app:connectedDebugAndroidTest :samples:list:connectedDebugAndroidTest
+./gradlew --no-daemon --continue :samples:shop:connectedDebugAndroidTest :ouro-app:connectedDebugAndroidTest :samples:list:connectedDebugAndroidTest :ouro-feel:connectedDebugAndroidTest
 code=$?
 cp -r samples/shop/build/outputs/androidTest-results "$EV/" 2>/dev/null || true
 cp -r samples/shop/build/reports/androidTests "$EV/" 2>/dev/null || true
 find samples/shop/build/outputs/connected_android_test_additional_output -name list.android.json -exec cp {} "$EV/" \; 2>/dev/null || true
 # The host and the list app, the same way: their results, and the pictures and frames the list's test drew.
-for module in ouro-app samples/list; do
+for module in ouro-app ouro-feel samples/list; do
   mkdir -p "$EV/$module"
   cp -r "$module/build/outputs/androidTest-results" "$module/build/reports/androidTests" "$EV/$module/" 2>/dev/null || true
 done
 cp -r samples/list/build/outputs/connected_android_test_additional_output "$EV/samples/list/drawn" 2>/dev/null || true
 # A run where Android fell over before any test started passes Gradle with zero tests; that is not a pass.
-for module in samples/shop ouro-app samples/list; do
+for module in samples/shop ouro-app ouro-feel samples/list; do
   ran=$(grep -ho 'tests="[0-9]*"' "$module"/build/outputs/androidTest-results/connected/debug/*.xml 2>/dev/null | head -1 | tr -dc 0-9)
   if [ "${ran:-0}" -eq 0 ]; then echo "::error::$module ran no tests on the emulator"; code=1; fi
 done

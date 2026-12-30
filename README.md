@@ -465,12 +465,42 @@ Limits:
 - The default image loader fetches only https URLs, and your app needs the INTERNET permission. Pass `image` to use your own loader.
 - Like everything here, it is checked on the CI emulator only, never on a device.
 
+## Check pictures move on
+
+`ouro-feel` is a separate test-support library, so a Compose app can check its own screens without depending on Ouro HX.
+Add `androidTestImplementation("bot.ouro.ui:ouro-feel:<version>")` and call the check around the action:
+
+```kotlin
+import bot.ouro.ui.feel.assertPicturesMoveOn
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+
+rule.assertPicturesMoveOn {
+    rule.onNodeWithTag("next-picture").performClick()
+}
+```
+
+It records the Compose root before and after the action, stepping the Compose test clock a frame at a time; the action
+must not advance that clock itself. A sufficiently large, detailed picture that changes in place in one frame fails with
+its approximate bounds. Words, selection changes, navigation, a blank becoming a picture, and whole-screen colour changes
+are not picture cuts. When Android's animator duration scale is zero, the action still runs and the result is
+`PicturesMoveOnResult.AnimationsDisabled`: the check cannot distinguish an intentional instant change from a cut.
+Otherwise the result is `Checked`. Restore any system setting a test changes.
+
+The check is a heuristic, not a proof of every transition: it needs a picture at least 80 dp across and down, enough
+contrast and detail, and frames that stay in place around the change. Small or very similar pictures, continuously
+moving content, and a fade shorter than a frame can escape it. It observes Compose's captured root, not separate
+`SurfaceView`/video surfaces or other windows; image loading and non-Compose animations are not controlled by the test
+clock. Wait for content to be ready before recording. The example Canvas and its instant and faded changes are in
+`ouro-feel/src/androidTest`; CI runs them on the emulator.
+
 ## What CI proves
 
 - **build:** `ouro-actions`' runtime tests, including the built-in confirmation (what is asked, the wait, the timeout, no permission, the ids; the notification and the screen in Robolectric); the A2UI adapter against core's 13 A2UI conformance cases, each giving exactly its expected trees or problems; and core's claims for every component in Robolectric. The claims are names and roles in the semantics tree, 48 dp touch targets, reduced motion, text that reflows at 200%, and contrast in all six themes with pixels sampled; what a hardware keyboard does, with real key events: the keys core's specs name, Tab order, and focus going back when a panel or menu closes, to the control that took the opener's place if the opener went; names nobody can say being refused; and the same semantics tree in every theme, light and dark, and in increased contrast. It replays core's behaviour cases on Button, Switch, Select and Dialog (each input by pointer, keyboard and assistive technology, then the state, the events, the focus and what is announced, where the text TalkBack lands on by itself is worked out from the tree and the **talkback** job hears it) and prints one line per case, such as `behaviour dialog/tab-stays-inside: pass`, for the cross-kit grid. It also checks the snapshots in light, dark, increased contrast and 200% text.
 - **talkback:** TalkBack itself, on the emulator, says a table's cells, and as a dialog, a confirmation or a modal sheet opens, its title, then the text box if one takes focus, then its description once.
 - **emulator:** the sample on an Android 17 emulator, Google's automated-test image (ATD). The X-ray compares what Android indexed against the declarations. The composed card's buttons are checked as the declared actions: add runs the same handler, share runs only after the person confirms in the card's own sheet, and place order hands off without ordering. An agent's share through its AppFunction asks the person too: Allow runs it, and Don't and Back refuse it, with the app on screen; with the app in the background a notification asks, carries no Allow and none of the values, and opens the same confirmation. The same card arriving as A2UI messages is checked the same way, and its add sends A2UI's action message. Then CI photographs each screen.
 - **emulator, for `OuroApp`:** the list is used, closed and opened again as it was. An app opened and closed 50 times, and a screen replaced 200 times, leave nothing in memory. An app ended in the middle of a save leaves the last whole file. Of two processes only one writes, the other's link reaches it, and "Carry on here" moves the app even while it is saving.
+- **Ouro Feel:** picture transition cases run as unit tests and the Canvas fixture runs on the CI emulator.
 - **generated:** the vendored core files match their release by SHA-256 (the dist's manifest, or the tag's commit for files the dist doesn't carry), the sample's generated Kotlin and composed catalog match its declarations, and its agent card, in both formats, passes core's validators.
 
 ## License
