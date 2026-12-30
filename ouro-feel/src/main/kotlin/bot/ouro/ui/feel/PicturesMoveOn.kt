@@ -1,6 +1,7 @@
 package bot.ouro.ui.feel
 
 import android.graphics.Bitmap
+import android.os.Build
 import android.provider.Settings
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.Role
@@ -27,6 +28,9 @@ fun ComposeTestRule.assertPicturesMoveOn(action: () -> Unit): PicturesMoveOnResu
     if (scale == 0f) {
         action()
         return PicturesMoveOnResult.AnimationsDisabled
+    }
+    check(Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        "Pictures move on needs Android 8 (API 26) or later to capture Compose. Run this test on a newer emulator."
     }
 
     val clock = mainClock

@@ -480,7 +480,7 @@ rule.assertPicturesMoveOn {
 }
 ```
 
-It records the Compose root before and after the action, stepping the Compose test clock a frame at a time; the action
+On Android 8 (API 26) or later, it records the Compose root before and after the action, stepping the Compose test clock a frame at a time; the action
 must not advance that clock itself. A sufficiently large, detailed picture that changes in place in one frame fails with
 its approximate bounds. Words, selection changes, navigation, a blank becoming a picture, and whole-screen colour changes
 are not picture cuts. When Android's animator duration scale is zero, the action still runs and the result is

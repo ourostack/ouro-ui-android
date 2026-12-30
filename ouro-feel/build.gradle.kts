@@ -46,6 +46,7 @@ publishing {
 dependencies {
     api(platform(libs.compose.bom))
     api(libs.compose.ui.test.junit4)
+    api(libs.androidx.test.espresso.core)
     implementation(libs.androidx.test.core)
     testImplementation(libs.junit)
     androidTestImplementation(libs.junit)
