@@ -142,6 +142,15 @@ internal object OuroReplay {
             if (input != null) {
                 word("input.origin", input["origin"], ORIGINS)
                 if ((input.keys - "origin").size != 1) add("input ${quoted(input)}")
+                // Sent from any other origin, it would be replayed as an input the case doesn't state.
+                val from = when {
+                    "key" in input -> listOf("keyboard")
+                    "drag" in input || input["press"] == "outside" -> listOf("pointer")
+                    "dismiss" in input -> listOf("assistive-technology")
+                    "press" in input -> listOf("pointer", "assistive-technology")
+                    else -> ORIGINS
+                }
+                if (input["origin"] in ORIGINS && input["origin"] !in from) add("input.origin ${quoted(input["origin"])} with ${(input.keys - "origin").joinToString()}")
                 if ("key" in input) word("input.key", input["key"], KEYS)
                 if ("press" in input && input["press"] != "outside") target("input.press", input["press"])
                 if ("dismiss" in input) word("input.dismiss", input["dismiss"], listOf(true))

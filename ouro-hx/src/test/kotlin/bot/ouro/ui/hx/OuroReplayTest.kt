@@ -77,6 +77,22 @@ class OuroReplayTest {
     }
 
     @Test
+    fun it_knows_an_action_only_from_the_origins_that_can_send_it() {
+        val sends = mapOf(
+            "\"key\":\"Escape\"" to listOf("keyboard"),
+            "\"press\":{\"role\":\"button\",\"name\":\"A\"}" to listOf("pointer", "assistive-technology"),
+            "\"press\":\"outside\"" to listOf("pointer"),
+            "\"dismiss\":true" to listOf("assistive-technology"),
+            "\"drag\":{\"target\":{\"slot\":\"content\"},\"direction\":\"down\",\"scroll\":\"top\",\"distance\":0.8,\"durationMs\":200}" to listOf("pointer"),
+        )
+        for ((action, from) in sends) for (origin in listOf("pointer", "keyboard", "assistive-technology")) {
+            val unknown = OuroReplay.unknown(case("{\"origin\":\"$origin\",$action}"))
+            assertEquals("$origin with $action: $unknown", origin !in from, unknown.any { it.startsWith("input.origin") })
+            assertEquals("$origin with $action: $unknown", origin in from, unknown.isEmpty())
+        }
+    }
+
+    @Test
     fun its_line_is_core_s() {
         assertEquals("behaviour switch/space: pass", OuroReplay.line("switch", "space", emptyList()))
         assertEquals("behaviour switch/space: FAIL: One.", OuroReplay.line("switch", "space", listOf("One.")))
