@@ -4,14 +4,11 @@ package bot.ouro.ui.hx
 
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
-import android.view.accessibility.AccessibilityEvent
-import android.view.View
-import android.view.ViewGroup
-import android.util.Log
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -29,7 +26,6 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -38,10 +34,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
@@ -88,6 +86,7 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.zIndex
 import bot.ouro.ui.hx.tokens.OuroTokens
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 
 /** Why a Dialog or a Sheet closed: core's `close` event, with its reason. */
 enum class OuroCloseReason { CloseButton, OutsidePress, Escape, Drag }
@@ -232,35 +231,28 @@ internal fun OuroModalWindow(onEscape: () -> Unit, onOutside: (() -> Unit)?, ali
         SideEffect { (view.parent as? DialogWindowProvider)?.window?.setDimAmount(0f) }
         val enter = rememberEnter()
         val inside = LocalView.current
-        DisposableEffect(inside) {
-            val root = inside.rootView as ViewGroup
-            val previous = root.accessibilityDelegate
-            root.accessibilityDelegate = object : View.AccessibilityDelegate() {
-                override fun onRequestSendAccessibilityEvent(host: ViewGroup, child: View, event: AccessibilityEvent): Boolean {
-                    if (event.eventType == AccessibilityEvent.TYPE_VIEW_FOCUSED && event.text.isNotEmpty()) {
-                        Log.i("OuroTrace", "event=$event", Throwable("focus event dispatch"))
-                    }
-                    return previous?.onRequestSendAccessibilityEvent(host, child, event)
-                        ?: super.onRequestSendAccessibilityEvent(host, child, event)
-                }
-            }
-            onDispose { root.accessibilityDelegate = previous }
-        }
+        // As a window gains focus, Android has a screen reader say whatever in it already holds focus, before the panel's title.
+        // Android puts focus on the first control as it first lays the window out, so nothing takes focus until the window has it.
+        var ready by remember { mutableStateOf(!keyboard) }
+        val window = LocalWindowInfo.current
         // Touch has no focus to move, and a text box that took it would bring up the keyboard unasked.
         LaunchedEffect(Unit) {
             if (!keyboard) return@LaunchedEffect
-            Log.i("OuroTrace", "first: window=${inside.hasWindowFocus()} result=${OuroFocusPlace.first(inside)}")
+            snapshotFlow { window.isWindowFocused }.first { it }
+            ready = true
             withFrameNanos {}
-            val held = OuroFocusPlace.held(inside)
-            Log.i("OuroTrace", "after frame: window=${inside.hasWindowFocus()} held=$held")
-            if (!held) Log.i("OuroTrace", "second: result=${OuroFocusPlace.first(inside)}")
+            OuroFocusPlace.first(inside)
+            withFrameNanos {}
+            if (!OuroFocusPlace.held(inside)) OuroFocusPlace.first(inside)
         }
-        Box(Modifier.fillMaxSize().closesOnEscape(onEscape)) {
+        Box(Modifier.fillMaxSize().closesOnEscape(onEscape).then(if (ready) Modifier else NoFocusYet)) {
             Box(Modifier.fillMaxSize().alpha(enter).background(Color.Black.copy(alpha = 0.5f)).pointerInput(onOutside) { detectTapGestures { onOutside?.invoke() } })
             Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = alignment) { content(enter) }
         }
     }
 }
+
+private val NoFocusYet = Modifier.focusProperties { onEnter = { cancelFocusChange() } }.focusGroup()
 
 /** Escape in what this holds calls [onEscape]. */
 internal fun Modifier.closesOnEscape(onEscape: () -> Unit): Modifier = onPreviewKeyEvent { e ->
