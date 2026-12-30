@@ -62,7 +62,7 @@ private fun Dot() = Box(Modifier.size(24.dp).background(LocalOuroContentColor.cu
 
 /** A case on a page: a stop before it and one after it, and for an overlay the button that opens it. */
 @Composable
-internal fun CasePage(c: SpecCase) {
+internal fun CasePage(c: SpecCase, sheetModifier: Modifier = Modifier) {
     var open by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize()) {
         Column {
@@ -70,18 +70,18 @@ internal fun CasePage(c: SpecCase) {
             if (c.overlay) OuroButton("Open it", onPress = { open = true }, Modifier.testTag("opener")) else DrawCase(c)
             PageStop("after")
         }
-        if (c.overlay) DrawOverlay(c, open) { open = false }
+        if (c.overlay) DrawOverlay(c, open, sheetModifier) { open = false }
     }
 }
 
 @Composable
-private fun DrawOverlay(c: SpecCase, open: Boolean, onClose: () -> Unit) {
+private fun DrawOverlay(c: SpecCase, open: Boolean, sheetModifier: Modifier, onClose: () -> Unit) {
     val content: (@Composable () -> Unit)? = if (c.slot("content") != null) ({ SlotWords(c, "content") }) else null
     val footer: (@Composable () -> Unit)? = if (c.slot("footer") != null) ({ SlotWords(c, "footer") }) else null
     val title = c.props.getString("title")
     when (c.kind) {
         "dialog" -> OuroDialog(open, { onClose() }, title, hideTitle = c.props.optBoolean("hideTitle"), description = c.text("description"), closeLabel = c.text("closeLabel") ?: "Close", footer = footer, content = content)
-        "sheet" -> OuroSheet(open, { onClose() }, title, side = if (c.text("side") == "right") OuroSide.Right else OuroSide.Bottom, modal = !c.beside, footer = footer, content = content)
+        "sheet" -> OuroSheet(open, { onClose() }, title, modifier = sheetModifier, side = if (c.text("side") == "right") OuroSide.Right else OuroSide.Bottom, modal = !c.beside, footer = footer, content = content)
         else -> OuroConfirmDialog(open, onConfirm = onClose, onClose = onClose, title = title, confirmLabel = c.props.getString("confirmLabel"), description = c.text("description"), tone = if (c.text("tone") == "destructive") OuroTone.Destructive else OuroTone.Primary)
     }
 }

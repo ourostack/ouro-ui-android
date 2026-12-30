@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.semantics
 import bot.ouro.ui.hx.ouroTextStyle as TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -31,6 +32,9 @@ enum class OuroPageHeaderSize { Md, Lg }
 
 /** The least width a title keeps beside its actions, or half the header where that is less, as on web. */
 private val TitleRoom = 176.dp
+
+internal fun Density.titleFitsBesideActions(width: Int, left: Int, minWordsWidth: Int): Boolean =
+    left >= minOf(width / 2, TitleRoom.roundToPx()) && left >= minWordsWidth
 
 /**
  * The top of a page or a section: its [title], a heading; [eyebrow], a short line above that says where it sits;
@@ -111,7 +115,7 @@ private fun LevelWithTitle(firstLine: TextUnit, words: @Composable () -> Unit, c
         val width = if (free == null) constraints.maxWidth else maxOf(wordsIn.maxOf { it.maxIntrinsicWidth(Constraints.Infinity) }, free.maxOfOrNull { it.width } ?: 0) + taken
         val left = width - taken
         // Only the words are asked for their longest word: an app's content may not be able to say its width before it is laid out.
-        val beside = acts != null && (free != null || left >= minOf(width / 2, TitleRoom.roundToPx()) && wordsIn.all { left >= it.minIntrinsicWidth(Constraints.Infinity) })
+        val beside = acts != null && (free != null || titleFitsBesideActions(width, left, wordsIn.maxOf { it.minIntrinsicWidth(Constraints.Infinity) }))
         val room = Constraints(maxWidth = if (beside) left else width)
         val column = wordsIn.map { it.measure(room) } + (free ?: contentIn.map { it.measure(room) })
         val columnHeight = column.sumOf { it.height } + between * (column.size - 1)
