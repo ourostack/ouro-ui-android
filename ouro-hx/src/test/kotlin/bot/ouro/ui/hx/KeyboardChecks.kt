@@ -62,7 +62,7 @@ internal fun SemanticsNode.role() = when (config.getOrNull(SemanticsProperties.R
 }
 
 @OptIn(ExperimentalTestApi::class)
-internal class KeyboardChecks(private val rule: ComposeContentTestRule) {
+internal class KeyboardChecks(private val rule: ComposeContentTestRule, private val sheetModifier: Modifier = Modifier) {
     private var setting by mutableStateOf(LIGHT)
     private var shown by mutableStateOf<(@Composable () -> Unit)?>(null)
     private var round by mutableIntStateOf(0)
@@ -153,30 +153,43 @@ internal class KeyboardChecks(private val rule: ComposeContentTestRule) {
 
     // focus.order
 
-    /** Shows a case, opened when it is an overlay, and reads its stops with Tab and with Shift+Tab. */
-    private fun stops(c: SpecCase): Pair<List<SemanticsNode>, List<SemanticsNode>> = when {
+    private data class Stops(
+        val forward: List<SemanticsNode>, val back: List<SemanticsNode>,
+        val forwardEnd: String, val backEnd: String, val forwardComplete: Boolean, val backComplete: Boolean,
+    )
+
+    /** Reads both directions and checks that each walk actually reaches its boundary. */
+    private fun stops(c: SpecCase): Stops = when {
         !c.overlay -> {
             focus("before")
             val forward = walk("after")
+            val forwardEnd = at()
             focus("after")
-            forward to walk("before", shift = true)
+            val back = walk("before", shift = true)
+            Stops(forward, back, forwardEnd, at(), forwardEnd == "after", at() == "before")
         }
         c.beside -> {
             // Tab goes on from what opened the sheet, through the rest of the page, into the sheet.
             focus("after")
             val forward = walk("before")
-            forward to forward.asReversed()
+            val forwardEnd = at()
+            focus("before")
+            val back = walk("after", shift = true)
+            Stops(forward, back, forwardEnd, at(), forwardEnd == "before", at() == "after")
         }
         else -> {
             val first = focused()
             val forward = walk(null, first = first)
-            forward to listOfNotNull(first).let { f -> (walk(null, shift = true, first = first).drop(1) + f) }
+            val forwardEnd = at()
+            val forwardComplete = first != null && focused()?.id == first.id
+            val back = listOfNotNull(first).let { f -> walk(null, shift = true, first = first).drop(1) + f }
+            Stops(forward, back, forwardEnd, at(), forwardComplete, first != null && focused()?.id == first.id)
         }
     }
 
     /** Shows a case and, for an overlay, opens it from the keyboard. */
     fun open(c: SpecCase) {
-        show { CasePage(c) }
+        show { CasePage(c, sheetModifier) }
         if (c.overlay) { focus("opener"); press(Key.Enter) }
     }
 
@@ -184,11 +197,11 @@ internal class KeyboardChecks(private val rule: ComposeContentTestRule) {
         for (c in SpecCase.of(kind).filter { only == null || it.id == only }) {
             open(c)
             if (c.beside) out += (at() == "Open it") to "${c.id}: opening it left focus on ${at()}"
-            val (forward, back) = stops(c)
-            val there = forward.map { stop(it, kind) }
-            out += (there == c.focusOrder) to "${c.id}: Tab reaches $there, core gives ${c.focusOrder}"
-            val returning = back.map { stop(it, kind) }.asReversed()
-            out += (returning == c.focusOrder) to "${c.id}: Shift+Tab goes back through $returning, core gives ${c.focusOrder}"
+            val stops = stops(c)
+            val there = stops.forward.map { stop(it, kind) }
+            out += (there == c.focusOrder && (!c.overlay || stops.forwardComplete)) to "${c.id}: Tab reaches $there and ends on ${stops.forwardEnd}, core gives ${c.focusOrder}"
+            val returning = stops.back.map { stop(it, kind) }.asReversed()
+            out += (returning == c.focusOrder && (!c.overlay || stops.backComplete)) to "${c.id}: Shift+Tab goes back through $returning and ends on ${stops.backEnd}, core gives ${c.focusOrder}"
             if (c.overlay && !c.beside) out += (!onPage()) to "${c.id}: focus stays inside"
         }
     }
@@ -245,7 +258,7 @@ internal class KeyboardChecks(private val rule: ComposeContentTestRule) {
             val readings = OuroSameTree.SETTINGS.associate { s ->
                 rule.runOnUiThread { setting = s }
                 rule.waitForIdle()
-                val places = stops(c).first.withIndex().associate { (i, n) -> n.id to i + 1 }
+                val places = stops(c).forward.withIndex().associate { (i, n) -> n.id to i + 1 }
                 s.id to roots().map { tree(it, places) }
             }
             val problems = OuroSameTree.problems(readings)

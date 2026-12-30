@@ -91,6 +91,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           grep -hoE 'behaviour [a-z-]+/[a-z0-9-]+: (pass|FAIL).*' ouro-hx/build/test-results/*/TEST-bot.ouro.ui.hx.BehaviourCaseTest.xml ouro-hx/build/test-results/*/TEST-bot.ouro.ui.hx.SheetBodyDragTest.xml
+          grep -hoF 'sheet/beside-page (Shift+Tab swallowed): FAIL' ouro-hx/build/test-results/*/TEST-bot.ouro.ui.hx.SheetKeyboardTest.xml
       - name: Sample app and Maven files
         run: ./gradlew --no-daemon :samples:shop:assembleDebug publishAllPublicationsToBuildRepository
       - name: The Maven Central bundle builds, and every file in it verifies (a throwaway key; releases sign with the real one)

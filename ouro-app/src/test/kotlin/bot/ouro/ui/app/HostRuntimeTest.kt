@@ -59,7 +59,16 @@ internal class TestDevice : HostDevice {
 }
 
 internal fun text(id: String, words: String): Json = mapOf("id" to id, "component" to "Text", "props" to mapOf("text" to words), "children" to emptyList<Any?>())
-internal fun reply(vararg fields: Pair<String, Any?>): Json = mapOf("v" to 1L) + fields
+internal fun reply(vararg fields: Pair<String, Any?>): Json = mapOf("v" to 2L) + fields
+
+/** A message's fields with its bytes back in them. The host sends one array at most: a start's seed, or an answer's. */
+internal fun opened(message: OuroPacket): Json {
+    val m = HostMessages.obj(ComposedJson.parse(message.json))!!
+    val bytes = message.bytes.singleOrNull() ?: return m
+    if (m["type"] == "start") return m + ("seed" to bytes)
+    val result = HostMessages.obj(m["result"])!!
+    return m + ("result" to result + ("value" to (HostMessages.obj(result["value"])?.plus("body" to bytes) ?: bytes)))
+}
 
 class HostRuntimeTest {
     @get:Rule val folder = TemporaryFolder()
@@ -70,21 +79,24 @@ class HostRuntimeTest {
     /** Every message any brain here was given. */
     private val heard = CopyOnWriteArrayList<Json>()
 
+    /** The JSON of every message and reply that passed between a host and a brain. */
+    private val texts = CopyOnWriteArrayList<String>()
+
     @After fun closeAll() = runBlocking {
         for (host in hosts) host.close()
         withTimeout(20_000) { for (host in hosts) host.stopped.await() }
     }
 
-    private fun host(phone: TestDevice = device, after: HostRuntime? = null, syncFolder: (File) -> Unit = {}, action: (suspend (String, Any?, String?) -> Any?)? = null, brain: suspend (Json) -> Json): HostRuntime {
+    private fun host(phone: TestDevice = device, after: HostRuntime? = null, parts: Json = emptyMap(), syncFolder: (File) -> Unit = {}, action: (suspend (String, Any?, String?) -> Any?)? = null, brain: suspend (Json) -> Json): HostRuntime {
         val store = storeIn(folder.root, syncFolder = syncFolder)
         return HostRuntime(
             store, phone,
             { OuroBrain { message ->
-                val given = HostMessages.obj(ComposedJson.parse(message))!!
+                val given = opened(message)
                 heard += given
-                ComposedJson.stringify(brain(given))
+                HostMessages.pack(brain(given)).also { texts += listOf(message.json, it.json) }
             } },
-            AppScreenRules(), Dispatchers.IO, { what, _ -> problems += what }, after?.stopped,
+            AppScreenRules(parts), Dispatchers.IO, { what, _ -> problems += what }, after?.stopped,
         ) { host, scope ->
             HostJobs(scope, Dispatchers.IO, store, HttpRequests(), action, emptyMap(), emptyMap(), { what, cause -> host.tell(what, cause) }, host::jobResult, host::jobTimeout)
         }.also { hosts += it }
@@ -134,6 +146,56 @@ class HostRuntimeTest {
         second.foreground()
         second.shows("kept")
         assertEquals(emptyList<String>(), problems)
+    }
+
+    @Test fun `a photo goes to the brain and back beside the JSON, and never in it`() = runBlocking {
+        val photo = ByteArray(600_000) { (it * 31).toByte() }
+        val host = host { m ->
+            when {
+                m["type"] == "start" -> reply("jobs" to listOf(mapOf("id" to "save", "kind" to "file-write", "input" to mapOf("path" to "photo", "bytes" to photo))))
+                m["id"] == "save" -> reply("jobs" to listOf(mapOf("id" to "read", "kind" to "file-read", "input" to mapOf("path" to "photo"))))
+                m["id"] == "read" -> reply("tree" to text("t", if (photo.contentEquals(HostMessages.obj(m["result"])!!["value"] as? ByteArray)) "the same" else "changed"))
+                else -> reply()
+            }
+        }
+        host.foreground()
+        host.shows("the same")
+        assertEquals(32, (heard("start").single()["seed"] as ByteArray).size)
+        assertTrue("some JSON is ${texts.maxOf { it.length }} characters long", texts.all { it.length < 1_000 })
+        assertEquals(emptyList<String>(), problems)
+    }
+
+    @Test fun `an event with bytes in it is reported, and loses nothing else`() {
+        val held = CountDownLatch(1)
+        val word = mapOf("description" to "What it holds.", "type" to mapOf("kind" to "string"))
+        fun sent(type: String) = mapOf("description" to "What it holds.", "type" to type)
+        val note = mapOf(
+            "description" to "Words a person writes.", "namedBy" to "label", "props" to mapOf("label" to word, "text" to word),
+            "events" to mapOf("change" to mapOf("description" to "What it says now.", "value" to mapOf("text" to sent("string"), "edit" to sent("number")))),
+        )
+        fun drawn(words: String): Json = mapOf("id" to "n", "component" to "App.Note", "props" to mapOf("label" to "Note", "text" to words), "children" to emptyList<Any?>())
+        val host = host(parts = mapOf("App.Note" to note)) { m ->
+            when (m["type"]) {
+                "start" -> reply("tree" to drawn("first"))
+                "device" -> { held.await(); reply("tree" to drawn("second"), "jobs" to listOf(save("s", "kept"))) }
+                else -> reply()
+            }
+        }
+        host.foreground()
+        soon("shows first") { host.screen.value == HostScreen.Tree(drawn("first")) }
+        device.language = "fr"
+        host.deviceChanged()
+        soon("the brain is busy") { heard("device").isNotEmpty() }
+        host.event("n", "change", mapOf("edit" to 1L, "text" to byteArrayOf(1)), null, drawn("first"))
+        host.event("n", "change", mapOf("edit" to 2L, "text" to "good"), null, drawn("first"))
+        soon("reported") { problems.isNotEmpty() }
+        held.countDown()
+        soon("shows second") { host.screen.value == HostScreen.Tree(drawn("second")) }
+        soon("saved") { heard("answer").any { it["id"] == "s" } }
+        assertEquals("kept", setting())
+        soon("the good event arrives") { heard("event").isNotEmpty() }
+        assertEquals(listOf("good"), heard("event").map { HostMessages.obj(it["value"])!!["text"] })
+        assertEquals(1, problems.size)
     }
 
     @Test fun `a brain that throws gives the fallback page, and its process ends once nobody looks`() {

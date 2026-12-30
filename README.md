@@ -53,7 +53,7 @@ Add it, make the app once in your `Application`, and show it. This one counts wa
 
 ```kotlin
 // build.gradle.kts. This one line is enough: it brings ouro-hx with it.
-dependencies { implementation("bot.ouro.ui:ouro-app:0.21.0") }
+dependencies { implementation("bot.ouro.ui:ouro-app:0.23.4") }
 ```
 
 ```kotlin
@@ -75,6 +75,7 @@ import bot.ouro.ui.app.OuroApp
 import bot.ouro.ui.app.OuroAppPart
 import bot.ouro.ui.app.OuroAppScreen
 import bot.ouro.ui.app.OuroBrain
+import bot.ouro.ui.app.OuroPacket
 import bot.ouro.ui.hx.OuroPageHeader
 import bot.ouro.ui.hx.OuroTheme
 import bot.ouro.ui.hx.composed.ComposedJson
@@ -118,8 +119,8 @@ class WalksBrain : OuroBrain {
     private var walks: Long? = null
     private var words = ""
 
-    override suspend fun reply(message: String): String {
-        val m = ComposedJson.parse(message) as Map<*, *>
+    override suspend fun reply(message: OuroPacket): OuroPacket {
+        val m = ComposedJson.parse(message.json) as Map<*, *>
         val jobs = mutableListOf<Any?>()
         when (m["type"]) {
             "start" -> jobs += job("read", "setting-read", mapOf("key" to "walks"))
@@ -143,7 +144,7 @@ class WalksBrain : OuroBrain {
             node("add", "Screen.Button", mapOf("label" to "Add a walk", "disabled" to (walks == null))),
         )
         // Until the walks are read there is nothing to show, so Android keeps its launch screen up.
-        return ComposedJson.stringify(mapOf("v" to 1L, "jobs" to jobs) + if (words.isEmpty()) emptyMap() else mapOf("tree" to tree))
+        return OuroPacket(ComposedJson.stringify(mapOf("v" to 2L, "jobs" to jobs) + if (words.isEmpty()) emptyMap() else mapOf("tree" to tree)))
     }
 
     private fun job(id: String, kind: String, input: Any?) = mapOf("id" to id, "kind" to kind, "input" to input)
@@ -153,15 +154,15 @@ class WalksBrain : OuroBrain {
 }
 ```
 
-[`samples/list`](samples/list/src/main/kotlin/bot/ouro/list) is a whole app: it adds what a person types, asks before it deletes, tries a failed save again, and opens as it was left. Its rules are one file with no Android in it. A brain in another language, such as JavaScript in an engine you bundle, is an `OuroBrain` that passes the message on. One that throws, or takes longer than ten seconds, is stopped, and the person is told.
+[`samples/list`](samples/list/src/main/kotlin/bot/ouro/list) is a whole app: it adds what a person types, asks before it deletes, tries a failed save again, and opens as it was left. Its rules are one file with no Android in it. A brain in another language, such as JavaScript in an engine you bundle, is an `OuroBrain` that passes the message on, its JSON and its bytes. One that throws, or takes longer than ten seconds, is stopped, and the person is told.
 
 **Your own parts.** A prop's `kind` is `string`, `strings`, `boolean`, `enum`, `level`, `terms` or `children`; a list of things is a part for each, as `children`. A part tells the brain what a person did with `send("choose")`, or `send("choose", mapOf("name" to name))` when the event declares that value: `"events" to mapOf("choose" to mapOf("description" to "They chose one.", "value" to mapOf("name" to mapOf("description" to "Which.", "type" to "string"))))`. For a text field, copy `App.Add` from the list, which loses no letter to a slow reply. A new `tree` draws only the parts whose props or children changed, so a part that reads anything else that changes, such as a clock, reads it from Compose state.
 
-**What the brain hears.** Every message has `v` (1), `type` and `now` (milliseconds):
+**What the brain hears.** Every message has `v` (2), `type` and `now` (milliseconds):
 
 | `type` | When, and what comes with it |
 |---|---|
-| `start` | First. `link` if one opened the app, `device` (`timeZone`, `language`, `network` as `online` or `offline`, `textSize`, `reducedMotion`), `seed` (random, for making ids), and `capabilities`: the job kinds this host does |
+| `start` | First. `link` if one opened the app, `device` (`timeZone`, `language`, `network` as `online` or `offline`, `textSize`, `reducedMotion`), `seed` (32 random bytes, for making ids), and `capabilities`: the job kinds this host does |
 | `event` | The person used a part: `id`, `event`, and `value` if the part sent one |
 | `answer` | A job ended: its `id`, and `result`, which is `{ok: true, value}` or `{ok: false, error}`, with `error` one of the words below |
 | `device` | Something changed. `change` says what, and `value` to what: `link`, `push`, `back`, `timeZone`, `language`, `network`, `textSize`, `reducedMotion` |
@@ -169,19 +170,21 @@ class WalksBrain : OuroBrain {
 | `wake` | The time the brain asked for with `wakeAt` |
 | `life` | `state` is `foreground`, `background`, or `closing` |
 
-**What it answers.** `v` (1), and any of these: `tree`, the new screen; `jobs`, each `{id, kind, input}`; `cancel`, ids of jobs; `wakeAt`, a time to be woken; `errandsDone`; `focus`, the id of a part; `say`, words for a screen reader; `canBack`, whether back does something on this screen.
+**What it answers.** `v` (2), and any of these: `tree`, the new screen; `jobs`, each `{id, kind, input}`; `cancel`, ids of jobs; `wakeAt`, a time to be woken; `errandsDone`; `focus`, the id of a part; `say`, words for a screen reader; `canBack`, whether back does something on this screen.
 
 - **Give each job an id this brain hasn't used since its `start`.** One with a used id is left out, so a second `save` wouldn't be saved.
 - **Put `wakeAt` in every reply while you still want it.** A reply without it cancels the last one.
 - **Jobs on the same file, setting or key run in the order you asked.** Others run side by side.
 - **A job may have `finish: true`,** to carry on when your app calls `close()`. A save always does.
 
+**Bytes go beside the JSON.** Where a message or a reply holds bytes, the JSON has a number: their place in the packet's `bytes`, counted from 0. To save a photo, give the job `"bytes" to 0` and answer `OuroPacket(json, listOf(photo))`. When a `file-read` comes back, its value is a place too: `message.bytes[(result["value"] as Long).toInt()]`. Only the fields marked as bytes here work this way: `seed`, and those in the table below. Give each its own array, and don't change one you have handed over.
+
 | Job | `input` | Its value |
 |---|---|---|
-| `request` | `url`, `method`, `headers` (names to text) and `retryable`; `body` in base64 if there is one. With `retryable: true`, an `idempotencyKey` too | `{status, headers, body}`, with header names in lower case and `body` in base64. Any status is `ok` |
-| `file-read`, `file-write`, `file-delete` | `path`, and `bytes` in base64 to write | The bytes, for a read |
+| `request` | `url`, `method`, `headers` (names to text) and `retryable`; `body` (bytes) if there is one. With `retryable: true`, an `idempotencyKey` too | `{status, headers, body}`, with header names in lower case and `body` (bytes). Any status is `ok` |
+| `file-read`, `file-write`, `file-delete` | `path`, and `bytes` to write | The bytes, for a read |
 | `setting-read`, `setting-write` | `key`, and `value` to write: anything JSON can hold | The value, for a read |
-| `key-read`, `key-write` | `key`, and `bytes` in base64 to write | The bytes, for a read. Sealed by the Android Keystore |
+| `key-read`, `key-write` | `key`, and `bytes` to write | The bytes, for a read. Sealed by the Android Keystore |
 | `random` | `count` | That many bytes |
 | `action` | `name`, `input` | What your `actions` gives back |
 | `App.…` | Yours | What your job gives back |
@@ -270,7 +273,7 @@ OuroRing(
 )
 ```
 
-In `OuroSheet`, a vertical drag inside overflowing content scrolls first. At the scroll edge, the remaining drag toward the sheet's edge moves the sheet; releasing past a third of its size closes it with `OuroCloseReason.Drag`, otherwise it settles back. Side sheets use horizontal drags. The handle and padding still drag to dismiss, including when the body is scrolled; modal and non-modal sheets follow the same rule. CI prints `behaviour sheet/drag-scrollable-body: pass` (or `FAIL`) from a local regression test. Core's shared Sheet behaviour case and the Sheet rows in `ouro-ui`'s cross-kit grid still need adding upstream; this is not a vendored core case.
+In `OuroSheet`, a vertical drag inside overflowing content scrolls first. At the scroll edge, the remaining drag toward the sheet's edge moves the sheet; releasing past a third of its size closes it with `OuroCloseReason.Drag`, otherwise it settles back. Side sheets use horizontal drags. The handle and padding still drag to dismiss, including when the body is scrolled; modal and non-modal sheets follow the same rule. CI prints `behaviour sheet/drag-scrollable-body: pass` (or `FAIL`) from a local test of every side, and one line for each of core's shared Sheet cases, which it replays with a real touch drag, the keyboard and TalkBack's dismiss action.
 
 ## Use it
 
@@ -284,12 +287,12 @@ dependencyResolutionManagement {
     }
 }
 // build.gradle.kts
-dependencies { implementation("bot.ouro.ui:ouro-hx:0.21.0") }
+dependencies { implementation("bot.ouro.ui:ouro-hx:0.23.4") }
 ```
 
 Each file on Maven Central carries a signature from the release key in [docs/signing-key.asc](docs/signing-key.asc) (fingerprint `1FAE E44D 0235 4B8B 7AC2  72B7 1801 CC31 80C7 0262`).
 
-From v0.5.0 on, [the release workflow](.github/workflows/release.yml) gives each file it attaches a GitHub build attestation, so you can check that a library was built from its tag: `gh attestation verify ouro-hx-0.21.0.aar --repo ourostack/ouro-ui-android`.
+From v0.5.0 on, [the release workflow](.github/workflows/release.yml) gives each file it attaches a GitHub build attestation, so you can check that a library was built from its tag: `gh attestation verify ouro-hx-0.23.4.aar --repo ourostack/ouro-ui-android`.
 
 ```kotlin
 OuroTheme(OuroThemeName.Pearl, dark = isSystemInDarkTheme()) {
@@ -467,7 +470,7 @@ Limits:
 
 ## What CI proves
 
-- **build:** `ouro-actions`' runtime tests, including the built-in confirmation (what is asked, the wait, the timeout, no permission, the ids; the notification and the screen in Robolectric); the A2UI adapter against core's 13 A2UI conformance cases, each giving exactly its expected trees or problems; and core's claims for every component in Robolectric. The claims are names and roles in the semantics tree, 48 dp touch targets, reduced motion, text that reflows at 200%, and contrast in all six themes with pixels sampled; what a hardware keyboard does, with real key events: the keys core's specs name, Tab order, and focus going back when a panel or menu closes, to the control that took the opener's place if the opener went; names nobody can say being refused; and the same semantics tree in every theme, light and dark, and in increased contrast. It replays core's behaviour cases on Button, Switch, Select and Dialog (each input by pointer, keyboard and assistive technology, then the state, the events, the focus and what is announced, where the text TalkBack lands on by itself is worked out from the tree and the **talkback** job hears it) and prints one line per case, such as `behaviour dialog/tab-stays-inside: pass`, for the cross-kit grid. It also checks the snapshots in light, dark, increased contrast and 200% text.
+- **build:** `ouro-actions`' runtime tests, including the built-in confirmation (what is asked, the wait, the timeout, no permission, the ids; the notification and the screen in Robolectric); the A2UI adapter against core's 13 A2UI conformance cases, each giving exactly its expected trees or problems; and core's claims for every component in Robolectric. The claims are names and roles in the semantics tree, 48 dp touch targets, reduced motion, text that reflows at 200%, and contrast in all six themes with pixels sampled; what a hardware keyboard does, with real key events: the keys core's specs name, Tab order, and focus going back when a panel or menu closes, to the control that took the opener's place if the opener went; names nobody can say being refused; and the same semantics tree in every theme, light and dark, and in increased contrast. It replays core's behaviour cases on Button, Switch, Select, Dialog and Sheet (each input by pointer, keyboard and assistive technology, then the state, the events, the focus and what is announced, where the text TalkBack lands on by itself is worked out from the tree and the **talkback** job hears it) and prints one line per case, such as `behaviour dialog/tab-stays-inside: pass`, for the cross-kit grid. It also checks the snapshots in light, dark, increased contrast and 200% text.
 - **talkback:** TalkBack itself, on the emulator, says a table's cells, and as a dialog, a confirmation or a modal sheet opens, its title, then the text box if one takes focus, then its description once.
 - **emulator:** the sample on an Android 17 emulator, Google's automated-test image (ATD). The X-ray compares what Android indexed against the declarations. The composed card's buttons are checked as the declared actions: add runs the same handler, share runs only after the person confirms in the card's own sheet, and place order hands off without ordering. An agent's share through its AppFunction asks the person too: Allow runs it, and Don't and Back refuse it, with the app on screen; with the app in the background a notification asks, carries no Allow and none of the values, and opens the same confirmation. The same card arriving as A2UI messages is checked the same way, and its add sends A2UI's action message. Then CI photographs each screen.
 - **emulator, for `OuroApp`:** the list is used, closed and opened again as it was. An app opened and closed 50 times, and a screen replaced 200 times, leave nothing in memory. An app ended in the middle of a save leaves the last whole file. Of two processes only one writes, the other's link reaches it, and "Carry on here" moves the app even while it is saving.

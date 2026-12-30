@@ -19,6 +19,7 @@ import bot.ouro.ui.app.OuroApp
 import bot.ouro.ui.app.OuroAppPart
 import bot.ouro.ui.app.OuroAppScreen
 import bot.ouro.ui.app.OuroBrain
+import bot.ouro.ui.app.OuroPacket
 import bot.ouro.ui.hx.OuroPageHeader
 import bot.ouro.ui.hx.OuroTheme
 import bot.ouro.ui.hx.composed.ComposedJson
@@ -62,8 +63,8 @@ class WalksBrain : OuroBrain {
     private var walks: Long? = null
     private var words = ""
 
-    override suspend fun reply(message: String): String {
-        val m = ComposedJson.parse(message) as Map<*, *>
+    override suspend fun reply(message: OuroPacket): OuroPacket {
+        val m = ComposedJson.parse(message.json) as Map<*, *>
         val jobs = mutableListOf<Any?>()
         when (m["type"]) {
             "start" -> jobs += job("read", "setting-read", mapOf("key" to "walks"))
@@ -87,7 +88,7 @@ class WalksBrain : OuroBrain {
             node("add", "Screen.Button", mapOf("label" to "Add a walk", "disabled" to (walks == null))),
         )
         // Until the walks are read there is nothing to show, so Android keeps its launch screen up.
-        return ComposedJson.stringify(mapOf("v" to 1L, "jobs" to jobs) + if (words.isEmpty()) emptyMap() else mapOf("tree" to tree))
+        return OuroPacket(ComposedJson.stringify(mapOf("v" to 2L, "jobs" to jobs) + if (words.isEmpty()) emptyMap() else mapOf("tree" to tree)))
     }
 
     private fun job(id: String, kind: String, input: Any?) = mapOf("id" to id, "kind" to kind, "input" to input)
