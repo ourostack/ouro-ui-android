@@ -9,6 +9,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import bot.ouro.ui.hx.composed.ComposedJson
 import org.junit.Assert.assertEquals
@@ -57,13 +58,17 @@ class SheetCaseTest(private val id: String) {
 
     private fun sheet() = roots().flatMap { it.within() }.single { report(it)?.get("kind") == "sheet" }
 
-    /** The edge of the screen the open sheet lies along: the one side where it doesn't stop short of it, opposite one where it does. */
+    /**
+     * The edge of the screen the open sheet lies along: the side it is nearer than the one opposite, with nothing between but the
+     * panel's own 24 dp padding, which its node starts inside. Otherwise its four margins, for the failure to show.
+     */
     private fun edge(): String {
         val at = sheet().boundsInRoot
         val screen = roots().maxBy { it.size.width * it.size.height }.size
-        val touches = mapOf("left" to (at.left <= 1f), "top" to (at.top <= 1f), "right" to (at.right >= screen.width - 1f), "bottom" to (at.bottom >= screen.height - 1f))
+        val margins = mapOf("left" to at.left, "right" to screen.width - at.right, "top" to at.top, "bottom" to screen.height - at.bottom)
+        val padding = with(rule.density) { 24.dp.toPx() } + 1f
         val opposite = mapOf("left" to "right", "right" to "left", "top" to "bottom", "bottom" to "top")
-        return touches.keys.filter { touches.getValue(it) && !touches.getValue(opposite.getValue(it)) }.joinToString("+")
+        return margins.keys.singleOrNull { margins.getValue(it) in -1f..padding && margins.getValue(opposite.getValue(it)) > padding } ?: margins.toString()
     }
 
     @Test
