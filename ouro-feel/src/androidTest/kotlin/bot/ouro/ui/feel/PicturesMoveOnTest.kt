@@ -28,9 +28,11 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -93,6 +95,26 @@ class PicturesMoveOnTest {
         } catch (error: AssertionError) {
             assertTrue(error.message.orEmpty(), error.message.orEmpty().contains("hard cut"))
         }
+    }
+
+    @Test fun a_picture_shown_alone_still_hard_cuts() {
+        rule.setContent {
+            var changed by remember { mutableStateOf(false) }
+            Canvas(Modifier.size(200.dp).testTag("picture").clickable { changed = !changed }) {
+                drawRect(if (changed) Color(60, 122, 193) else Color(136, 159, 42))
+                drawRect(Color(113, 66, 29), Offset(size.width * .3f, size.height * .25f), Size(size.width * .4f, size.height * .5f))
+            }
+        }
+        val error = runCatching { tap() }.exceptionOrNull()
+        assertTrue("$error", error is AssertionError && error.message.orEmpty().contains("hard cut"))
+    }
+
+    @Test fun a_swap_the_action_skipped_past_is_not_called_checked() {
+        open(Change.Cut)
+        val error = runCatching {
+            rule.assertPicturesMoveOn { rule.onNodeWithTag("picture").performTouchInput { longClick() } }
+        }.exceptionOrNull()
+        assertTrue("$error", error?.message.orEmpty().contains("could not check"))
     }
 
     @Test fun canvas_fade_passes() {
