@@ -234,6 +234,16 @@ jobs:
         if: ${{ !cancelled() }}
         run: node vendor/core/ouro-same-screen.mts vendor/core/journeys/list.journey.json vendor/core/journeys/list.web.json "$EV/list.android.json" | tee -a "$GITHUB_STEP_SUMMARY"
         shell: bash
+      - name: TEMPORARY, the list journey with the corrected Android entries
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          fix='const fs=require("fs");const j=JSON.parse(fs.readFileSync("vendor/core/journeys/list.journey.json"));const a=j.platforms.android;delete a.gaps;a.conventions[0].edges=["left","bottom"];if(process.argv[1]=="full")a.conventions.push({node:{role:"heading",name:"Recipes"},field:"box",edges:["right"],why:"The title takes the width New recipe leaves it, and Roboto sets that button\u0027s words narrower, which makes the button narrower than web\u0027s."});fs.writeFileSync(process.argv[2],JSON.stringify(j))'
+          for v in full without-heading; do
+            node -e "$fix" $v "$RUNNER_TEMP/$v.journey.json"
+            echo "== $v"
+            node vendor/core/ouro-same-screen.mts "$RUNNER_TEMP/$v.journey.json" vendor/core/journeys/list.web.json "$EV/list.android.json" && echo "== $v: passed" || echo "== $v: failed"
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
