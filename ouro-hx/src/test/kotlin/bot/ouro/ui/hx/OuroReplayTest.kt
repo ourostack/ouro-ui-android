@@ -48,6 +48,10 @@ class OuroReplayTest {
             listOf("After step 1 (Enter on the keyboard), it announced \"Edit recipe\", where the case wants \"Edit recipe\", then \"Change the name or steps.\". Fix: announce a panel's title and description as it opens, and otherwise only what the case says."),
             says("A panel that announces its title"),
         )
+        assertEquals(
+            listOf("Step 1 (a touch drag down in slot content) has no observation. Fix: replay every step of the case, in order, and observe after each."),
+            says("An unreplayed touch drag"),
+        )
     }
 
     @Test

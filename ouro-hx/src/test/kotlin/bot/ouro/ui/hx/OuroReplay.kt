@@ -12,8 +12,11 @@ internal sealed interface ReplayTarget {
     data class Slot(val slot: String, val name: String? = null) : ReplayTarget
 }
 
-/** One input: a [key] where focus is, a [press] on a target or [outside] the component, or a screen reader's [dismiss]. */
-internal data class ReplayInput(val origin: String, val key: String? = null, val press: ReplayTarget? = null, val outside: Boolean = false, val dismiss: Boolean = false)
+/** A finger dragged down from inside [slot]'s scroll viewport, scrolled to its top: [distance] of the viewport's height in [durationMs]. */
+internal data class ReplayDrag(val slot: String, val distance: Float, val durationMs: Long)
+
+/** One input: a [key] where focus is, a [press] on a target or [outside] the component, a [drag], or a screen reader's [dismiss]. */
+internal data class ReplayInput(val origin: String, val key: String? = null, val press: ReplayTarget? = null, val outside: Boolean = false, val dismiss: Boolean = false, val drag: ReplayDrag? = null)
 
 /** An event the app heard, with what it carries: a change's value, a close's reason or a press's origin. */
 internal data class FiredEvent(val event: String, val value: Any? = null, val reason: String? = null, val origin: String? = null) {
@@ -69,6 +72,7 @@ internal object OuroReplay {
     fun inputWords(input: ReplayInput): String = when {
         input.key != null -> "${input.key} on the keyboard"
         input.dismiss -> "an assistive-technology dismiss"
+        input.drag != null -> "a touch drag down in slot ${input.drag.slot}"
         input.outside -> "a pointer press outside the component"
         else -> "${if (input.origin == "pointer") "a pointer" else "an assistive-technology"} press on ${said(input.press)}"
     }
@@ -121,12 +125,17 @@ internal object OuroReplay {
         FiredEvent(f["event"] as String, f["value"], f["reason"] as String?, f["origin"] as String?)
     }
 
+    private fun drag(json: Any?): ReplayDrag? = (json as? Map<*, *>)?.let { d ->
+        require(d["direction"] == "down" && d["scroll"] == "top") { "can't replay the drag $d. Fix: teach OuroReplay and BehaviourCaseTest its direction and scroll." }
+        ReplayDrag((d["target"] as Map<*, *>)["slot"] as String, (d["distance"] as Number).toFloat(), (d["durationMs"] as Number).toLong())
+    }
+
     fun steps(json: Any?): List<BehaviourStep> = (json as List<*>).map { s ->
         s as Map<*, *>
         val input = s["input"] as Map<*, *>
         val then = s["then"] as Map<*, *>
         BehaviourStep(
-            ReplayInput(input["origin"] as String, input["key"] as String?, target(input["press"]), input["press"] == "outside", input["dismiss"] == true),
+            ReplayInput(input["origin"] as String, input["key"] as String?, target(input["press"]), input["press"] == "outside", input["dismiss"] == true, drag(input["drag"])),
             ReplayThen(state(then["state"]), fires(then["fires"]), target(then["focus"]), words(then["announce"])),
         )
     }

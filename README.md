@@ -270,7 +270,7 @@ OuroRing(
 )
 ```
 
-In `OuroSheet`, a vertical drag inside overflowing content scrolls first. At the scroll edge, the remaining drag toward the sheet's edge moves the sheet; releasing past a third of its size closes it with `OuroCloseReason.Drag`, otherwise it settles back. Side sheets use horizontal drags. The handle and padding still drag to dismiss, including when the body is scrolled; modal and non-modal sheets follow the same rule. CI prints `behaviour sheet/drag-scrollable-body: pass` (or `FAIL`) from a local regression test. Core's shared Sheet behaviour case and the Sheet rows in `ouro-ui`'s cross-kit grid still need adding upstream; this is not a vendored core case.
+In `OuroSheet`, a vertical drag inside overflowing content scrolls first. At the scroll edge, the remaining drag toward the sheet's edge moves the sheet; releasing past a third of its size closes it with `OuroCloseReason.Drag`, otherwise it settles back. Side sheets use horizontal drags. The handle and padding still drag to dismiss, including when the body is scrolled; modal and non-modal sheets follow the same rule. CI prints `behaviour sheet/drag-scrollable-body: pass` (or `FAIL`) from a local test of every side, and one line for each of core's shared Sheet cases, which it replays with a real touch drag, the keyboard and TalkBack's dismiss action.
 
 ## Use it
 
