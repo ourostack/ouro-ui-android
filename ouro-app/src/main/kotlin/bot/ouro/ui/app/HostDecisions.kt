@@ -606,7 +606,7 @@ internal class HostDecisions(private val screen: ScreenRules) {
 
     private fun takeScreen(parts: Json) {
         if (parts.containsKey("tree")) {
-            val problems = screen.treeProblems(parts["tree"])
+            val problems = screen.treeProblems(parts["tree"], tree)
             // The last good screen stays, and so do its focus, its words and who has back: these were about a screen nobody sees.
             if (problems.isNotEmpty()) return report(problems.joinToString("; "))
             val new = HostMessages.obj(parts["tree"])!!

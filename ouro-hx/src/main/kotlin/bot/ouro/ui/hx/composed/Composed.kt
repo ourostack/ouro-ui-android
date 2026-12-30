@@ -530,6 +530,8 @@ object OuroComposed {
      * so a value of any depth gets an answer, and one inside itself is too deep where it first holds itself.
      */
     internal fun tooNested(value: Any?, at: String = "", above: Int = 0): TreeProblem? {
+        // Nearly every value passes, and saying so needs none of the paths below.
+        if (!goesPast(value, above)) return null
         class Frame(val node: Any, val at: String, val entries: Iterator<Pair<String, Any?>>)
         val open = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Any, Boolean>())
         val stack = ArrayDeque<Frame>()
@@ -555,6 +557,16 @@ object OuroComposed {
             if (!enter(v, path)) return bad(path)
         }
         return null
+    }
+
+    /** Whether a value nests past [MAX_NESTING]. It calls itself no deeper than that, whatever the value. */
+    private fun goesPast(value: Any?, above: Int): Boolean {
+        val inside = when (value) {
+            is Map<*, *> -> value.values
+            is List<*> -> value
+            else -> return false
+        }
+        return above >= MAX_NESTING || inside.any { goesPast(it, above + 1) }
     }
 
     /**
@@ -612,11 +624,12 @@ object OuroComposed {
     fun validateTree(cat: ComposedCatalog, node: Any?, path: String = ""): List<TreeProblem> =
         agentCatalogProblems(cat).ifEmpty { validateScreenTree(cat, node, path) }
 
-    internal fun validateScreenTree(cat: ComposedCatalog, node: Any?, path: String = ""): List<TreeProblem> {
+    /** With [lastGood], a tree that passed with this catalog, a node that says what it said there isn't checked again. */
+    internal fun validateScreenTree(cat: ComposedCatalog, node: Any?, path: String = "", lastGood: Any? = null): List<TreeProblem> {
         // Checked first, without recursion, so the walk below can't exhaust the stack.
         tooNested(node, path)?.let { return listOf(it) }
         val problems = mutableListOf<TreeProblem>()
-        fun visit(n: Any?, at: String, depth: Int) {
+        fun visit(n: Any?, at: String, depth: Int, was: Any?) {
             // No screen nests this deep; a tree that does is refused before it can exhaust the stack.
             if (depth > MAX_DEPTH) {
                 problems += TreeProblem(at, "The tree nests more than $MAX_DEPTH components deep.")
@@ -628,13 +641,15 @@ object OuroComposed {
                 return
             }
             val component = m["component"] as String
+            val children = m["children"] as List<*>
+            val earlier = EarlierChildren(was)
+            if (saysTheSame(was, m)) return children.forEachIndexed { i, c -> visit(c, "$at/children/$i", depth + 1, earlier.of(i, c)) }
             val spec = cat.components[component]
             if (spec == null) {
                 problems += TreeProblem("$at/component", "${json(component)} is not in this catalog; use one of ${cat.components.keys.joinToString(", ")}.")
                 return
             }
             val props = m["props"] as Map<*, *>
-            val children = m["children"] as List<*>
             val allowed = if (component == "ActionButton") BUTTON_PROPS else spec.props.filter { it.value.type.kind != "children" }.keys + "@label"
             for (key in props.keys.map { it.toString() }) if (key !in allowed) problems += TreeProblem("$at/props/$key", "$component has no $key.")
             if (props.containsKey("@label") && props["@label"] !is String) problems += TreeProblem("$at/props/@label", "@label is text.")
@@ -649,10 +664,22 @@ object OuroComposed {
             nodeNameProblems(problems, component, props, at)
             if (component == "ActionButton") button(cat, problems, props, at)
             if (!spec.props.containsKey("children") && children.isNotEmpty()) problems += TreeProblem("$at/children", "$component has no children.")
-            children.forEachIndexed { i, c -> visit(c, "$at/children/$i", depth + 1) }
+            children.forEachIndexed { i, c -> visit(c, "$at/children/$i", depth + 1, earlier.of(i, c)) }
         }
-        visit(node, path, 1)
+        visit(node, path, 1, lastGood)
         return problems
+    }
+
+    /** Whether [now] is the same component with the same props as [was], and has children only if that had. */
+    internal fun saysTheSame(was: Any?, now: Map<*, *>): Boolean = was is Map<*, *> && was["component"] == now["component"] &&
+        (was["children"] as? List<*>)?.isEmpty() == (now["children"] as? List<*>)?.isEmpty() && was["props"] == now["props"]
+
+    /** The children a node had, to find the one that a child of the new tree was. */
+    internal class EarlierChildren(node: Any?) {
+        private val all = (node as? Map<*, *>)?.get("children") as? List<*> ?: emptyList<Any?>()
+        private val byId by lazy(LazyThreadSafetyMode.NONE) { all.associateBy(::id) }
+        private fun id(node: Any?) = (node as? Map<*, *>)?.get("id")
+        fun of(i: Int, child: Any?): Any? = if (all.isEmpty()) null else all.getOrNull(i)?.takeIf { id(it) == id(child) } ?: byId[id(child)]
     }
 
     /** A node's ComposedNode, checked: [validateTree] on its JSON. */
