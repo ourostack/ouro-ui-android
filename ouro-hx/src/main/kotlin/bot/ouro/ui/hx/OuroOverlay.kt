@@ -248,9 +248,9 @@ internal fun OuroModalWindow(onEscape: () -> Unit, onOutside: (() -> Unit)?, ali
 }
 
 /**
- * Has a screen reader say the title of the [Dialog] this is in before anything inside it. As a window gains focus, when it opens and when
- * somebody comes back to it, Android has a screen reader say whatever in it already holds focus, which can come before the title. This
- * drops that one event. The screen reader still goes to the control by itself, after the title.
+ * Has a screen reader say a window's title before anything inside it: the panel's own as it opens, and the app's when somebody comes back
+ * to it. As the window gains focus, Android has a screen reader say whatever in it already holds focus, which can come before the title.
+ * This drops that one event. The screen reader still goes to the control by itself, after the title. For the content of a [Dialog].
  */
 @Composable
 internal fun TitleSaidFirst() {
