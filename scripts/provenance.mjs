@@ -137,12 +137,54 @@ export async function main(args, {
     }
     return cores.get(tag);
   };
+  const isCases = (here) => here.endsWith(".cases.json");
+  // Once a case file is held at an older release, a plain update would move it, so no printed fix may suggest one.
+  const held = Object.entries(recorded.files).some(([here, entry]) => isCases(here) && entry.coreTag && entry.coreTag !== recorded.coreTag);
+  const command = (tag) => `node scripts/provenance.mjs update ${tag}${held ? " --keep-cases" : ""}`;
+  /** What to do about a file that is wrong. `update --keep-cases` leaves a case file with its own tag alone, so that one is put back by hand. */
+  const fixFor = (here) => {
+    const own = isCases(here) && recorded.files[here]?.coreTag;
+    return held && own ? `Fix: put back ${MAP[here]} and its hash from ouro-ui-core ${own}` : `Fix: ${command(recorded.coreTag)}`;
+  };
+  const edited = (here, tag, from) => `${here}: differs from ${tag}'s ${from}. Vendored files are never edited. Fix: change core, release it, then update.`;
+  /** What is wrong with the recorded hashes of [entries], which are all from the release at [tag]. */
+  const atRelease = async (tag, entries) => {
+    const problems = [];
+    if (entries.some(([, { from }]) => fromDist(from))) {
+      const url = `https://github.com/${CORE}/releases/download/${tag}/dist-manifest.json`;
+      const response = await request(url);
+      if (!response.ok) problems.push(`${url}: ${response.status}. Fix: is ${tag} released? Run ${command("<released core tag>")}.`);
+      else {
+        const manifest = await response.json();
+        for (const [here, { from, sha256 }] of entries) if (fromDist(from) && manifest.files[from] !== sha256) problems.push(`${here}: recorded hash isn't ${tag}'s ${from}. ${fixFor(here)}`);
+      }
+    }
+    const source = entries.filter(([, { from }]) => !fromDist(from));
+    if (source.length) {
+      const tree = await at(tag);
+      for (const [here, { from, sha256 }] of source) {
+        let bytes;
+        try { bytes = tree.bytes(from); } catch { problems.push(`${here}: ${tag} has no ${from}. ${fixFor(here)}`); continue; }
+        if (sha(bytes) !== sha256) problems.push(`${here}: recorded hash isn't ${tag}'s ${from}. ${fixFor(here)}`);
+      }
+    }
+    return problems;
+  };
   if (cmd === "update") {
-    const kept = keepCases ? Object.fromEntries(Object.entries(recorded.files).filter(([here, entry]) => here.endsWith(".cases.json") && entry.coreTag)) : {};
+    const kept = keepCases ? Object.fromEntries(Object.entries(recorded.files).filter(([here, entry]) => isCases(here) && entry.coreTag)) : {};
     if (keepCases) {
-      // Verify the old release before retaining its claim; a new record must never bless edited cases.
-      const status = await main(["check"], { root, loadCore: at, request, log: () => {}, error });
-      if (status) return status;
+      // Only the files that stay must be right, so this can repair any other. A new record must never bless edited cases.
+      const problems = [];
+      for (const here of Object.keys(MAP).filter(isCases)) if (!recorded.files[here]) problems.push(`${here}: not recorded, so its release isn't known. Fix: record the release it came from, or move every case file with node scripts/provenance.mjs update ${tag}`);
+      for (const [here, { from, sha256, coreTag }] of Object.entries(kept)) {
+        if (from !== MAP[here]) { problems.push(`${here}: recorded from ${from}, not ${MAP[here]}. ${fixFor(here)}`); continue; }
+        let bytes;
+        try { bytes = readFileSync(join(root, here)); } catch { problems.push(`${here}: missing. ${fixFor(here)}`); continue; }
+        if (sha(bytes) !== sha256) problems.push(edited(here, coreTag, from));
+      }
+      for (const release of new Set(Object.values(kept).map((entry) => entry.coreTag))) problems.push(...await atRelease(release, Object.entries(kept).filter(([, entry]) => entry.coreTag === release)));
+      for (const p of problems) error(`provenance: ${p}`);
+      if (problems.length) return 1;
     }
     const core = await at(tag);
     const { commit } = core;
@@ -175,14 +217,14 @@ export async function main(args, {
       rmSync(dir, { recursive: true, force: true });
     }
   } else {
-    const fix = `Fix: node scripts/provenance.mjs update ${recorded.coreTag}`;
+    const fix = `Fix: ${command(recorded.coreTag)}`;
     const problems = [];
     const core = await at(recorded.coreTag);
     const folders = Object.keys(MAP).filter((k) => k.endsWith("/"));
     for (const [here, from] of Object.entries(MAP)) {
       if (!here.endsWith("/")) {
         if (!recorded.files[here]) problems.push(`${here}: not recorded. ${fix}`);
-        else if (recorded.files[here].from !== from) problems.push(`${here}: recorded from ${recorded.files[here].from}, not ${from}. ${fix}`);
+        else if (recorded.files[here].from !== from) problems.push(`${here}: recorded from ${recorded.files[here].from}, not ${from}. ${fixFor(here)}`);
         continue;
       }
       // Unpinned folder entries follow the default tag; pinned entries are checked against their own release below.
@@ -199,31 +241,14 @@ export async function main(args, {
     for (const here of Object.keys(recorded.files)) if (!MAP[here] && !folders.some((f) => here.startsWith(f))) problems.push(`${here}: recorded but not vendored by this script. ${fix}`);
     for (const [here, { from, sha256, coreTag = recorded.coreTag }] of Object.entries(recorded.files)) {
       let bytes;
-      try { bytes = readFileSync(join(root, here)); } catch { problems.push(`${here}: missing. ${fix}`); continue; }
-      if (sha(bytes) !== sha256) problems.push(`${here}: differs from ${coreTag}'s ${from}. Vendored files are never edited. Fix: change core, release it, then update.`);
+      try { bytes = readFileSync(join(root, here)); } catch { problems.push(`${here}: missing. ${fixFor(here)}`); continue; }
+      if (sha(bytes) !== sha256) problems.push(edited(here, coreTag, from));
     }
     if (core.commit !== recorded.coreCommit) problems.push(`${recorded.coreTag} points at ${core.commit}, not the recorded ${recorded.coreCommit}. ${fix}`);
     const tags = new Set([recorded.coreTag, ...Object.values(recorded.files).map((entry) => entry.coreTag ?? recorded.coreTag)]);
     for (const tag of tags) {
       const entries = Object.entries(recorded.files).filter(([, entry]) => (entry.coreTag ?? recorded.coreTag) === tag);
-      if (entries.some(([, { from }]) => fromDist(from))) {
-        const url = `https://github.com/${CORE}/releases/download/${tag}/dist-manifest.json`;
-        const response = await request(url);
-        if (!response.ok) problems.push(`${url}: ${response.status}. Fix: is ${tag} released? Run node scripts/provenance.mjs update <released core tag>.`);
-        else {
-          const manifest = await response.json();
-          for (const [here, { from, sha256 }] of entries) if (fromDist(from) && manifest.files[from] !== sha256) problems.push(`${here}: recorded hash isn't ${tag}'s ${from}. ${fix}`);
-        }
-      }
-      const source = entries.filter(([, { from }]) => !fromDist(from));
-      if (source.length) {
-        const tree = await at(tag);
-        for (const [here, { from, sha256 }] of source) {
-          let bytes;
-          try { bytes = tree.bytes(from); } catch { problems.push(`${here}: ${tag} has no ${from}. ${fix}`); continue; }
-          if (sha(bytes) !== sha256) problems.push(`${here}: recorded hash isn't ${tag}'s ${from}. ${fix}`);
-        }
-      }
+      problems.push(...await atRelease(tag, entries));
     }
     for (const p of problems) error(`provenance: ${p}`);
     if (problems.length) return 1;

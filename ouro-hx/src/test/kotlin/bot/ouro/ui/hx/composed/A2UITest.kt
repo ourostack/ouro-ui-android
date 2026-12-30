@@ -5,6 +5,7 @@
 package bot.ouro.ui.hx.composed
 
 import bot.ouro.ui.actions.OuroPressOrigin
+import bot.ouro.ui.hx.CoreRelease
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -48,7 +49,7 @@ class A2UITest {
 
     @Test
     fun each_case_resolves_to_its_expect() {
-        for (name in caseNames) {
+        for (name in caseNames.filterNot { CoreRelease.waits("vendor/core/composed/cases/$it") }) {
             val c = case(name)
             val got = OuroA2UI.resolveMessages(catalogs.getValue(c["catalog"] as String), c["messages"]).toJson()
             assertEquals(name, ComposedJson.stringify(c["expect"]), ComposedJson.stringify(got))
@@ -58,7 +59,7 @@ class A2UITest {
 
     @Test
     fun each_tree_a_case_gives_passes_the_tree_validator() {
-        for (name in caseNames) {
+        for (name in caseNames.filterNot { CoreRelease.waits("vendor/core/composed/cases/$it") }) {
             val c = case(name)
             val cat = catalogs.getValue(c["catalog"] as String)
             for (s in OuroA2UI.resolveMessages(cat, c["messages"]).surfaces) {

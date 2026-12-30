@@ -204,7 +204,47 @@ test("keeping unrecorded or edited cases fails before changing the checkout", as
   delete f.record.files[CASES];
   f.save();
   assert.equal(await f.run("update", NEXT, "--keep-cases"), 1);
-  assert.match(f.errors.join("\n"), /not recorded\. Fix: node scripts\/provenance\.mjs update v1\.0\.0/);
+  assert.match(f.errors.join("\n"), /app-host\.cases\.json: not recorded, so its release isn't known/);
+});
+
+test("while a case file is held, every fix check prints keeps it there, and running it repairs the rest", async (t) => {
+  const f = fixture(t);
+  assert.equal(await f.run("update", NEXT, "--keep-cases"), 0);
+  const record = f.read();
+  record.files[HOST].sha256 = hash("wrong");
+  f.put(HOST, "wrong");
+  rmSync(join(f.root, SOURCE));
+  delete record.files["vendor/core/ouro-turn.mts"];
+  f.put("core-provenance.json", JSON.stringify(record));
+  assert.equal(await f.run("check"), 1);
+  const updates = f.errors.join("\n").match(/provenance\.mjs update .*/g)!;
+  assert.ok(updates.length >= 3);
+  for (const line of updates) assert.match(line, /^provenance\.mjs update v1\.1\.0 --keep-cases$/);
+  assert.equal(await f.run("update", NEXT, "--keep-cases"), 0);
+  assert.equal(await f.run("check"), 0);
+  assert.equal(f.read().files[CASES].coreTag, OLD);
+});
+
+test("a held case file that is itself wrong is never kept, and its fix doesn't move the others", async (t) => {
+  for (const break_ of [
+    (f: ReturnType<typeof fixture>, record: any) => f.put(CASES, "edited"),
+    (f: ReturnType<typeof fixture>, record: any) => { f.put(CASES, "edited"); record.files[CASES].sha256 = hash("edited"); },
+    (f: ReturnType<typeof fixture>, record: any) => { record.files[CASES].from = "dist/hx/turn.cases.json"; },
+    (f: ReturnType<typeof fixture>) => rmSync(join(f.root, CASES)),
+  ]) {
+    const f = fixture(t);
+    assert.equal(await f.run("update", NEXT, "--keep-cases"), 0);
+    const record = f.read();
+    break_(f, record);
+    f.put("core-provenance.json", JSON.stringify(record));
+    for (const args of [["check"], ["update", NEXT, "--keep-cases"]]) {
+      f.errors.length = 0;
+      assert.equal(await f.run(...args), 1);
+      assert.match(f.errors.join("\n"), /app-host\.cases\.json/);
+      assert.doesNotMatch(f.errors.join("\n"), /provenance\.mjs update/);
+    }
+    assert.deepEqual(f.read(), record);
+  }
 });
 
 test("invalid arguments fail with the existing command and its supported option", async (t) => {

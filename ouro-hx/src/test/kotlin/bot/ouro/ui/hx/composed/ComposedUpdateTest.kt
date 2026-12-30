@@ -3,6 +3,7 @@
 // how the person's answers carry across an update, as web's ComposedSurface carries them.
 package bot.ouro.ui.hx.composed
 
+import bot.ouro.ui.hx.CoreRelease
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -31,7 +32,7 @@ class ComposedUpdateTest {
     @Test
     fun every_update_case_core_gives_ends_as_its_expect_says_and_an_invalid_one_gives_only_problems() {
         assertTrue("core has five update cases", updates.size >= 5)
-        for ((name, c) in updates) {
+        for ((name, c) in updates.filterNot { CoreRelease.waits("vendor/core/composed/updates/${it.first}") }) {
             val cat = catalogs[c["catalog"]] ?: error("$name names an unknown catalog")
             val before = json(c)
             @Suppress("UNCHECKED_CAST")

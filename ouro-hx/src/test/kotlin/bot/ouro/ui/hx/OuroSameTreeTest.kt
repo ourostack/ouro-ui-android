@@ -20,7 +20,11 @@ class OuroSameTreeTest {
     }
 
     @Test
-    fun the_settings_are_core_s() = assertEquals(file["settings"], OuroSameTree.SETTINGS.map { it.id })
+    fun the_settings_are_core_s() {
+        // The settings here come from the themes in OuroTokens.kt, which moves with core.
+        CoreRelease.assumeSame(CoreRelease.THEMES, CoreRelease.TOKENS)
+        assertEquals(file["settings"], OuroSameTree.SETTINGS.map { it.id })
+    }
 
     @Test
     fun every_case_has_core_s_differences() {
