@@ -48,16 +48,17 @@ panel() { # <case> <button> [touch]: by keyboard unless touch, when nothing has 
   spoken > "$EV/speech-$1.txt"; adb logcat -d | grep -E OuroFocus >> "$EV/focus-calls.txt"
 }
 adb logcat -G 16M
-pass=0; fail=0
+pass=0; fail=0; extra=0
 want="Edit recipe"$'\n'"Editing, Lemon orzo, Edit box, Title"$'\n'"Change the title and the notes."
 for i in $(seq -w 1 100); do
   panel dialog "Edit recipe"
   adb logcat -d -v threadtime | gzip > "$EV/dialog-$i.log.gz"
   cp "$EV/speech-dialog.txt" "$EV/speech-dialog-$i.txt"
   if [ "$(head -3 "$EV/speech-dialog.txt")" = "$want" ]; then pass=$((pass + 1)); r=ok; else fail=$((fail + 1)); r=BAD; fi
-  echo "run $i $r: $(head -3 "$EV/speech-dialog.txt" | paste -sd'|')"
+  n=$(adb logcat -d | grep -c "TYPE_VIEW_FOCUSED.*ClassName: null" || true); extra=$((extra + n))
+  echo "run $i $r extra=$n: $(head -3 "$EV/speech-dialog.txt" | paste -sd'|')"
 done
-echo "dialog case: $pass passed, $fail failed"
+echo "dialog case: $pass passed, $fail failed, $extra focus events from the window itself"
 exit $((fail > 0))
 panel dialog "Edit recipe"; panel confirm "Delete recipe"; panel confirm-touch "Delete recipe" touch; panel sheet "Save to cookbook"
 adb shell am force-stop bot.ouro.shop; sleep 1
