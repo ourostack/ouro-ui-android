@@ -111,7 +111,7 @@ class HardCutTest {
             IntArray(width * height) { p ->
                 val x = p % width
                 val y = p / width
-                color(if (n < 4 || x >= side || y >= side) 245 else if (varied && (x / 4 + y / 4) % 2 == 0) 90 else 150)
+                color(if (n < 4 || x >= side || y >= side) 245 else if (varied && (x / 4 + y / 4) % 2 == 0) 100 else 150)
             }
         }
         assertEquals(true, changed(square(20, varied = true)))
