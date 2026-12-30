@@ -483,17 +483,19 @@ assertEquals(PicturesMoveOnResult.Checked, result)
 **Look at the result, because the check can pass without judging a picture:**
 
 - `Checked`: something as big as a picture changed, and no picture hard cut.
-- `NoPictureChanged`: only something smaller changed, such as words.
+- `NoPictureChanged`: only something that isn't a picture changed, such as words, a button's colour or dark mode.
 - `AnimationsDisabled`: Android's animator duration scale is zero, so everything may change at once. Many CI emulators start that way: with `reactivecircus/android-emulator-runner`, set `disable-animations: false`.
 
-It needs Android 8 (API 26) or later, and steps the Compose test clock a frame at a time. It fails with "could not check" when nothing was drawn differently, when the Compose root changes size, or when the action itself moves the clock past the change, as a long press or a slow swipe does.
+It needs Android 8 (API 26) or later. It steps the Compose test clock a frame at a time and watches for 0.7 seconds after the action, so a picture replaced later than that isn't seen. It fails with "could not check" when nothing was drawn differently, when the Compose root changes size, or when the action itself moves the clock past the change, as a long press or a slow swipe does.
 
-These may change at once: words, a selection or a toggle, another tab or page, a picture arriving where a blank was, and most of the screen (60% or more), as when dark mode turns on.
+These may change at once: words, a selection or a toggle, another tab or page, a picture arriving where a blank was, dark mode turning on or off, and most of the screen (60% or more).
 
 Limits:
 
-- A picture smaller than 80 dp across or down, one that covers most of the screen, two that look very alike, and one that never stops moving can hard cut unseen.
-- It sees one Compose root. It doesn't see video or other `SurfaceView`s, and it can't run while a dialog or popup is open.
+- These can hard cut unseen: a picture smaller than 80 dp across or down, one that covers most of the screen, one that is nearly all one colour, one whose near-white backdrop turns near-black, two that look very alike, and one that never stops moving.
+- A picture that Compose rebuilds together with most of what is around it counts as another page.
+- Pause any video first. A scene change in one can be reported as a hard cut.
+- It sees one Compose root, and it can't run while a dialog or popup is open.
 - Images that load and animations outside Compose don't follow the test clock, so wait for them before the check.
 
 ## What CI proves

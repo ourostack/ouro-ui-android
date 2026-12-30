@@ -16,9 +16,16 @@ internal data class PictureThing(
     val top: Float,
     val right: Float,
     val bottom: Float,
-    val selected: Boolean? = null,
+    val choice: Choice = Choice.Off,
+    /** A tab, or something inside one, such as its label. */
     val tab: Boolean = false,
+    /** Stays the same while Compose keeps the element, whatever it shows. */
+    val id: Int? = null,
+    /** False for an element that is only here so that a selection on it can be seen. */
+    val named: Boolean = true,
 )
+
+internal enum class Choice { Off, On, Partly }
 
 internal data class PictureCut(
     val frame: Int,
@@ -70,22 +77,54 @@ private class PictureCutClassifier(
         val maxY: Int,
     )
 
+    /** [area] is what the whole change covers, in dp². [parts] leaves out surfaces that turned dark or light. */
+    private class Change(val area: Double, val parts: List<Part>)
+
     private fun gap(a: Int, b: Int) = frames[b].millis.toDouble() - frames[a].millis.toDouble()
 
-    private fun different(a: Int, b: Int, limit: Int): Boolean =
-        abs((a shr 16 and 255) - (b shr 16 and 255)) > limit ||
-            abs((a shr 8 and 255) - (b shr 8 and 255)) > limit ||
-            abs((a and 255) - (b and 255)) > limit
+    private fun distance(a: Int, b: Int): Int =
+        max(abs((a shr 16 and 255) - (b shr 16 and 255)),
+            max(abs((a shr 8 and 255) - (b shr 8 and 255)), abs((a and 255) - (b and 255))))
 
-    /** Whether anything as big as a button was ever other than it was at the start. */
+    private fun different(a: Int, b: Int, limit: Int): Boolean = distance(a, b) > limit
+
+    /** How far a pixel that changed at frame [i] may drift and still count as held, so a ripple over it hides nothing. */
+    private fun drift(i: Int, pixel: Int): Int = max(12, distance(frames[i - 1].pixels[pixel], frames[i].pixels[pixel]) * 3 / 10)
+
+    /** Whether anything that could be judged as a picture was ever other than it was at the start. */
     fun pictureChanged(): Boolean {
         val first = frames.first().pixels
-        return frames.any { frame -> first.indices.count { different(first[it], frame.pixels[it], 24) } * area >= 1600 }
+        return frames.drop(1).any { frame ->
+            val mask = BooleanArray(first.size) { different(first[it], frame.pixels[it], 24) }
+            solid(withoutSurfaces(mask, first, frame.pixels)).any {
+                isBigEnough(it) && (isPicture(first, it) || isPicture(frame.pixels, it))
+            }
+        }
+    }
+
+    private fun isBigEnough(part: Part) =
+        part.pixels.size * area >= 3200 && boxWidth(part) >= 80 && boxHeight(part) >= 80
+
+    /** Leaves out flat surfaces that went from light to dark or back, as dark mode does, so what they surround is judged alone. */
+    private fun withoutSurfaces(mask: BooleanArray, before: IntArray, after: IntArray): BooleanArray {
+        fun light(color: Int) = min(color shr 16 and 255, min(color shr 8 and 255, color and 255)) >= 200
+        fun dark(color: Int) = max(color shr 16 and 255, max(color shr 8 and 255, color and 255)) <= 72
+        fun bin(color: Int) = ((color shr 21 and 7) * 8 + (color shr 13 and 7)) * 8 + (color shr 5 and 7)
+        val rest = mask.copyOf()
+        while (true) {
+            val turned = rest.indices.filter {
+                rest[it] && (light(before[it]) && dark(after[it]) || dark(before[it]) && light(after[it]))
+            }.groupBy { bin(before[it]) * 512 + bin(after[it]) }.values.maxByOrNull { it.size } ?: return rest
+            if (turned.size * 2 < rest.count { it }) return rest
+            turned.forEach { rest[it] = false }
+        }
     }
 
     fun find(): List<PictureCut> {
-        val parts = mutableMapOf<Int, List<Part>>()
+        val changes = mutableMapOf<Int, Change>()
         for (i in 1 until frames.lastIndex) {
+            // A film that begins during a fade could show only its last step.
+            if (gap(0, i - 1) < 100) continue
             val before = frames[i - 1].pixels
             val after = frames[i].pixels
             val mask = BooleanArray(before.size) { different(before[it], after[it], 24) }
@@ -94,7 +133,7 @@ private class PictureCutClassifier(
             fun keep(j: Int, reference: IntArray) {
                 val other = frames[j].pixels
                 for (p in mask.indices) {
-                    if (mask[p] && different(reference[p], other[p], 12)) mask[p] = false
+                    if (mask[p] && different(reference[p], other[p], drift(i, p))) mask[p] = false
                 }
             }
             for (j in i - 2 downTo 0) {
@@ -103,16 +142,20 @@ private class PictureCutClassifier(
             for (j in i + 1..frames.lastIndex) {
                 if (j == i + 1 || gap(i, j) <= 100) keep(j, after) else break
             }
-            if (mask.count { it } * area >= 1600) parts[i] = solid(mask)
+            if (mask.count { it } * area < 1600) continue
+            changes[i] = Change(
+                solid(mask).sumOf { boxWidth(it).toDouble() * boxHeight(it) },
+                solid(withoutSurfaces(mask, before, after)),
+            )
         }
 
         val result = mutableListOf<PictureCut>()
-        for ((i, candidates) in parts) {
-            val whole = candidates.sumOf { boxWidth(it).toDouble() * boxHeight(it) }
-            if (whole >= 0.6 * screenDp || anotherPage(i)) continue
-            val sure = gap(i - 1, i) <= 75 && (i == 1 || gap(i - 2, i - 1) <= 120) && gap(i, i + 1) <= 120
-            for (part in candidates) {
-                if (part.pixels.size * area < 3200 || boxWidth(part) < 80 || boxHeight(part) < 80 ||
+        val parts = changes.mapValues { it.value.parts }
+        for ((i, change) in changes) {
+            if (change.area >= 0.6 * screenDp || anotherPage(i)) continue
+            val sure = gap(i - 1, i) <= 75 && gap(i - 2, i - 1) <= 120 && gap(i, i + 1) <= 120
+            for (part in change.parts) {
+                if (!isBigEnough(part) ||
                     !isPicture(frames[i - 1].pixels, part) || !isPicture(frames[i].pixels, part) ||
                     !isKept(part, i) || isEdge(part, i, parts) || selectionChanged(part, i)
                 ) continue
@@ -208,7 +251,7 @@ private class PictureCutClassifier(
 
     private fun isKept(part: Part, i: Int): Boolean {
         fun same(a: Int, b: Int): Double =
-            part.pixels.count { !different(frames[a].pixels[it], frames[b].pixels[it], 12) }.toDouble() / part.pixels.size
+            part.pixels.count { !different(frames[a].pixels[it], frames[b].pixels[it], drift(i, it)) }.toDouble() / part.pixels.size
 
         var last = i
         for (j in i + 1..frames.lastIndex) {
@@ -261,16 +304,22 @@ private class PictureCutClassifier(
         max(max(abs(a.left - b.left), abs(a.top - b.top)),
             max(abs(a.right - b.right), abs(a.bottom - b.bottom)))
 
+    private fun sameThing(a: PictureThing, b: PictureThing) = a.key == b.key || a.id != null && a.id == b.id
+
+    /** Something scrolled out of view has no size, and all of those would seem to be in one place. */
+    private fun samePlace(a: PictureThing, b: PictureThing) =
+        a.right > a.left && a.bottom > a.top && distance(a, b) <= if (a.key == b.key) 8f else 2f
+
     private fun anotherPage(i: Int): Boolean {
         val before = frames[i - 1].things
         val after = frames[i].things
-        if (before.filter { it.tab && it.selected == true }.map { it.key } !=
-            after.filter { it.tab && it.selected == true }.map { it.key }
+        if (before.filter { it.tab && it.choice == Choice.On }.map { it.key } !=
+            after.filter { it.tab && it.choice == Choice.On }.map { it.key }
         ) return true
-        val page = before.filterNot { it.tab }
-        val later = after.filterNot { it.tab }
+        val page = before.filter { it.named && !it.tab }
+        val later = after.filter { it.named && !it.tab }
         return page.size > 1 && page.count { one ->
-            later.any { distance(one, it) <= if (one.key == it.key) 8f else 2f }
+            later.any { one.id != null && one.id == it.id || samePlace(one, it) }
         } * 2 < page.size
     }
 
@@ -286,8 +335,7 @@ private class PictureCutClassifier(
             val thingArea = (one.right - one.left) * (one.bottom - one.top)
             middleX >= one.left && middleX <= one.right && middleY >= one.top && middleY <= one.bottom &&
                 thingArea > 0 && thingArea <= 4 * size && frames[i].things.any {
-                    it.key == one.key && one.selected != null && it.selected != null &&
-                        one.selected != it.selected && distance(one, it) <= 8
+                    sameThing(one, it) && one.choice != it.choice && distance(one, it) <= 8
                 }
         }
     }

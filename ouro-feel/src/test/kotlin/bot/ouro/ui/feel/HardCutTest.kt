@@ -54,16 +54,16 @@ class HardCutTest {
     }
 
     @Test fun `selection and tab changes are not cuts`() {
-        val card = PictureThing("card", 40f, 40f, 200f, 200f, selected = false)
+        val card = PictureThing("card", 40f, 40f, 200f, 200f)
         val result = cuts(film(
             at = { picture(if (it < 4) 0f else 1f) },
-            things = { listOf(card.copy(selected = it >= 4)) },
+            things = { listOf(card.copy(choice = if (it >= 4) Choice.On else Choice.Off)) },
         ))
         assertTrue(result.isEmpty())
-        val tab = PictureThing("tab", 0f, 360f, 80f, 400f, selected = false, tab = true)
+        val tab = PictureThing("tab", 0f, 360f, 80f, 400f, tab = true)
         assertTrue(cuts(film(
             at = { picture(if (it < 4) 0f else 1f) },
-            things = { listOf(tab.copy(selected = it >= 4)) },
+            things = { listOf(tab.copy(choice = if (it >= 4) Choice.On else Choice.Off)) },
         )).isEmpty())
     }
 
@@ -105,12 +105,86 @@ class HardCutTest {
         assertTrue(judgePictures(width, height, 200f, 200f, 40_000f, alone).cuts.isEmpty())
     }
 
-    @Test fun `only a change as big as a button counts as a picture changing`() {
-        fun changed(side: Int) = judgePictures(width, height, 400f, 400f, 160_000f, film { n ->
-            IntArray(width * height) { p -> color(if (n >= 4 && p % width < side && p / width < side) 0 else 245) }
-        }).pictureChanged
-        assertEquals(false, changed(9))
-        assertEquals(true, changed(10))
+    @Test fun `only a change that could be a picture counts as one changing`() {
+        fun changed(at: (Int) -> IntArray) = judgePictures(width, height, 400f, 400f, 160_000f, film(at = at)).pictureChanged
+        fun square(side: Int, varied: Boolean): (Int) -> IntArray = { n ->
+            IntArray(width * height) { p ->
+                val x = p % width
+                val y = p / width
+                color(if (n < 4 || x >= side || y >= side) 245 else if (varied && (x / 4 + y / 4) % 2 == 0) 90 else 150)
+            }
+        }
+        assertEquals(true, changed(square(20, varied = true)))
+        assertEquals(false, changed(square(18, varied = true)))
+        assertEquals(false, changed(square(40, varied = false)))
+    }
+
+    /** A 90 by 50 card on a grey screen, around a 40 by 40 photo. */
+    private fun card(dark: Boolean, photo: Float): IntArray {
+        val shown = picture(photo)
+        return IntArray(width * height) { p ->
+            val x = p % width
+            val y = p / width
+            if (x in 10 until 50 && y in 10 until 50) shown[p]
+            else color(if (x !in 5 until 95 || y !in 5 until 55) 128 else if (dark) 20 else 250)
+        }
+    }
+
+    @Test fun `a card turning dark or light around a photo passes, unless the photo is replaced too`() {
+        for (toDark in listOf(true, false)) {
+            fun turned(replaced: Boolean) = cuts(film { n ->
+                card(dark = (n >= 4) == toDark, photo = if (replaced && n >= 4) 1f else 0f)
+            })
+            assertTrue("to dark: $toDark", turned(replaced = false).isEmpty())
+            assertEquals("to dark: $toDark", 1, turned(replaced = true).size)
+        }
+    }
+
+    @Test fun `a ripple over a picture hides no cut and is none itself`() {
+        fun rippled(n: Int, amount: Float) = picture(amount).also { image ->
+            val alpha = when (n) { 4 -> 0.12f; 5 -> 0.08f; 6 -> 0.04f; else -> 0f }
+            for (y in 10 until 50) for (x in 10 until 50) {
+                val p = y * width + x
+                image[p] = color(((image[p] and 255) * (1 - alpha)).toInt())
+            }
+        }
+        assertEquals(1, cuts(film { rippled(it, if (it < 4) 0f else 1f) }).size)
+        assertTrue(cuts(film { rippled(it, 1f) }).isEmpty())
+        assertTrue(cuts(film { rippled(it, ((it - 3) / 5f).coerceIn(0f, 1f)) }).isEmpty())
+    }
+
+    private fun pageCuts(before: List<PictureThing>, after: List<PictureThing>) = cuts(film(
+        at = { picture(if (it < 4) 0f else 1f) },
+        things = { if (it < 4) before else after },
+    ))
+
+    @Test fun `another page passes whatever its tabs are called and however much is out of view`() {
+        fun row(name: String, top: Float, id: Int) = PictureThing(name, 40f, top, 200f, top + 20, id = id)
+        val photo = PictureThing("photo", 40f, 40f, 200f, 200f, id = 1)
+        val labels = (0..4).map { PictureThing("Tab $it", it * 80f, 370f, it * 80f + 60, 390f, tab = true, id = 100 + it) }
+        val list = listOf(photo, row("a", 210f, 2), row("b", 240f, 3), row("c", 270f, 4))
+        val detail = listOf(photo.copy(id = 11), PictureThing("title", 210f, 40f, 380f, 80f, id = 12))
+        assertTrue(pageCuts(list + labels, detail + labels).isEmpty())
+
+        fun hidden(name: String, id: Int) = PictureThing(name, 0f, 0f, 0f, 0f, id = id)
+        assertTrue(pageCuts(list + (0..7).map { hidden("row $it", 20 + it) }, detail + hidden("more", 40)).isEmpty())
+    }
+
+    @Test fun `new captions of any length do not make it another page`() {
+        fun caption(name: String, top: Float, width: Float, id: Int) = PictureThing(name, 40f, top, 40 + width, top + 20, id = id)
+        val photo = PictureThing("Rex", 40f, 40f, 200f, 200f, id = 1)
+        val before = listOf(photo, caption("Rex", 210f, 30f, 2), caption("Pug", 230f, 30f, 3), caption("2", 250f, 10f, 4))
+        val after = listOf(photo.copy(key = "Bartholomew"), caption("Bartholomew", 210f, 120f, 2),
+            caption("Old English Sheepdog", 230f, 200f, 3), caption("Eleven", 270f, 60f, 4))
+        assertEquals(1, pageCuts(before, after).size)
+    }
+
+    @Test fun `every change of choice may change at once`() {
+        val card = PictureThing("card", 40f, 40f, 200f, 200f)
+        for (one in Choice.entries) for (other in Choice.entries) {
+            assertEquals("$one to $other", if (one == other) 1 else 0,
+                pageCuts(listOf(card.copy(choice = one)), listOf(card.copy(choice = other))).size)
+        }
     }
 
     @Test fun `dark surroundings do not hide a cut`() {

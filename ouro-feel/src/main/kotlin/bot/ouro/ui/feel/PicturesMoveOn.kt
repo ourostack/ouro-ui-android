@@ -19,11 +19,13 @@ import androidx.test.platform.app.InstrumentationRegistry
 import kotlin.math.max
 import kotlin.math.roundToInt
 
+private const val FRAMES_AFTER = 45
+
 enum class PicturesMoveOnResult {
     /** Something as big as a picture changed, and no picture hard cut. */
     Checked,
 
-    /** Only something smaller than a picture changed, such as words, so no picture was judged. */
+    /** Only something that isn't a picture changed, such as words, a flat colour or dark mode, so no picture was judged. */
     NoPictureChanged,
 
     /** Android's animations are off, so everything may change at once and nothing was judged. */
@@ -31,7 +33,8 @@ enum class PicturesMoveOnResult {
 }
 
 /**
- * Films the Compose root before and after [action], advancing the test clock one frame at a time.
+ * Films the Compose root before [action] and for 0.7 s of the test clock after it, one frame at a time. A change that
+ * comes later isn't seen.
  * Fails when a picture hard cuts to another, and when it could not check: nothing was drawn differently, the root
  * changed size, or [action] moved the clock past the change, as a long press or a slow swipe does.
  */
@@ -77,25 +80,22 @@ fun ComposeTestRule.assertPicturesMoveOn(action: () -> Unit): PicturesMoveOnResu
             val pixels = IntArray(w * h)
             small.getPixels(pixels, 0, w, 0, 0, w, h)
             if (small !== bitmap) small.recycle()
-            val things = onAllNodes(SemanticsMatcher("named or selected") {
-                it.config.getOrNull(SemanticsProperties.TestTag) != null ||
-                    it.config.getOrNull(SemanticsProperties.ContentDescription) != null ||
-                    it.config.getOrNull(SemanticsProperties.Text) != null ||
-                    it.config.chosen() != null
-            }, useUnmergedTree = true).fetchSemanticsNodes().map { node ->
+            val things = onAllNodes(SemanticsMatcher("anything") { true }, useUnmergedTree = true).fetchSemanticsNodes().map { node ->
                 val config = node.config
                 val bounds = node.boundsInRoot
+                val name = config.getOrNull(SemanticsProperties.TestTag)
+                    ?: config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString()
+                    ?: config.getOrNull(SemanticsProperties.Text)?.joinToString()
                 PictureThing(
-                    key = config.getOrNull(SemanticsProperties.TestTag)
-                        ?: config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString()
-                        ?: config.getOrNull(SemanticsProperties.Text)?.joinToString()
-                        ?: "node:${node.id}",
+                    key = name ?: "node:${node.id}",
                     left = bounds.left / density,
                     top = bounds.top / density,
                     right = bounds.right / density,
                     bottom = bounds.bottom / density,
-                    selected = config.chosen(),
-                    tab = config.getOrNull(SemanticsProperties.Role) == Role.Tab,
+                    choice = config.choice(),
+                    tab = generateSequence(node) { it.parent }.any { it.config.getOrNull(SemanticsProperties.Role) == Role.Tab },
+                    id = node.id,
+                    named = name != null,
                 )
             }
             frames += PictureFrame(clock.currentTime, pixels, things)
@@ -105,7 +105,7 @@ fun ComposeTestRule.assertPicturesMoveOn(action: () -> Unit): PicturesMoveOnResu
             capture()
         }
         action()
-        repeat(45) {
+        repeat(FRAMES_AFTER) {
             clock.advanceTimeByFrame()
             capture()
         }
@@ -136,8 +136,12 @@ fun ComposeTestRule.assertPicturesMoveOn(action: () -> Unit): PicturesMoveOnResu
 private fun PictureCut.place() =
     "(${left.roundToInt()}, ${top.roundToInt()})–(${right.roundToInt()}, ${bottom.roundToInt()}) dp"
 
-private fun SemanticsConfiguration.chosen(): Boolean? =
-    getOrNull(SemanticsProperties.Selected) ?: getOrNull(SemanticsProperties.ToggleableState)?.let { it == ToggleableState.On }
+private fun SemanticsConfiguration.choice(): Choice = when {
+    getOrNull(SemanticsProperties.Selected) == true -> Choice.On
+    getOrNull(SemanticsProperties.ToggleableState) == ToggleableState.On -> Choice.On
+    getOrNull(SemanticsProperties.ToggleableState) == ToggleableState.Indeterminate -> Choice.Partly
+    else -> Choice.Off
+}
 
 /** In pixels. The Compose root can be as small as the one picture a test shows, so it can't stand for the screen. */
 private fun ComposeTestRule.screenArea(context: Context): Float {

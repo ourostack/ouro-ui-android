@@ -85,7 +85,7 @@ jobs:
         run: cat ouro-hx/build/ouro/claims.md | tee -a "$GITHUB_STEP_SUMMARY" || echo "no claims report" >> "$GITHUB_STEP_SUMMARY"
       - name: Failed tests, in full
         if: ${{ failure() }}
-        run: grep -h -A4 '<failure' ouro-app/build/test-results/*/*.xml ouro-hx/build/test-results/*/*.xml | cut -c1-1500 || true
+        run: grep -h -A4 '<failure' ouro-app/build/test-results/*/*.xml ouro-hx/build/test-results/*/*.xml ouro-feel/build/test-results/*/*.xml | cut -c1-1500 || true
       - name: Core's conformance cases, per case
         if: ${{ !cancelled() }}
         run: node tools/case-results.mjs ouro-hx/build/test-results/*/TEST-bot.ouro.ui.hx.*CaseTest.xml | tee -a "$GITHUB_STEP_SUMMARY"
@@ -123,6 +123,7 @@ jobs:
             ouro-hx/build/ouro
             ouro-hx/build/reports/tests
             ouro-actions/build/reports/tests
+            ouro-feel/build/reports/tests
       - uses: actions/upload-artifact@v4
         with:
           name: maven
