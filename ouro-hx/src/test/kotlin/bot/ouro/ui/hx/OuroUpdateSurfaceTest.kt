@@ -248,11 +248,20 @@ class OuroUpdateSurfaceTest {
 
     @Test
     fun a_prominent_update_puts_its_button_beside_the_words_when_they_fit_at_a_phone_width() {
-        drawAt(390.dp, OuroUpdatePresentation.Prominent, at(OuroUpdateState.UpdateAvailable))
-        val words = bounds("Update 1.4 is available.")
-        val button = bounds("Download update")
+        val value = at(OuroUpdateState.Installed).copy(version = null)
+        drawAt(390.dp, OuroUpdatePresentation.Prominent, value)
+        val words = bounds(value.status)
+        val button = bounds("Done")
         assertTrue("the words and button do not overlap", words.right <= button.left)
         assertTrue("the button shares the words' row", button.top < words.bottom && words.top < button.bottom)
+    }
+
+    @Test
+    fun a_prominent_update_keeps_its_complete_status_before_wrapping_the_button_at_a_phone_width() {
+        drawAt(390.dp, OuroUpdatePresentation.Prominent, at(OuroUpdateState.UpdateAvailable))
+        val words = bounds("Update 1.4 is available.")
+        assertEquals("the status keeps its whole line, as on web", 22f, (words.bottom - words.top).value, 1f)
+        assertTrue(bounds("Download update").top >= words.bottom)
     }
 
     @Test
