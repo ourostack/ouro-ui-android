@@ -2,13 +2,16 @@
 // modal window that holds it, and the entrance. Nothing here is public; the three components are.
 package bot.ouro.ui.hx
 
+import android.view.View
+import android.view.ViewGroup
+import android.view.ViewTreeObserver
+import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -26,6 +29,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -34,12 +38,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
@@ -86,7 +88,6 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.zIndex
 import bot.ouro.ui.hx.tokens.OuroTokens
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 
 /** Why a Dialog or a Sheet closed: core's `close` event, with its reason. */
 enum class OuroCloseReason { CloseButton, OutsidePress, Escape, Drag }
@@ -229,30 +230,47 @@ internal fun OuroModalWindow(onEscape: () -> Unit, onOutside: (() -> Unit)?, ali
     ) {
         val view = LocalView.current
         SideEffect { (view.parent as? DialogWindowProvider)?.window?.setDimAmount(0f) }
+        DisposableEffect(view) {
+            val gained = TitleFirst(view)
+            view.viewTreeObserver.addOnWindowFocusChangeListener(gained)
+            onDispose { view.viewTreeObserver.removeOnWindowFocusChangeListener(gained) }
+        }
         val enter = rememberEnter()
         val inside = LocalView.current
-        // As a window gains focus, Android has a screen reader say whatever in it already holds focus, before the panel's title.
-        // Android puts focus on the first control as it first lays the window out, so nothing takes focus until the window has it.
-        var ready by remember { mutableStateOf(!keyboard) }
-        val window = LocalWindowInfo.current
         // Touch has no focus to move, and a text box that took it would bring up the keyboard unasked.
         LaunchedEffect(Unit) {
             if (!keyboard) return@LaunchedEffect
-            snapshotFlow { window.isWindowFocused }.first { it }
-            ready = true
-            withFrameNanos {}
             OuroFocusPlace.first(inside)
             withFrameNanos {}
             if (!OuroFocusPlace.held(inside)) OuroFocusPlace.first(inside)
         }
-        Box(Modifier.fillMaxSize().closesOnEscape(onEscape).then(if (ready) Modifier else NoFocusYet)) {
+        Box(Modifier.fillMaxSize().closesOnEscape(onEscape)) {
             Box(Modifier.fillMaxSize().alpha(enter).background(Color.Black.copy(alpha = 0.5f)).pointerInput(onOutside) { detectTapGestures { onOutside?.invoke() } })
             Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = alignment) { content(enter) }
         }
     }
 }
 
-private val NoFocusYet = Modifier.focusProperties { onEnter = { cancelFocusChange() } }.focusGroup()
+/**
+ * As a window gains focus, Android has a screen reader say whatever in it already holds focus, which can come before a panel's title.
+ * This drops that one event as the panel opens. The screen reader still goes to the control by itself, after the title. When the window
+ * gains focus again later the event is sent, since no title is read then.
+ */
+private class TitleFirst(private val view: View) : ViewTreeObserver.OnWindowFocusChangeListener {
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        val panel = view.parent as? ViewGroup
+        if (!hasFocus || panel == null) return
+        view.viewTreeObserver.removeOnWindowFocusChangeListener(this)
+        // Android sends the event right after this call, in the same turn of the main thread, so the posted line runs once it has.
+        panel.setAccessibilityDelegate(NoFocusEvent)
+        panel.post { panel.setAccessibilityDelegate(null) }
+    }
+
+    private object NoFocusEvent : View.AccessibilityDelegate() {
+        override fun onRequestSendAccessibilityEvent(host: ViewGroup, child: View, event: AccessibilityEvent) =
+            event.eventType != AccessibilityEvent.TYPE_VIEW_FOCUSED && super.onRequestSendAccessibilityEvent(host, child, event)
+    }
+}
 
 /** Escape in what this holds calls [onEscape]. */
 internal fun Modifier.closesOnEscape(onEscape: () -> Unit): Modifier = onPreviewKeyEvent { e ->

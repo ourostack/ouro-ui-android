@@ -1,20 +1,30 @@
-// As a window gains focus, Android has a screen reader say whatever in it already holds focus. A panel's title comes first only
-// when nothing in the panel has taken focus by then.
+// As a window gains focus, Android has a screen reader say whatever in it already holds focus, which can come before a panel's title.
+// A panel sends no such event as it opens, and still puts focus where it did.
 package bot.ouro.ui.hx
 
-import android.view.ViewTreeObserver
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.content.Context
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityManager
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -22,7 +32,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDialog
 
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w800dp-h1000dp")
@@ -30,35 +42,65 @@ class OuroPanelFocusTest {
     @get:Rule
     val rule = createComposeRule()
 
+    private val manager = shadowOf(ApplicationProvider.getApplicationContext<Context>().getSystemService(AccessibilityManager::class.java))
     private var open by mutableStateOf(false)
 
-    /** Whether something in the panel already held focus, each time its window gained it. */
-    private val held = mutableListOf<Boolean>()
-
     @Before
-    fun a_keyboard_is_in_use() = InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
-
-    @Composable
-    private fun Field() {
-        val view = LocalView.current
-        DisposableEffect(view) {
-            val gained = ViewTreeObserver.OnWindowFocusChangeListener { if (it) held += view.hasFocus() }
-            view.viewTreeObserver.addOnWindowFocusChangeListener(gained)
-            onDispose { view.viewTreeObserver.removeOnWindowFocusChangeListener(gained) }
-        }
-        BasicTextField("Lemon orzo", {}, Modifier.testTag("field"))
+    fun a_screen_reader_is_on() {
+        manager.setEnabledAccessibilityServiceList(listOf(AccessibilityServiceInfo()))
+        manager.setEnabled(true)
+        manager.setTouchExplorationEnabled(true)
+        touch(false)
     }
 
-    private fun opensWithFocusOnTheField(panel: @Composable () -> Unit) {
+    private fun touch(on: Boolean) = InstrumentationRegistry.getInstrumentation().setInTouchMode(on)
+
+    /** What Android had a screen reader say because the window gained focus. Compose's own focus events name a class; these don't. */
+    private fun fromTheWindow() = rule.runOnIdle {
+        manager.sentAccessibilityEvents.filter { it.eventType == AccessibilityEvent.TYPE_VIEW_FOCUSED && it.className == null }.map { it.text.joinToString() }
+    }
+
+    /** Opens [panel] and checks that its window's focus said nothing, and that coming back to the window later still says [control]. */
+    private fun opensQuietly(control: String, panel: @Composable () -> Unit) {
         rule.setContent { panel() }
         rule.runOnIdle { open = true }
-        rule.onNodeWithTag("field").assertIsFocused()
-        assertEquals("the panel held focus as its window gained it", listOf(false), rule.runOnIdle { held.toList() })
+        rule.waitForIdle()
+        assertEquals("said as the panel opened", emptyList<String>(), fromTheWindow())
+        val dialog = ShadowDialog.getLatestDialog()
+        rule.runOnIdle { dialog.windowFocus(false) }
+        rule.runOnIdle { dialog.windowFocus(true) }
+        assertEquals("said on coming back", listOf(control), fromTheWindow())
+    }
+
+    @Composable
+    private fun Field(tag: String, asks: Boolean = false) {
+        val requester = remember { FocusRequester() }
+        BasicTextField(tag, {}, Modifier.testTag(tag).focusRequester(requester))
+        if (asks) LaunchedEffect(Unit) { requester.requestFocus() }
     }
 
     @Test
-    fun a_dialog_holds_no_focus_until_its_window_has_it() = opensWithFocusOnTheField { OuroDialog(open, {}, "Edit recipe", description = "Change the title and the notes.", content = { Field() }) }
+    fun a_dialog_opened_by_keyboard() {
+        opensQuietly("Lemon orzo") { OuroDialog(open, {}, "Edit recipe", description = "Change the title and the notes.", content = { Field("Lemon orzo") }) }
+        rule.onNodeWithTag("Lemon orzo").assertIsFocused()
+    }
 
     @Test
-    fun a_sheet_holds_no_focus_until_its_window_has_it() = opensWithFocusOnTheField { OuroSheet(open, {}, "Edit recipe", content = { Field() }) }
+    fun a_sheet_opened_by_keyboard() {
+        opensQuietly("Lemon orzo") { OuroSheet(open, {}, "Edit recipe", content = { Field("Lemon orzo") }) }
+        rule.onNodeWithTag("Lemon orzo").assertIsFocused()
+    }
+
+    @Test
+    fun a_confirm_dialog_opened_by_keyboard() {
+        opensQuietly("Cancel") { OuroConfirmDialog(open, {}, {}, "Delete recipe?", "Delete") }
+        rule.onNode(isFocused()).assert(hasText("Cancel"))
+    }
+
+    @Test
+    fun a_dialog_opened_by_touch_whose_field_asks_for_focus() {
+        touch(true)
+        opensQuietly("Notes") { OuroDialog(open, {}, "Edit recipe", content = { Column { Field("Title"); Field("Notes", asks = true) } }) }
+        rule.onNodeWithTag("Notes").assertIsFocused()
+    }
 }

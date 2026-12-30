@@ -21,8 +21,10 @@ class FocusedDialog : ShadowDialog() {
         decor.viewTreeObserver.addOnGlobalLayoutListener(object : ViewTreeObserver.OnGlobalLayoutListener {
             override fun onGlobalLayout() {
                 decor.viewTreeObserver.removeOnGlobalLayoutListener(this)
-                Shadow.extract<ShadowViewRootImpl>(decor.parent).callWindowFocusChanged(true)
+                dialog.windowFocus(true)
             }
         })
     }
 }
+
+internal fun Dialog.windowFocus(has: Boolean) = Shadow.extract<ShadowViewRootImpl>(window!!.decorView.parent).callWindowFocusChanged(has)
