@@ -242,12 +242,16 @@ private fun HoldLaunchScreen(screen: HostScreen) {
                 return over
             }
         }
+        val drawAgain = Runnable { root.invalidate() }
         if (current == HostScreen.Nothing) {
             root.viewTreeObserver.addOnPreDrawListener(hold)
             // A held frame isn't drawn again by itself.
-            view.postDelayed({ root.invalidate() }, LAUNCH_SCREEN_MS)
+            view.postDelayed(drawAgain, LAUNCH_SCREEN_MS)
         }
-        onDispose { root.viewTreeObserver.removeOnPreDrawListener(hold) }
+        onDispose {
+            root.viewTreeObserver.removeOnPreDrawListener(hold)
+            view.removeCallbacks(drawAgain)
+        }
     }
 }
 
