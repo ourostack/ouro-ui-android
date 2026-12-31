@@ -125,6 +125,30 @@ class OuroScreenTest {
     }
 
     @Test
+    fun a_row_a_control_in_it_and_its_action_each_send_one_press() {
+        val calls = CopyOnWriteArrayList<Map<String, Any?>>()
+        val row = ComposedNode(
+            "maya", "Screen.Item",
+            mapOf("title" to "Maya", "description" to "6 minutes ago", "pressable" to true, "actions" to listOf("react")),
+            listOf(button("react", "React"), ComposedNode("said", "Text", mapOf("text" to "A quiet one."), emptyList()), button("like", "Like")),
+        )
+        compose.setContent { OuroTheme { OuroScreen(catalog, row, onEvent = { calls += it.message }) } }
+        for ((index, words) in listOf("Maya", "A quiet one.", "Like", "React").withIndex()) {
+            compose.onNodeWithText(words, useUnmergedTree = true).performTouchInput { click() }
+            await { calls.size == index + 1 }
+        }
+        for ((index, words) in listOf("Maya", "Like", "React").withIndex()) {
+            assertTrue(pollAccessibilityButton(words).performAction(AccessibilityNodeInfo.ACTION_CLICK))
+            await { calls.size == index + 5 }
+        }
+        compose.waitForIdle()
+
+        assertEquals(listOf("maya", "maya", "like", "react", "maya", "like", "react"), calls.map { it["id"] })
+        assertEquals(List(7) { "press" }, calls.map { it["event"] })
+        assertEquals(List(4) { "pointer" } + List(3) { "assistive-technology" }, calls.map { it["origin"] })
+    }
+
+    @Test
     fun a_second_tap_cannot_reach_a_button_after_the_app_disables_it() {
         val release = CompletableDeferred<Unit>()
         val calls = CopyOnWriteArrayList<Map<String, Any?>>()

@@ -286,10 +286,12 @@ internal class KeyboardChecks(private val rule: ComposeContentTestRule, private 
                 press(Key.Tab); out.expect("a disabled one is no stop", at() == "after")
             }
             "item" -> {
-                page { OuroItem("Lemon orzo", onPress = { did += "row" }, actions = { OuroButton("Share", { did += "share" }) }) }
+                page { OuroItem("Lemon orzo", onPress = { did += "row" }, actions = { OuroButton("Share", { did += "share" }) }, content = { OuroButton("Like", { did += "like" }) }) }
                 focus("before"); press(Key.Tab); out.expect("Tab focuses the row", focused()?.texts()?.firstOrNull() == "Lemon orzo")
                 press(Key.Enter); out.did("Enter presses it", "row")
                 press(Key.Spacebar); out.did("Space presses it", "row")
+                press(Key.Tab); out.expect("a control in its content is the next stop", at() == "Like")
+                press(Key.Enter); out.did("Enter presses that control", "like")
                 press(Key.Tab); out.expect("its action is its own stop", at() == "Share")
                 press(Key.Enter); out.did("Enter presses the action", "share")
             }

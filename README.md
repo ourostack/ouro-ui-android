@@ -45,6 +45,8 @@ OuroScreen(
 - **Pass an `OuroScreenState` to move the focus** to a button or a part of yours (`state.focus("save")`; a part of yours says what takes it with `Modifier.focusRequester(focus)`) or to tell a part that something it sent wasn't taken (`state.refuse("title")`), which raises the part's `refused` so a field can put the person's words back.
 - **An agent's card can't use these parts.** A catalog for agents that names one is refused.
 
+`Screen.Item` is a row in a list. Its `media` and `actions` name the children that go before and after the words, and every other child goes under them, in order. With `pressable` a press anywhere but on a control inside it sends the row's own `press`, and each control sends its own. An emoji `Text` with `mediaSize` `icon` fills the tile. The native control is `OuroItem`, whose `content` is what goes under the words.
+
 `Screen.ReactionRing` lets a person react in two presses: open its button, then choose a `Screen.Reaction`.
 Give the ring a spoken `label` and its reactions a `label`, `emoji`, and optionally `mine` or `disabled`.
 Its optional `centre` names a display-only child; the other children are reactions, clockwise from the top.
