@@ -23,7 +23,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -185,7 +184,7 @@ fun OuroMessageList(
                 BasicText(
                     olderLabel,
                     Modifier
-                        .border(if (focused) 2.dp else 1.dp, if (focused) OuroColor.push(c.ring, surface, line) else edge, RoundedCornerShape(look.radius + 8.dp))
+                        .border(if (focused) 2.dp else 1.dp, if (focused) OuroColor.push(c.ring, surface, line) else edge, controlShape(look.controlRadius ?: look.radius + 8.dp))
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                     style = TextStyle(color = textColor, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium),
                 )
@@ -249,8 +248,8 @@ fun OuroMessageList(
                 BasicText(
                     jumpLabel,
                     Modifier
-                        .background(c.primary, RoundedCornerShape(look.radius + 8.dp))
-                        .then(if (focused) Modifier.border(2.dp, OuroColor.push(c.ring, surface, line), RoundedCornerShape(look.radius + 8.dp)) else Modifier)
+                        .background(c.primary, controlShape(look.controlRadius ?: look.radius + 8.dp))
+                        .then(if (focused) Modifier.border(2.dp, OuroColor.push(c.ring, surface, line), controlShape(look.controlRadius ?: look.radius + 8.dp)) else Modifier)
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                     style = TextStyle(color = jumpText, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium),
                 )

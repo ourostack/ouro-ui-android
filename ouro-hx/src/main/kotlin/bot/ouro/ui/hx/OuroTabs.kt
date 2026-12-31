@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -172,7 +171,7 @@ private fun OuroTabItem(
         animationSpec = if (look.reduceMotion) snap() else spring(OuroTokens.Spring.dampingRatio, OuroTokens.Spring.stiffness),
         label = "press",
     )
-    val shape = RoundedCornerShape(look.radius / 2)
+    val shape = controlShape(look.controlRadius ?: look.radius / 2)
     Box(
         modifier
             .sizeIn(minWidth = OuroMinTarget, minHeight = OuroMinTarget)

@@ -129,7 +129,7 @@ internal fun OuroPanel(
     CompositionLocalProvider(LocalOuroSurface provides surface, LocalOuroContentColor provides titleColor) {
         val words: @Composable () -> Unit = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (!hideTitle) BasicText(title, Modifier.semantics { heading() }, style = TextStyle(color = titleColor, fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold))
+                if (!hideTitle) BasicText(title, Modifier.semantics { heading() }, style = TextStyle(color = titleColor, fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, fontFamily = currentHeadingFontFamily()))
                 if (description != null) BasicText(description, style = TextStyle(color = descriptionColor, fontSize = 14.sp, lineHeight = 20.sp))
             }
         }

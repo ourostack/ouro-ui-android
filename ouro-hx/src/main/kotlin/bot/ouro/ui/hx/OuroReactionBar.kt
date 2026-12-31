@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -68,7 +67,7 @@ fun OuroReactionBar(
     val edge = OuroColor.push(c.input, behind, line)
     val countColor = OuroColor.readable(c.mutedForeground, behind, look.textContrast)
     val mineText = OuroColor.readable(c.foreground, c.accent, look.textContrast)
-    val shape = RoundedCornerShape(look.radius + 8.dp)
+    val shape = controlShape(look.controlRadius ?: look.radius + 8.dp)
     FlowRow(
         modifier.semantics {
             contentDescription = label

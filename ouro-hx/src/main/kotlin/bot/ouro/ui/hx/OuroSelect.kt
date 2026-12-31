@@ -113,6 +113,7 @@ fun OuroSelect(
     val textColor = OuroColor.readable(if (pressed) c.accentForeground else c.foreground, fill, look.textContrast)
     val hintColor = OuroColor.readable(c.mutedForeground, fill, look.textContrast)
     val shape = RoundedCornerShape(look.radius)
+    val controlCorners = controlShape(look.controlRadius ?: look.radius)
     val width = with(LocalDensity.current) { buttonWidth.toDp() }
     Column(
         modifier
@@ -157,8 +158,8 @@ fun OuroSelect(
                         if (enabled && e.type == KeyEventType.KeyDown && e.key == Key.DirectionDown) { open = true; true } else false
                     }
                     .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.DropdownList) { open = true }
-                    .background(fill, shape)
-                    .border(if (focused) 2.dp else 1.dp, if (focused) ring else edge, shape)
+                    .background(fill, controlCorners)
+                    .border(if (focused) 2.dp else 1.dp, if (focused) ring else edge, controlCorners)
                     .padding(horizontal = 12.dp, vertical = 12.dp)
                     .semantics(mergeDescendants = true) {
                         contentDescription = name
@@ -212,7 +213,7 @@ fun OuroSelect(
                                     .fillMaxWidth()
                                     .sizeIn(minHeight = OuroMinTarget)
                                     .then(if (i == options.indexOfFirst { it.value == value }.coerceAtLeast(0)) Modifier.focusRequester(first) else Modifier)
-                                    .then(if (itemFocused) Modifier.border(2.dp, ring, shape) else Modifier)
+                                    .then(if (itemFocused) Modifier.border(2.dp, ring, controlCorners) else Modifier)
                                     .clickable(interactionSource = itemInteraction, indication = null, role = Role.Button) { close(); onValueChange(option.value) }
                                     .semantics(mergeDescendants = true) {
                                         contentDescription = option.label

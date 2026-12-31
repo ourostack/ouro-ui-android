@@ -454,7 +454,7 @@ internal fun ComposedPart(node: ComposedNode, tag: Modifier, image: OuroComposed
                     heading()
                     ouroReport = report("kind" to "composed-heading", "text" to OuroColor.hex(color), "behind" to OuroColor.hex(behind))
                 },
-                style = TextStyle(color = color, fontSize = size, lineHeight = size * 1.3f, fontWeight = FontWeight.SemiBold),
+                style = TextStyle(color = color, fontSize = size, lineHeight = size * 1.3f, fontWeight = FontWeight.SemiBold, fontFamily = currentHeadingFontFamily()),
             )
         }
         "Text" -> {
@@ -525,7 +525,7 @@ private fun ComposedAlert(node: ComposedNode, modifier: Modifier) {
         },
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        BasicText(node.props.text("title"), style = TextStyle(color = paint.label, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold))
+        BasicText(node.props.text("title"), style = TextStyle(color = paint.label, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, fontFamily = currentHeadingFontFamily()))
         (node.props["text"] as? String)?.let { BasicText(it, style = TextStyle(color = body, fontSize = 14.sp, lineHeight = 20.sp)) }
     }
 }
@@ -686,7 +686,7 @@ internal fun ConfirmSheet(sheet: OuroComposed.ConfirmSheet, onConfirm: () -> Uni
                 .padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            BasicText("${sheet.title}?", Modifier.semantics { heading() }, style = TextStyle(color = strong, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold))
+            BasicText("${sheet.title}?", Modifier.semantics { heading() }, style = TextStyle(color = strong, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold, fontFamily = currentHeadingFontFamily()))
             BasicText(sheet.description, style = TextStyle(color = muted, fontSize = 16.sp, lineHeight = 22.sp))
             for (row in sheet.rows) {
                 Column(Modifier.testTag("composed.confirm.row").semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(2.dp)) {

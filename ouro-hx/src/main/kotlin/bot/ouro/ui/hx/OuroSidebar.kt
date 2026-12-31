@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -125,7 +124,7 @@ fun OuroSidebar(
                 BasicText(
                     section.heading,
                     Modifier.padding(start = 12.dp, top = 12.dp, bottom = 4.dp).semantics { heading() },
-                    style = TextStyle(color = sectionColor, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium),
+                    style = TextStyle(color = sectionColor, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, fontFamily = currentHeadingFontFamily()),
                 )
             }
             for (item in section.items) SidebarRow(item, current, collapsed, colors, 0, onPress)
@@ -145,7 +144,7 @@ private fun SidebarRow(item: OuroSidebarItem, current: String?, collapsed: Boole
     val isGroup = item.items.isNotEmpty()
     val selected = !item.action && !isGroup && item.label == current
     var expanded by rememberSaveable { mutableStateOf(item.items.any { it.label == current }) }
-    val shape = RoundedCornerShape(look.radius)
+    val shape = controlShape(look.controlRadius ?: look.radius)
     val color = if (selected) colors.current else colors.label
     val name = if (collapsed || item.badge == null) item.label else "${item.label} ${item.badge}"
     val press: () -> Unit = {

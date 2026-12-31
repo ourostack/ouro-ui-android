@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -230,7 +229,7 @@ fun OuroReorderable(
                             .pressKeys(PressKeys - Key.Spacebar) { if (!locked) menuFor = row.id }
                             .focusable(interactionSource = interaction)
                             .pointerInput(locked) { detectTapGestures(onPress = { pressed = !locked; tryAwaitRelease(); pressed = false }, onTap = { if (!locked) menuFor = row.id }) }
-                            .then(if (focused) Modifier.border(2.dp, c.ring, RoundedCornerShape(look.radius)) else Modifier)
+                            .then(if (focused) Modifier.border(2.dp, c.ring, controlShape(look.controlRadius ?: look.radius)) else Modifier)
                             .semantics {
                                 role = Role.Button
                                 contentDescription = name

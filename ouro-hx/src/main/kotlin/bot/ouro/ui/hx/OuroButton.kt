@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -94,7 +93,7 @@ fun OuroButton(
         hovered -> paint.hover
         else -> paint.fill
     }
-    val shape = RoundedCornerShape(look.radius)
+    val shape = controlShape(look.controlRadius ?: look.radius)
     val behind = paint.behind(under)
     val padding = when (size) {
         OuroSize.Sm -> PaddingValues(horizontal = 12.dp, vertical = 6.dp)

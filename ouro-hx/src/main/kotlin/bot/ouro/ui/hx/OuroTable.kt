@@ -17,7 +17,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.RectangleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -181,7 +181,7 @@ private fun HeaderCell(
     val modifier = if (sortable) {
         base
             .heightIn(min = OuroMinTarget)
-            .then(if (focused) Modifier.border(2.dp, c.ring, RoundedCornerShape(look.radius)) else Modifier)
+            .then(if (focused) Modifier.border(2.dp, c.ring, controlShape(look.controlRadius ?: look.radius)) else Modifier)
             .focusable(interactionSource = interaction)
             .pointerInput(name, onSort) { detectTapGestures(onTap = { onSort(name) }) }
             .onKeyEvent { ev -> (ev.type == KeyEventType.KeyDown && (ev.key == Key.Enter || ev.key == Key.Spacebar)).also { if (it) onSort(name) } }
@@ -225,10 +225,10 @@ private fun TableRow(
     val linked = onRowPress != null
     val press = { onRowPress?.invoke(index); Unit }
     var modifier: Modifier = Modifier.heightIn(min = if (linked) OuroMinTarget else height)
-    if (wash != null) modifier = modifier.background(wash)
+    if (wash != null) modifier = modifier.background(wash, if (linked && look.controlRadius != null) controlShape(look.controlRadius) else RectangleShape)
     if (linked) {
         modifier = modifier
-            .then(if (focused) Modifier.border(2.dp, c.ring, RoundedCornerShape(look.radius)) else Modifier)
+            .then(if (focused) Modifier.border(2.dp, c.ring, controlShape(look.controlRadius ?: look.radius)) else Modifier)
             .focusable(interactionSource = interaction)
             .pointerInput(index, onRowPress) { detectTapGestures(onTap = { press() }) }
             .onKeyEvent { ev -> (ev.type == KeyEventType.KeyDown && (ev.key == Key.Enter || ev.key == Key.Spacebar)).also { if (it) press() } }

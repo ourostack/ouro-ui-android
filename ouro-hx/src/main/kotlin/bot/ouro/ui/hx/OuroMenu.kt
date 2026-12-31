@@ -48,6 +48,7 @@ internal fun OuroMenu(labels: List<String>, minWidth: Dp, onClose: () -> Unit, o
     val look = Ouro.look
     val c = look.colors
     val shape = RoundedCornerShape(look.radius)
+    val itemShape = controlShape(look.controlRadius ?: look.radius)
     val textColor = OuroColor.readable(c.popoverForeground, c.popover, look.textContrast)
     val ring = OuroColor.push(c.ring, c.popover, OuroColor.INCREASED_LINE_CONTRAST)
     Popup(alignment = Alignment.BottomEnd, onDismissRequest = onClose, properties = PopupProperties(focusable = true)) {
@@ -70,7 +71,7 @@ internal fun OuroMenu(labels: List<String>, minWidth: Dp, onClose: () -> Unit, o
                         .fillMaxWidth()
                         .sizeIn(minHeight = OuroMinTarget)
                         .then(if (i == 0) Modifier.focusRequester(first) else Modifier)
-                        .then(if (focused) Modifier.border(2.dp, ring, shape) else Modifier)
+                        .then(if (focused) Modifier.border(2.dp, ring, itemShape) else Modifier)
                         .pressable(interaction) { onClose(); onChoose(i) }
                         .semantics(mergeDescendants = true) { contentDescription = label }
                         .padding(horizontal = 12.dp),
