@@ -2,6 +2,7 @@ package bot.ouro.ui.hx
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -58,11 +59,19 @@ private fun otpDigits(value: String) = buildString {
     for (char in value) char.digitToIntOrNull()?.let { append(('0'.code + it).toChar()) }
 }
 
-private fun insertedOtpText(before: String, after: String): String {
+private fun insertedOtpText(before: TextFieldValue, after: String): String {
+    val start = before.selection.min
+    val end = before.selection.max
+    val prefixText = before.text.substring(0, start)
+    val suffixText = before.text.substring(end)
+    if (after.length >= prefixText.length + suffixText.length && after.startsWith(prefixText) && after.endsWith(suffixText)) {
+        return after.substring(prefixText.length, after.length - suffixText.length)
+    }
+    val previous = before.text
     var prefix = 0
-    while (prefix < before.length && prefix < after.length && before[prefix] == after[prefix]) prefix++
+    while (prefix < previous.length && prefix < after.length && previous[prefix] == after[prefix]) prefix++
     var suffix = 0
-    while (suffix < before.length - prefix && suffix < after.length - prefix && before[before.lastIndex - suffix] == after[after.lastIndex - suffix]) suffix++
+    while (suffix < previous.length - prefix && suffix < after.length - prefix && previous[previous.lastIndex - suffix] == after[after.lastIndex - suffix]) suffix++
     return after.substring(prefix, after.length - suffix)
 }
 
@@ -191,7 +200,7 @@ internal fun OuroOtpField(
                 },
                 Modifier.semantics { hideFromAccessibility() }
                     .pointerInput(enabled, input) {
-                        if (enabled) androidx.compose.foundation.gestures.detectTapGestures { runCatching { input.requestFocus() } }
+                        if (enabled) detectTapGestures { runCatching { input.requestFocus() } }
                     },
                 style = TextStyle(color = labelColor, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium),
             )
@@ -202,7 +211,7 @@ internal fun OuroOtpField(
         BasicTextField(
             value = fieldValue,
             onValueChange = { updated ->
-                val inserted = otpDigits(insertedOtpText(fieldValue.text, updated.text))
+                val inserted = otpDigits(insertedOtpText(fieldValue, updated.text))
                 val fullPaste = updated.text != fieldValue.text && inserted.length == 6
                 val digits = if (fullPaste) inserted else otpDigits(updated.text)
                 if (digits.length <= 6) {
@@ -229,7 +238,7 @@ internal fun OuroOtpField(
                     if (spoken != null) stateDescription = spoken
                 },
             enabled = enabled,
-            textStyle = TextStyle(color = textColor, fontSize = 18.sp, lineHeight = 24.sp, fontFamily = FontFamily.Monospace),
+            textStyle = TextStyle(color = textColor, fontSize = 18.sp, lineHeight = 24.sp).copy(fontFamily = FontFamily.Monospace),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
             singleLine = true,
             interactionSource = interaction,

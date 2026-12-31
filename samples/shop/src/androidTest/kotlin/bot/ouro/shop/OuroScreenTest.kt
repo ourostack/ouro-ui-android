@@ -430,6 +430,22 @@ class OuroScreenTest {
     }
 
     @Test
+    fun otp_paste_replaces_a_full_code_even_when_the_digits_overlap() {
+        val calls = CopyOnWriteArrayList<Map<String, Any?>>()
+        compose.setContent {
+            OuroTheme {
+                OuroScreen(catalog, screenTree(otp("123456", "2")), onEvent = { calls += it.message })
+            }
+        }
+
+        val field = compose.onNodeWithTag("screen.code")
+        field.performTextInputSelection(TextRange(0))
+        field.performTextInput("123 457")
+        await { calls.size == 1 }
+        assertEquals(mapOf("text" to "123457", "edit" to 3L), calls.single()["value"])
+    }
+
+    @Test
     fun otp_partial_change_is_delivered_before_the_next_screen_event() {
         val calls = CopyOnWriteArrayList<Map<String, Any?>>()
         compose.setContent {
