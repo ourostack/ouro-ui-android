@@ -209,9 +209,10 @@ class SameScreenTest {
         // What each stop says, or the first thing inside it says; a group and that first thing are one stop to a person.
         fun words(node: AccessibilityNodeInfo): String? = (node.text ?: node.contentDescription)?.toString()?.takeIf { it.isNotEmpty() }
             ?: node.children().firstNotNullOfOrNull(::words)
-        fun find(node: AccessibilityNodeInfo): AccessibilityNodeInfo? = node.takeIf { it.isClickable && words(it) == "Maya" } ?: node.children().firstNotNullOfOrNull(::find)
+        fun find(node: AccessibilityNodeInfo): AccessibilityNodeInfo? = node.apply { refresh() }.takeIf { it.isClickable && words(it) == "Maya" } ?: node.children().firstNotNullOfOrNull(::find)
         fun order(): List<String> {
-            val first = automation.rootInActiveWindow?.let(::find)?.apply { refresh() } ?: return emptyList()
+            rule.waitForIdle()
+            val first = automation.rootInActiveWindow?.let(::find) ?: return emptyList()
             return generateSequence(first) { it.traversalBefore }.take(50).mapNotNull(::words).toList().let { all -> all.filterIndexed { i, said -> i == 0 || said != all[i - 1] } }
         }
         ActivityScenario.launch(MainActivity::class.java).use { activity ->
