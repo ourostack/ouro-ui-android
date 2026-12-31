@@ -1,0 +1,51 @@
+package bot.ouro.ui.hx
+
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.dp
+import bot.ouro.ui.hx.tokens.OuroThemeName
+import bot.ouro.ui.hx.tokens.OuroTokens
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+/** A theme of the app's own, as core's `ouro-look.mts` writes it. */
+@RunWith(RobolectricTestRunner::class)
+class AppThemeTest {
+    @get:Rule
+    val rule = createComposeRule()
+
+    private val brown = Color(0xFF71421D)
+    private val sand = Color(0xFFD9A272)
+    private val theme = OuroTokens.theme(OuroThemeName.Coral).let {
+        it.copy(light = it.light.copy(primary = brown), dark = it.dark.copy(primary = sand), radius = 9.dp)
+    }
+
+    @Test
+    fun components_read_the_apps_own_theme() {
+        val seen = mutableListOf<OuroLook>()
+        rule.setContent {
+            OuroTheme(theme, dark = false, increasedContrast = false, reduceMotion = false) {
+                seen += Ouro.look
+                OuroTheme(theme, dark = true, increasedContrast = false, reduceMotion = false) { seen += Ouro.look }
+            }
+        }
+        rule.waitForIdle()
+        assertEquals(listOf(brown, sand), seen.map { it.colors.primary }.distinct())
+        assertEquals(listOf(9.dp), seen.map { it.radius }.distinct())
+        assertEquals("what the app didn't change is its theme's", OuroTokens.coral.light.card, seen.first().colors.card)
+    }
+
+    @Test
+    fun increased_contrast_raises_the_apps_own_colours_too() {
+        val raised = OuroLook.of(theme, dark = false, increasedContrast = true)
+        assertEquals(OuroColor.increasedContrast(theme.light), raised.colors)
+    }
+
+    @Test
+    fun a_theme_by_name_is_the_same_theme() {
+        for (name in OuroThemeName.entries) assertEquals(OuroLook.of(name, dark = true), OuroLook.of(OuroTokens.theme(name), dark = true))
+    }
+}
