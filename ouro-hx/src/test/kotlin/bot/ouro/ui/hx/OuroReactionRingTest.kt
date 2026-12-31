@@ -115,6 +115,8 @@ class OuroReactionRingTest {
         val reactions = mutableStateOf(choices)
         rule.setContent { OuroTheme { OuroReactionRing("React", reactions.value, {}, open = true) } }
         rule.onNodeWithTag("reaction.fire").assertIsFocused()
+        rule.runOnIdle { reactions.value = listOf(choices.first(), choices.last().copy(disabled = true), OuroRingReaction("heart", "Heart", "\u2764\uFE0F", mine = true)) }
+        rule.onNodeWithTag("reaction.heart").assertIsFocused()
         rule.runOnIdle { reactions.value = listOf(choices.first()) }
         rule.onNodeWithTag("reaction.hands").assertIsFocused()
         rule.runOnIdle { reactions.value = listOf(choices.first().copy(disabled = true)) }

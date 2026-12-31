@@ -25,7 +25,7 @@ class ReactionRingScreenCaseTest {
         }
         val screens = cases["screens"] as Map<*, *>
         val events = (cases["events"] as List<*>).map { it as Map<*, *> }.filter { (screens[it["screen"]] as? Map<*, *>)?.get("component") == "Screen.ReactionRing" }
-        assertEquals(3, events.size)
+        assertEquals(4, events.size)
         for (c in events) assertEquals(c["why"] as String, expected(c["problems"]), OuroScreenRules.screenEventProblems(catalog, screens[c["screen"]], c["event"], screens[c["drawn"] ?: c["screen"]]))
     }
 
@@ -51,6 +51,10 @@ class ReactionRingScreenCaseTest {
         val buttonInArt = node("art", "Stack", emptyMap(), node("button", "Screen.Button", mapOf("label" to "Press")))
         val badArt = node("tray", "App.Tray", mapOf("art" to "art"), reaction, buttonInArt)
         assertEquals(listOf("/props/art"), OuroScreenRules.screenTreeProblems(c, badArt).map { it.path })
+        assertEquals(listOf("/props/art"), OuroScreenRules.screenTreeProblems(c, badArt, good).map { it.path })
+        assertEquals(listOf("/props/art"), OuroScreenRules.screenTreeProblems(c, node("tray", "App.Tray", mapOf("art" to "art"), reaction), good).map { it.path })
+        val replaced = node("tray", "App.Tray", mapOf("art" to "art"), node("like", "Text", mapOf("text" to "No reaction")), art)
+        assertEquals(listOf("/children/0"), OuroScreenRules.screenTreeProblems(c, replaced, good).map { it.path })
         assertEquals(listOf("/props/art"), OuroScreenRules.screenTreeProblems(c, node("tray", "App.Tray", mapOf("art" to "missing"), reaction)).map { it.path })
     }
 

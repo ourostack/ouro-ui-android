@@ -38,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -80,6 +81,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import bot.ouro.ui.hx.ouroTextStyle as TextStyle
 
 /** One choice in [OuroReactionRing]. [key] identifies what [OuroReactionRing]'s onReact receives. */
 data class OuroRingReaction(val key: String, val label: String, val emoji: String, val mine: Boolean = false, val disabled: Boolean = false)
@@ -110,12 +112,13 @@ fun OuroReaction(
         modifier.size(target).alpha(if (disabled) 0.5f else 1f)
             .background(fill, CircleShape)
             .then(if (focused) Modifier.border(2.dp, look.colors.ring, CircleShape) else Modifier)
+            .focusProperties { canFocus = !disabled }
             .tellsOrigin(source, !disabled, onPress = onPress)
             .toggleable(mine, interactionSource = interaction, indication = null, enabled = !disabled, role = Role.Checkbox) { source.press(onPress) }
             .semantics(mergeDescendants = true) { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
-        BasicText(emoji, Modifier.clearAndSetSemantics {}, style = ouroTextStyle(fontSize = 30.sp, lineHeight = 36.sp))
+        BasicText(emoji, Modifier.clearAndSetSemantics {}, style = TextStyle(fontSize = 30.sp, lineHeight = 36.sp))
     }
 }
 
@@ -226,6 +229,7 @@ private fun ReactionPopup(
     val closeFocus = remember { FocusRequester() }
     var focused by remember { mutableStateOf<String?>(null) }
     var landed by remember { mutableStateOf(false) }
+    val refocus = !landed || focused != null && focused !in enabledKeys
     val look = Ouro.look
     val shape = RoundedCornerShape(look.radius)
     Popup(
@@ -235,7 +239,7 @@ private fun ReactionPopup(
     ) {
         val inputMode = LocalInputModeManager.current
         LaunchedEffect(enabledKeys) {
-            if (!landed || focused != null && focused !in enabledKeys) {
+            if (refocus) {
                 val first = reactions.firstOrNull { it.mine && !it.disabled }?.key ?: enabledKeys.firstOrNull()
                 inputMode.requestInputMode(InputMode.Keyboard)
                 withFrameNanos {}
@@ -327,6 +331,7 @@ private fun RingButton(label: String, cross: Boolean, enabled: Boolean, modifier
         modifier.size(OuroMinTarget).alpha(if (enabled) 1f else 0.5f)
             .background(if (pressed) look.colors.muted else look.colors.popover, CircleShape)
             .border(if (focused) 2.dp else 1.dp, if (focused) look.colors.ring else look.colors.border, CircleShape)
+            .focusProperties { canFocus = enabled }
             .pressable(interaction, enabled, onPress = press)
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
