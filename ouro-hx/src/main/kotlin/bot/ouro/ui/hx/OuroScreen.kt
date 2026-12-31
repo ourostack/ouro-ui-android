@@ -292,6 +292,28 @@ private fun ScreenNode(node: ComposedNode, within: ComposedNode?, ctx: ScreenCon
                 ctx.send(node.id, event, value, OuroPress.origin, showing.tree)
             }.own()
         }
+        node.component == "Screen.ReactionRing" -> {
+            val middle = node.children.firstOrNull { it.id == props["centre"] }
+            val reactions = node.children.filter { it !== middle }
+            OuroReactionRing(
+                label = props["@label"] as? String ?: props["label"] as String,
+                reactions = reactions.map { r ->
+                    OuroRingReaction(r.id, r.props["@label"] as? String ?: r.props["label"] as String, r.props["emoji"] as String, r.props["mine"] == true, r.props["disabled"] == true)
+                },
+                onReact = { id -> ctx.send(id, "press", null, OuroPress.origin ?: OuroPressOrigin.Pointer) },
+                modifier = Modifier.testTag("screen.${node.id}").focusRequester(focusFor(node.id, ctx.state)),
+                closeLabel = props["closeLabel"] as? String ?: "Close",
+                open = props["open"] == true,
+                disabled = props["disabled"] == true,
+                centre = middle?.let { { ScreenNode(it, exact, ctx) } },
+            )
+        }
+        node.component == "Screen.Reaction" -> OuroReaction(
+            props["@label"] as? String ?: props["label"] as String, props["emoji"] as String,
+            { ctx.send(node.id, "press", null, OuroPress.origin ?: OuroPressOrigin.Pointer) },
+            Modifier.testTag("screen.${node.id}").focusRequester(focusFor(node.id, ctx.state)),
+            mine = props["mine"] == true, disabled = props["disabled"] == true,
+        )
         node.component == "Screen.Button" -> OuroButton(
             props["label"] as String,
             onPress = { ctx.send(node.id, "press", null, OuroPress.origin ?: OuroPressOrigin.Pointer) },
@@ -332,7 +354,7 @@ private fun undrawable(tree: Any?, parts: Map<String, ScreenPartRenderer>): List
     val problems = mutableListOf<TreeProblem>()
     fun look(node: ComposedNode, at: String) {
         val name = node.component
-        val drawn = name in parts || name == "Screen.Button" || (name in OuroComposed.COMPONENTS && name !in OuroComposed.INPUT_COMPONENTS)
+        val drawn = name in parts || name in setOf("Screen.Button", "Screen.Reaction", "Screen.ReactionRing") || (name in OuroComposed.COMPONENTS && name !in OuroComposed.INPUT_COMPONENTS)
         if (!drawn) problems += TreeProblem("$at/component", if (name.startsWith("App.")) "$name has no app part renderer." else "$name has no screen renderer.")
         node.children.forEachIndexed { i, child -> look(child, "$at/children/$i") }
     }

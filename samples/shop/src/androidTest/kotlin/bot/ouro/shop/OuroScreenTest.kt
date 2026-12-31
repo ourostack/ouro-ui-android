@@ -12,6 +12,7 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
@@ -76,6 +77,50 @@ class OuroScreenTest {
         )
         assertEquals(List(3) { "press" }, calls.map { it["event"] })
         assertEquals(List(3) { "place-order" }, calls.map { it["id"] })
+    }
+
+    @Test
+    fun reaction_ring_uses_one_press_for_touch_keyboard_and_android_accessibility() {
+        val calls = CopyOnWriteArrayList<Map<String, Any?>>()
+        lateinit var inputMode: InputModeManager
+        val reaction = ComposedNode("hands", "Screen.Reaction", mapOf("label" to "Raised hands", "emoji" to "+", "mine" to true), emptyList())
+        val ring = ComposedNode("react", "Screen.ReactionRing", mapOf("label" to "React", "closeLabel" to "Close reactions"), listOf(reaction))
+        compose.setContent {
+            inputMode = LocalInputModeManager.current
+            OuroTheme { OuroScreen(catalog, ring, onEvent = { calls += it.message }) }
+        }
+        val trigger = compose.onNodeWithTag("screen.react")
+        trigger.performTouchInput { click() }
+        assertTrue(calls.isEmpty())
+        compose.onNodeWithTag("reaction.hands").performTouchInput { click() }
+        await { calls.size == 1 }
+        compose.onNodeWithTag("reaction-ring.window").assertDoesNotExist()
+        trigger.assertIsFocused()
+
+        compose.runOnIdle { inputMode.requestInputMode(InputMode.Keyboard) }
+        trigger.performKeyInput { pressKey(Key.Enter) }
+        compose.onNodeWithTag("reaction.hands").assertIsFocused().performKeyInput { pressKey(Key.Spacebar) }
+        await { calls.size == 2 }
+        trigger.assertIsFocused()
+
+        val opener = pollAccessibilityButton("React")
+        assertTrue(opener.performAction(AccessibilityNodeInfo.ACTION_EXPAND))
+        val serviceNode = pollAccessibilityButton("Raised hands")
+        assertTrue(serviceNode.isCheckable)
+        assertTrue(serviceNode.isChecked)
+        assertTrue(serviceNode.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        await { calls.size == 3 }
+        compose.onNodeWithTag("reaction-ring.window").assertDoesNotExist()
+        trigger.assertIsFocused()
+
+        assertEquals(listOf("pointer", "keyboard", "assistive-technology"), calls.map { it["origin"] })
+        assertEquals(List(3) { "hands" }, calls.map { it["id"] })
+        assertEquals(List(3) { "press" }, calls.map { it["event"] })
+
+        assertTrue(pollAccessibilityButton("React").performAction(AccessibilityNodeInfo.ACTION_EXPAND))
+        compose.onNodeWithContentDescription("React").performSemanticsAction(SemanticsActions.Dismiss) { assertTrue(it()) }
+        compose.onNodeWithTag("reaction-ring.window").assertDoesNotExist()
+        assertEquals(3, calls.size)
     }
 
     @Test

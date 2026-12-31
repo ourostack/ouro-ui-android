@@ -16,7 +16,8 @@
     },
     "vendor/core/ouro-screen.mts": {
       "from": "src/screen.mts",
-      "sha256": "9bd8a349a60715b127cdbe3857b86c88186837261d2e141dcf2883520ab336a8"
+      "sha256": "d965abf634a1c677b0e9ba12623915684199743491fa0c05a472dc7cc32cdb11",
+      "coreTag": "v1.18.13"
     },
     "vendor/core/screens.cases.json": {
       "from": "standard/hx/composed/screens/screens.cases.json",
@@ -336,6 +337,21 @@
     "ouro-hx/src/main/kotlin/bot/ouro/ui/hx/tokens/OuroTokens.kt": {
       "from": "dist/android/OuroTokens.kt",
       "sha256": "29a13dcf3270bb4a650154f8ac84bce847278e465b781565efbba87895f33b08"
+    },
+    "vendor/core/reaction-ring.screens.cases.json": {
+      "from": "standard/hx/composed/screens/screens.cases.json",
+      "sha256": "43ccaab1e55a94cd6146275e40c05bc550fd0153160e2625b9a6777ddcba4793",
+      "coreTag": "v1.18.13"
+    },
+    "vendor/core/components/reaction-ring.spec.json": {
+      "from": "dist/hx/components/reaction-ring.spec.json",
+      "sha256": "aafdd1f3e226e6a022c450cf4fa7ea214994a1aad40db54e0a50a771101c4a3a",
+      "coreTag": "v1.18.13"
+    },
+    "vendor/core/components/reaction.spec.json": {
+      "from": "dist/hx/components/reaction.spec.json",
+      "sha256": "c43c7f8a28b11193455636780eeb7d6f801db448d208a349010f039ecb6c9af9",
+      "coreTag": "v1.18.13"
     }
   }
 }

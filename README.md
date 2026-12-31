@@ -45,6 +45,18 @@ OuroScreen(
 - **Pass an `OuroScreenState` to move the focus** to a button or a part of yours (`state.focus("save")`; a part of yours says what takes it with `Modifier.focusRequester(focus)`) or to tell a part that something it sent wasn't taken (`state.refuse("title")`), which raises the part's `refused` so a field can put the person's words back.
 - **An agent's card can't use these parts.** A catalog for agents that names one is refused.
 
+`Screen.ReactionRing` lets a person react in two presses: open its button, then choose a `Screen.Reaction`.
+Give the ring a spoken `label` and its reactions a `label`, `emoji`, and optionally `mine` or `disabled`.
+Its optional `centre` names a display-only child; the other children are reactions, clockwise from the top.
+The ring reads `open` only when it first appears. Opening, closing, Escape and outside presses are local;
+only choosing a reaction sends `press`, with that reaction's id. Focus starts on the person's own enabled
+reaction (otherwise the first), stays inside, and returns to the button. A ring that cannot fit becomes a
+scrolling panel. `contentOnly` lets an app's own part require one kind of content too.
+
+The native controls are `OuroReactionRing` (with `OuroRingReaction` choices) and `OuroReaction`.
+These follow the emoji-only specs from core v1.18.13, individually pinned alongside their screen cases.
+The later file-backed pictures in reactions are tracked in [#274](https://github.com/ourostack/ouro-ui-android/issues/274).
+
 ## Run your app's shared code (preview)
 
 `OuroApp` runs one app's shared code on Android. That code, its *brain*, takes a message and answers with a screen and the jobs it wants done; it knows nothing about Android. `OuroApp` draws the screen, does the jobs (requests, files, settings, keys), and brings links, pushes and back presses, so an app on several platforms writes its rules once. The rules are core's [app host](https://github.com/ourostack/ouro-ui-core/blob/main/standard/hx/app-host.md). It is a preview: names and messages can change in any release until an app has shipped with it on iPhone, Android and the web.
