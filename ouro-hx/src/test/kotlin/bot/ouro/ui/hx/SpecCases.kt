@@ -18,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 import java.io.File
@@ -54,7 +55,7 @@ internal fun PageStop(tag: String) = Box(Modifier.testTag(tag).size(48.dp).focus
 @Composable
 internal fun SlotWords(c: SpecCase, key: String) {
     val words = c.slot(key) ?: return
-    BasicText(words, if (c.slotTakesFocus(key)) Modifier.testTag("slot:$key").focusable() else Modifier)
+    BasicText(words, if (c.slotTakesFocus(key)) Modifier.testTag("slot:$key").semantics(mergeDescendants = true) {}.focusable() else Modifier)
 }
 
 @Composable
