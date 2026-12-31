@@ -209,6 +209,8 @@ class OuroReactionRingTest {
         for (dir in listOf(LayoutDirection.Ltr, LayoutDirection.Rtl)) for ((name, d, c) in listOf(Triple("light", false, false), Triple("dark", true, false), Triple("contrast", false, true), Triple("contrast-dark", true, true))) {
             rule.runOnIdle { dark.value = d; contrast.value = c; scale.value = 1f; direction.value = dir }
             val disc = rule.onNodeWithTag("reaction-ring.disc").fetchSemanticsNode().boundsInRoot
+            val window = rule.onNodeWithTag("reaction-ring.window").fetchSemanticsNode().boundsInRoot
+            assertTrue(disc.left >= window.left && disc.top >= window.top && disc.right <= window.right && disc.bottom <= window.bottom)
             val first = rule.onNodeWithTag("reaction.hands").fetchSemanticsNode().boundsInRoot
             val last = rule.onNodeWithTag("reaction.smile").fetchSemanticsNode().boundsInRoot
             assertTrue(first.center.y < disc.center.y && last.center.y > disc.center.y)
@@ -222,6 +224,7 @@ class OuroReactionRingTest {
         rule.runOnIdle { scale.value = 3f }
         rule.onNodeWithTag("reaction-ring.panel").assertExists()
         rule.onNodeWithTag("reaction-ring.disc").assertDoesNotExist()
+        rule.onNodeWithTag("reaction.fire").assertIsFocused()
         val enlarged = rule.onNodeWithTag("reaction.hands").fetchSemanticsNode().boundsInRoot
         assertEquals(300f, enlarged.width, 1f)
         assertEquals(300f, enlarged.height, 1f)

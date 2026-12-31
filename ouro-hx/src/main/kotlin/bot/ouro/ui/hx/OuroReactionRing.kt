@@ -34,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -240,16 +241,6 @@ private fun ReactionPopup(
         properties = PopupProperties(focusable = true, dismissOnBackPress = true, dismissOnClickOutside = false),
     ) {
         val inputMode = LocalInputModeManager.current
-        LaunchedEffect(enabledKeys) {
-            if (refocus) {
-                val first = reactions.firstOrNull { it.mine && !it.disabled }?.key ?: enabledKeys.firstOrNull()
-                inputMode.requestInputMode(InputMode.Keyboard)
-                withFrameNanos {}
-                landed = true
-                focused = first
-                if (first == null) closeFocus.requestFocus() else requesters.getValue(first).requestFocus()
-            }
-        }
         val stops = enabledKeys + listOf(null)
         val group = Modifier.semantics {
             isTraversalGroup = true
@@ -288,12 +279,21 @@ private fun ReactionPopup(
             BoxWithConstraints(Modifier.fillMaxSize().testTag("reaction-ring.window")) {
                 val window = with(density) { IntSize(maxWidth.roundToPx(), maxHeight.roundToPx()) }
                 val place = if (reactions.size <= 10) with(density) { reactionRingPlace(window, anchor, disc.roundToPx(), gap.roundToPx(), rtl) } else null
+                LaunchedEffect(enabledKeys, place != null) {
+                    val target = if (refocus) reactions.firstOrNull { it.mine && !it.disabled }?.key ?: enabledKeys.firstOrNull() else focused
+                    inputMode.requestInputMode(InputMode.Keyboard)
+                    withFrameNanos {}
+                    landed = true
+                    focused = target
+                    if (target == null) closeFocus.requestFocus() else requesters.getValue(target).requestFocus()
+                }
                 Box(Modifier.fillMaxSize().testTag("reaction-ring.outside").consumeOutsidePress(close))
                 if (place != null) {
-                    Box(group.fillMaxSize()) {
+                    Box(group.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft) {
                         Box(
                             Modifier.absoluteOffset { place }.size(disc).testTag("reaction-ring.disc")
                                 .background(look.colors.popover, CircleShape).border(1.dp, look.colors.border, CircleShape).consumePresses(),
+                            contentAlignment = AbsoluteAlignment.TopLeft,
                         ) {
                             if (centre != null) Box(Modifier.align(Alignment.Center).size(44.dp * scale).clearAndSetSemantics {}, contentAlignment = Alignment.Center) { centre() }
                             reactions.forEachIndexed { index, r ->
