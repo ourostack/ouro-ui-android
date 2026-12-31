@@ -222,6 +222,9 @@ class OuroReactionRingTest {
         rule.runOnIdle { scale.value = 3f }
         rule.onNodeWithTag("reaction-ring.panel").assertExists()
         rule.onNodeWithTag("reaction-ring.disc").assertDoesNotExist()
+        val enlarged = rule.onNodeWithTag("reaction.hands").fetchSemanticsNode().boundsInRoot
+        assertEquals(300f, enlarged.width, 1f)
+        assertEquals(300f, enlarged.height, 1f)
         File(folder, "reaction-ring-large-text.png").outputStream().use { out ->
             assertTrue(rule.onNodeWithTag("reaction-ring.window").captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, out))
         }

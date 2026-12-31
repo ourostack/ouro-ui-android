@@ -12,7 +12,6 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
@@ -103,8 +102,9 @@ class OuroScreenTest {
         await { calls.size == 2 }
         trigger.assertIsFocused()
 
-        val opener = pollAccessibilityButton("React")
+        val opener = pollAccessibilityAction("React", AccessibilityNodeInfo.ACTION_EXPAND)
         assertTrue(opener.performAction(AccessibilityNodeInfo.ACTION_EXPAND))
+        compose.onNodeWithTag("reaction.hands").assertIsFocused()
         val serviceNode = pollAccessibilityButton("Raised hands")
         assertTrue(serviceNode.isCheckable)
         assertTrue(serviceNode.isChecked)
@@ -117,8 +117,9 @@ class OuroScreenTest {
         assertEquals(List(3) { "hands" }, calls.map { it["id"] })
         assertEquals(List(3) { "press" }, calls.map { it["event"] })
 
-        assertTrue(pollAccessibilityButton("React").performAction(AccessibilityNodeInfo.ACTION_EXPAND))
-        compose.onNodeWithContentDescription("React").performSemanticsAction(SemanticsActions.Dismiss) { assertTrue(it()) }
+        assertTrue(pollAccessibilityAction("React", AccessibilityNodeInfo.ACTION_EXPAND).performAction(AccessibilityNodeInfo.ACTION_EXPAND))
+        compose.onNodeWithTag("reaction.hands").assertIsFocused()
+        assertTrue(pollAccessibilityAction("React", AccessibilityNodeInfo.ACTION_DISMISS).performAction(AccessibilityNodeInfo.ACTION_DISMISS))
         compose.onNodeWithTag("reaction-ring.window").assertDoesNotExist()
         assertEquals(3, calls.size)
     }
@@ -369,7 +370,9 @@ class OuroScreenTest {
 
     private fun await(condition: () -> Boolean) = compose.waitUntil(10_000, condition)
 
-    private fun pollAccessibilityButton(label: String): AccessibilityNodeInfo {
+    private fun pollAccessibilityButton(label: String): AccessibilityNodeInfo = pollAccessibilityAction(label, AccessibilityNodeInfo.ACTION_CLICK)
+
+    private fun pollAccessibilityAction(label: String, action: Int): AccessibilityNodeInfo {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         fun containsLabel(node: AccessibilityNodeInfo): Boolean {
             if (node.text?.toString() == label || node.contentDescription?.toString() == label) return true
@@ -380,7 +383,7 @@ class OuroScreenTest {
         }
         fun find(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
             if (node == null) return null
-            if (node.isClickable && containsLabel(node)) return node
+            if (node.actionList.any { it.id == action } && containsLabel(node)) return node
             for (index in 0 until node.childCount) find(node.getChild(index))?.let { return it }
             return null
         }

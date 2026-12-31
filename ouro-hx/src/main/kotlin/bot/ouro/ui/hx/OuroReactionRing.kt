@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -220,7 +221,8 @@ private fun ReactionPopup(
     choose: (String) -> Unit,
 ) {
     val density = LocalDensity.current
-    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val direction = LocalLayoutDirection.current
+    val rtl = direction == LayoutDirection.Rtl
     val scale = density.fontScale.coerceAtLeast(OuroMinTarget.value / 50f)
     val disc = 224.dp * scale
     val gap = 8.dp * scale
@@ -282,36 +284,38 @@ private fun ReactionPopup(
                 .onFocusChanged { if (it.isFocused) focused = null }
                 .semantics { traversalIndex = reactions.size.toFloat(); collapse { close(); true } }, close)
         }
-        BoxWithConstraints(Modifier.fillMaxSize().testTag("reaction-ring.window")) {
-            val window = with(density) { IntSize(maxWidth.roundToPx(), maxHeight.roundToPx()) }
-            val place = if (reactions.size <= 10) with(density) { reactionRingPlace(window, anchor, disc.roundToPx(), gap.roundToPx(), rtl) } else null
-            Box(Modifier.fillMaxSize().testTag("reaction-ring.outside").consumeOutsidePress(close))
-            if (place != null) {
-                Box(group.fillMaxSize()) {
-                    Box(
-                        Modifier.absoluteOffset { place }.size(disc).testTag("reaction-ring.disc")
-                            .background(look.colors.popover, CircleShape).border(1.dp, look.colors.border, CircleShape).consumePresses(),
-                    ) {
-                        if (centre != null) Box(Modifier.align(Alignment.Center).size(44.dp * scale).clearAndSetSemantics {}, contentAlignment = Alignment.Center) { centre() }
-                        reactions.forEachIndexed { index, r ->
-                            val at = OuroTurn.place(index, reactions.size)
-                            val offset = with(density) { Offset((112.dp * scale).toPx() + (82.dp * scale).toPx() * at.x.toFloat() - (25.dp * scale).toPx(), (112.dp * scale).toPx() + (82.dp * scale).toPx() * at.y.toFloat() - (25.dp * scale).toPx()).round() }
-                            choice(r, index, Modifier.absoluteOffset { offset })
+        CompositionLocalProvider(LocalDensity provides density, LocalLayoutDirection provides direction) {
+            BoxWithConstraints(Modifier.fillMaxSize().testTag("reaction-ring.window")) {
+                val window = with(density) { IntSize(maxWidth.roundToPx(), maxHeight.roundToPx()) }
+                val place = if (reactions.size <= 10) with(density) { reactionRingPlace(window, anchor, disc.roundToPx(), gap.roundToPx(), rtl) } else null
+                Box(Modifier.fillMaxSize().testTag("reaction-ring.outside").consumeOutsidePress(close))
+                if (place != null) {
+                    Box(group.fillMaxSize()) {
+                        Box(
+                            Modifier.absoluteOffset { place }.size(disc).testTag("reaction-ring.disc")
+                                .background(look.colors.popover, CircleShape).border(1.dp, look.colors.border, CircleShape).consumePresses(),
+                        ) {
+                            if (centre != null) Box(Modifier.align(Alignment.Center).size(44.dp * scale).clearAndSetSemantics {}, contentAlignment = Alignment.Center) { centre() }
+                            reactions.forEachIndexed { index, r ->
+                                val at = OuroTurn.place(index, reactions.size)
+                                val offset = with(density) { Offset((112.dp * scale).toPx() + (82.dp * scale).toPx() * at.x.toFloat() - (25.dp * scale).toPx(), (112.dp * scale).toPx() + (82.dp * scale).toPx() * at.y.toFloat() - (25.dp * scale).toPx()).round() }
+                                choice(r, index, Modifier.absoluteOffset { offset })
+                            }
                         }
+                        shut(Modifier.absoluteOffset { IntOffset(anchor.left.toInt(), anchor.top.toInt()) })
                     }
-                    shut(Modifier.absoluteOffset { IntOffset(anchor.left.toInt(), anchor.top.toInt()) })
-                }
-            } else {
-                FlowRow(
-                    group.align(Alignment.Center).padding(8.dp).sizeIn(maxWidth = 480.dp)
-                        .testTag("reaction-ring.panel").background(look.colors.popover, shape)
-                        .border(1.dp, look.colors.border, shape).consumePresses()
-                        .verticalScroll(rememberScrollState()).padding(8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(gap),
-                    verticalArrangement = Arrangement.spacedBy(gap),
-                ) {
-                    reactions.forEachIndexed { index, r -> choice(r, index, Modifier) }
-                    shut(Modifier)
+                } else {
+                    FlowRow(
+                        group.align(Alignment.Center).padding(8.dp).sizeIn(maxWidth = 480.dp)
+                            .testTag("reaction-ring.panel").background(look.colors.popover, shape)
+                            .border(1.dp, look.colors.border, shape).consumePresses()
+                            .verticalScroll(rememberScrollState()).padding(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(gap),
+                        verticalArrangement = Arrangement.spacedBy(gap),
+                    ) {
+                        reactions.forEachIndexed { index, r -> choice(r, index, Modifier) }
+                        shut(Modifier)
+                    }
                 }
             }
         }
