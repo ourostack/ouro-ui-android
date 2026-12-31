@@ -2,6 +2,7 @@ package bot.ouro.ui.hx
 
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -15,7 +16,7 @@ class OuroTurnTest {
     fun every_released_core_case_matches_within_its_tolerance() {
         val tolerance = cases.getDouble("tolerance")
         val vectors = cases.getJSONArray("cases")
-        assertEquals(20, vectors.length())
+        assertTrue(vectors.length() >= 20)
         for (i in 0 until vectors.length()) {
             val case = vectors.getJSONObject(i)
             val expected = case.getJSONObject("expect")

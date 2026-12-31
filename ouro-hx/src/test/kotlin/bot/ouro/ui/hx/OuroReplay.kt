@@ -37,6 +37,8 @@ internal data class ReplayDifference(val step: Int, val field: String, val key: 
 internal object OuroReplay {
     /** What an input can change that an agent reads, in the order it is compared. */
     private val STATE_KEYS = listOf("checked", "expanded", "open", "value")
+    private val ORIGINS = listOf("pointer", "keyboard", "assistive-technology")
+    private val KEYS = listOf("Tab", "Enter", "Space", "Escape", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight").flatMap { listOf(it, "Shift+$it") }
 
     private fun sameFired(want: FiredEvent, got: FiredEvent) =
         want.event == got.event && want.carries.zip(got.carries).all { (w, g) -> w.second == null || w.second == g.second }
@@ -110,6 +112,64 @@ internal object OuroReplay {
         0 -> "behaviour $spec/$id: pass"
         1 -> "behaviour $spec/$id: FAIL: ${problems[0]}"
         else -> "behaviour $spec/$id: FAIL: ${problems[0]} (${problems.size - 1} more)"
+    }
+
+    /** The line for a case that waits. The grid reads only `pass` and `FAIL`, so it never counts this one. */
+    fun waitingLine(spec: String, id: String, why: String) = "behaviour $spec/$id: not run, $why"
+
+    /**
+     * What [case] says that this replay can't do or compare, each by where it is, so a case is never replayed with a part of
+     * it left out. Read from core's JSON, because [steps] drops a key it doesn't know.
+     */
+    fun unknown(case: Map<*, *>): List<String> = buildList {
+        fun keys(at: String, json: Any?, vararg known: String) {
+            if (json is Map<*, *>) json.keys.filter { it !in known }.forEach { add("$at.$it") } else add("$at ${quoted(json)}")
+        }
+        fun word(at: String, value: Any?, known: List<Any?>) { if (value !in known) add("$at ${quoted(value)}") }
+        fun target(at: String, json: Any?) {
+            keys(at, json, "role", "name", "slot")
+            if (json is Map<*, *> && json["slot"] !is String && (json["role"] !is String || json["name"] !is String)) add("$at ${quoted(json)}")
+        }
+        keys("case", case, "id", "start", "steps")
+        val start = case["start"] as? Map<*, *>
+        keys("start", start, "case", "opener", "state", "focus")
+        start?.get("state")?.let { keys("start.state", it, "open") }
+        for (key in listOf("opener", "focus")) start?.get(key)?.let { target("start.$key", it) }
+        for (step in case["steps"] as List<*>) {
+            keys("step", step, "input", "then")
+            val input = (step as? Map<*, *>)?.get("input") as? Map<*, *>
+            keys("input", input, "origin", "key", "press", "dismiss", "drag")
+            if (input != null) {
+                word("input.origin", input["origin"], ORIGINS)
+                if ((input.keys - "origin").size != 1) add("input ${quoted(input)}")
+                // Sent from any other origin, it would be replayed as an input the case doesn't state.
+                val from = when {
+                    "key" in input -> listOf("keyboard")
+                    "drag" in input || input["press"] == "outside" -> listOf("pointer")
+                    "dismiss" in input -> listOf("assistive-technology")
+                    "press" in input -> listOf("pointer", "assistive-technology")
+                    else -> ORIGINS
+                }
+                if (input["origin"] in ORIGINS && input["origin"] !in from) add("input.origin ${quoted(input["origin"])} with ${(input.keys - "origin").joinToString()}")
+                if ("key" in input) word("input.key", input["key"], KEYS)
+                if ("press" in input && input["press"] != "outside") target("input.press", input["press"])
+                if ("dismiss" in input) word("input.dismiss", input["dismiss"], listOf(true))
+                if ("drag" in input) {
+                    val drag = input["drag"] as? Map<*, *>
+                    keys("input.drag", drag, "target", "direction", "scroll", "distance", "durationMs")
+                    word("input.drag.direction", drag?.get("direction"), listOf("down"))
+                    word("input.drag.scroll", drag?.get("scroll"), listOf("top"))
+                    keys("input.drag.target", drag?.get("target"), "slot")
+                    for (key in listOf("distance", "durationMs")) if (drag?.get(key) !is Number) add("input.drag.$key ${quoted(drag?.get(key))}")
+                }
+            }
+            val then = (step as? Map<*, *>)?.get("then") as? Map<*, *>
+            keys("then", then, "state", "fires", "focus", "announce")
+            then?.get("state")?.let { keys("then.state", it, *STATE_KEYS.toTypedArray()) }
+            then?.get("focus")?.let { target("then.focus", it) }
+            (then?.get("fires") as? List<*>)?.forEach { keys("then.fires", it, "event", "value", "reason", "origin") } ?: add("then.fires ${quoted(then?.get("fires"))}")
+            (then?.get("announce") as? List<*>)?.forEach { if (it !is String) add("then.announce ${quoted(it)}") } ?: add("then.announce ${quoted(then?.get("announce"))}")
+        }
     }
 
     // Reading core's JSON.
