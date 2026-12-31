@@ -1,10 +1,10 @@
 {
-  "coreTag": "v1.18.8",
-  "coreCommit": "5bc4ff72bd614d5f271325e12eb060b557351d0c",
+  "coreTag": "v1.18.9",
+  "coreCommit": "75042270808fc9bc345cfea60d26a50d72680fa3",
   "files": {
     "vendor/core/ouro-actions.mts": {
       "from": "dist/actions/ouro-actions.mts",
-      "sha256": "6a6f7711693987005c0a3e27847a76a70a554ad9c6fa864e16959fc04bdd0533"
+      "sha256": "5994ef62b0f497aad93139b94e3c0776c68b32f1e99e533bbd73cbb626ee6504"
     },
     "vendor/core/ouro-actions-android.mts": {
       "from": "dist/actions/ouro-actions-android.mts",
@@ -12,7 +12,7 @@
     },
     "vendor/core/ouro-composed.mts": {
       "from": "dist/composed/ouro-composed.mts",
-      "sha256": "0de7ee4ffba7f358056fa07e24b06d000bb26eb8bebb4ce6b022cbacb9795c42"
+      "sha256": "4bcb47edd0a8f3ab9c6f087856520301aa07b238f396fbfea9c771cc22f65941"
     },
     "vendor/core/ouro-screen.mts": {
       "from": "src/screen.mts",
@@ -20,8 +20,7 @@
     },
     "vendor/core/screens.cases.json": {
       "from": "standard/hx/composed/screens/screens.cases.json",
-      "sha256": "42d29a330df1ef8a86fd1f202a6f2a975c571fee0b9143aa9234348a0dc1738c",
-      "coreTag": "v1.18.8"
+      "sha256": "42d29a330df1ef8a86fd1f202a6f2a975c571fee0b9143aa9234348a0dc1738c"
     },
     "vendor/core/ouro-mcp-app.mts": {
       "from": "dist/composed/ouro-mcp-app.mts",
@@ -45,8 +44,7 @@
     },
     "vendor/core/accessible-names.cases.json": {
       "from": "dist/hx/accessible-names.cases.json",
-      "sha256": "29373254818962a897d739ee494d6c22a84f69bbf815c1fad4af385f7bc03d3d",
-      "coreTag": "v1.18.8"
+      "sha256": "29373254818962a897d739ee494d6c22a84f69bbf815c1fad4af385f7bc03d3d"
     },
     "vendor/core/ouro-same-tree.mts": {
       "from": "dist/hx/ouro-same-tree.mts",
@@ -54,8 +52,7 @@
     },
     "vendor/core/same-tree.cases.json": {
       "from": "dist/hx/same-tree.cases.json",
-      "sha256": "da47122747da45caab6d093aa7971713c0097c4b30d2ff4a76ce7265a2e44bc4",
-      "coreTag": "v1.18.8"
+      "sha256": "da47122747da45caab6d093aa7971713c0097c4b30d2ff4a76ce7265a2e44bc4"
     },
     "vendor/core/ouro-replay.mts": {
       "from": "dist/hx/ouro-replay.mts",
@@ -63,8 +60,7 @@
     },
     "vendor/core/replay.cases.json": {
       "from": "dist/hx/replay.cases.json",
-      "sha256": "f7ab4dac1f231e3221e3edcdbea7bcb022767f29842e05376df04eb2e15979b7",
-      "coreTag": "v1.18.8"
+      "sha256": "f7ab4dac1f231e3221e3edcdbea7bcb022767f29842e05376df04eb2e15979b7"
     },
     "vendor/core/ouro-app-host.mts": {
       "from": "dist/hx/ouro-app-host.mts",
@@ -72,8 +68,7 @@
     },
     "vendor/core/app-host.cases.json": {
       "from": "dist/hx/app-host.cases.json",
-      "sha256": "0ddaed334f68d0442697d6c7481790350072701f6e4beaec8c83266622089385",
-      "coreTag": "v1.18.8"
+      "sha256": "0ddaed334f68d0442697d6c7481790350072701f6e4beaec8c83266622089385"
     },
     "vendor/core/ouro-same-screen.mts": {
       "from": "dist/hx/ouro-same-screen.mts",
@@ -85,8 +80,7 @@
     },
     "vendor/core/turn.cases.json": {
       "from": "dist/hx/turn.cases.json",
-      "sha256": "ce3f5c381aaaf2c6d58ad31c09bf55f94af06c44c74c98449200c2f635f4a4e8",
-      "coreTag": "v1.18.8"
+      "sha256": "ce3f5c381aaaf2c6d58ad31c09bf55f94af06c44c74c98449200c2f635f4a4e8"
     },
     "vendor/core/journeys/list.journey.json": {
       "from": "standard/hx/journeys/list.journey.json",
@@ -210,11 +204,11 @@
     },
     "vendor/core/composed/catalog.json": {
       "from": "dist/hx/a2ui/catalog.json",
-      "sha256": "9eb59aca5951b14e34d855410b2a96e59490682c263d02044429cdcfa9088cec"
+      "sha256": "c19f0132b30518b28beb65e50e3c2e3f9c2c23fd8715df5f33ccefcae707ae22"
     },
     "vendor/core/composed/recipe.catalog.json": {
       "from": "standard/hx/a2ui/conformance/recipe.catalog.json",
-      "sha256": "ef26c098d7e599be7054cd2a60997b797029e0b3207dc993d07187b2bb8e9113"
+      "sha256": "6614d7abbe9fb1a502a65483a74242533fd623623b29fe37e0aad238af3de9e6"
     },
     "vendor/core/composed/cases/action-buttons.json": {
       "from": "standard/hx/a2ui/conformance/cases/action-buttons.json",
@@ -334,7 +328,7 @@
     },
     "ouro-hx/src/main/kotlin/bot/ouro/ui/hx/tokens/OuroTokens.kt": {
       "from": "dist/android/OuroTokens.kt",
-      "sha256": "18f5bc06fdc40555787a2696d1b39c0a4a344bf860a748fa7aee1096660690a0"
+      "sha256": "414526142c4c26c5fc1caea4cc6a60f41c52d3b5d26581bcb3758302f5b76e08"
     }
   }
 }
