@@ -43,6 +43,10 @@ class SnapshotTest {
             // Every picture is taken before any fails, so one run shows all that changed.
             runCatching { rule.onNodeWithTag("gallery-$k").captureRoboImage("src/test/snapshots/$k-${s.id}.png") }.onFailure { wrong += it }
         }
+        failWith(wrong)
+    }
+
+    private fun failWith(wrong: List<Throwable>) {
         wrong.firstOrNull()?.let { first -> throw first.apply { wrong.drop(1).forEach(::addSuppressed) } }
     }
 
@@ -99,22 +103,26 @@ class SnapshotTest {
     @Test
     fun app_screen_in_light_dark_contrast_and_large_text() {
         var setting by mutableStateOf(LIGHT)
+        val wrong = mutableListOf<Throwable>()
         rule.setContent { Gallery(setting, only = "screen", long = setting.fontScale >= 2f) }
         for (s in listOf(LIGHT, DARK, CONTRAST, CONTRAST_DARK, TEXT_200)) {
             setting = s
             rule.waitForIdle()
-            rule.onNodeWithTag("gallery-screen").captureRoboImage("src/test/snapshots/screen-${s.id}.png")
+            runCatching { rule.onNodeWithTag("gallery-screen").captureRoboImage("src/test/snapshots/screen-${s.id}.png") }.onFailure { wrong += it }
         }
+        failWith(wrong)
     }
 
     @Test
     fun every_theme() {
         var setting by mutableStateOf(LIGHT)
+        val wrong = mutableListOf<Throwable>()
         rule.setContent { Gallery(setting, overlays = false) }
         for (theme in bot.ouro.ui.hx.tokens.OuroThemeName.entries) for (dark in listOf(false, true)) {
             setting = Setting("${theme.id}-${if (dark) "dark" else "light"}", theme = theme, dark = dark)
             rule.waitForIdle()
-            rule.onNodeWithTag("gallery").captureRoboImage("src/test/snapshots/theme-${setting.id}.png")
+            runCatching { rule.onNodeWithTag("gallery").captureRoboImage("src/test/snapshots/theme-${setting.id}.png") }.onFailure { wrong += it }
         }
+        failWith(wrong)
     }
 }

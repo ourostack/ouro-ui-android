@@ -1,8 +1,13 @@
 package bot.ouro.ui.hx
 
 import android.view.accessibility.AccessibilityManager
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.RememberObserver
 import androidx.compose.runtime.SideEffect
@@ -15,7 +20,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -25,12 +32,15 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import bot.ouro.ui.actions.OuroPressOrigin
 import bot.ouro.ui.hx.composed.ComposedNode
 import bot.ouro.ui.hx.composed.OuroComposed
 import bot.ouro.ui.hx.composed.OuroScreenRules
 import bot.ouro.ui.hx.composed.ScreenCatalog
 import bot.ouro.ui.hx.composed.TreeProblem
+import bot.ouro.ui.hx.ouroTextStyle as TextStyle
 import java.util.IdentityHashMap
 import kotlinx.coroutines.channels.Channel
 
@@ -304,10 +314,35 @@ private fun ScreenNode(node: ComposedNode, within: ComposedNode?, ctx: ScreenCon
             val showing = remember(node, exact, ctx) { Showing(node, exact, ctx) }
             // Derived, so that a refusal elsewhere doesn't draw this part again.
             val refused by remember(node.id, ctx) { derivedStateOf { ctx.state.refused[node.id] ?: 0 } }
-            OuroScreenPart(node.id, props, refused, focusFor(node.id, ctx.state), children) { event, value ->
+            val part = OuroScreenPart(node.id, props, refused, focusFor(node.id, ctx.state), children) { event, value ->
                 ctx.send(node.id, event, value, OuroPress.origin, showing.tree)
-            }.own()
+            }
+            // A button of the app's own is named by the words in it, so the part decides how they are read.
+            CompositionLocalProvider(LocalInRow provides false) { part.own() }
         }
+        node.component == "Screen.Item" -> ScreenItem(node, exact, ctx)
+        node.component == "Screen.ReactionRing" -> {
+            val middle = node.children.firstOrNull { it.id == props["centre"] }
+            val reactions = node.children.filter { it !== middle }
+            OuroReactionRing(
+                label = props["@label"] as? String ?: props["label"] as String,
+                reactions = reactions.map { r ->
+                    OuroRingReaction(r.id, r.props["@label"] as? String ?: r.props["label"] as String, r.props["emoji"] as String, r.props["mine"] == true, r.props["disabled"] == true)
+                },
+                onReact = { id -> ctx.send(id, "press", null, OuroPress.origin ?: OuroPressOrigin.Pointer) },
+                modifier = Modifier.testTag("screen.${node.id}").focusRequester(focusFor(node.id, ctx.state)),
+                closeLabel = props["closeLabel"] as? String ?: "Close",
+                open = props["open"] == true,
+                disabled = props["disabled"] == true,
+                centre = middle?.let { { ScreenNode(it, exact, ctx) } },
+            )
+        }
+        node.component == "Screen.Reaction" -> OuroReaction(
+            props["@label"] as? String ?: props["label"] as String, props["emoji"] as String,
+            { ctx.send(node.id, "press", null, OuroPress.origin ?: OuroPressOrigin.Pointer) },
+            Modifier.testTag("screen.${node.id}").focusRequester(focusFor(node.id, ctx.state)),
+            mine = props["mine"] == true, disabled = props["disabled"] == true,
+        )
         node.component == "Screen.Button" -> OuroButton(
             props["label"] as String,
             onPress = { ctx.send(node.id, "press", null, OuroPress.origin ?: OuroPressOrigin.Pointer) },
@@ -335,8 +370,54 @@ private fun ScreenNode(node: ComposedNode, within: ComposedNode?, ctx: ScreenCon
                 flushChanges = ctx::flushDeferred,
             )
         }
-        else -> ComposedPart(node, Modifier.testTag("screen.${node.id}"), ctx.image, children)
+        else -> ComposedPart(node, Modifier.testTag("screen.${node.id}").then(if (LocalInRow.current && node.component in SAYS) OwnStop else Modifier), ctx.image, children)
     }
+}
+
+/** Whether this is drawn inside a row, where words with no node of their own would be read as one. */
+private val LocalInRow = staticCompositionLocalOf { false }
+private val SAYS = setOf("Text", "Heading", "Badge", "Image")
+private val OwnStop = Modifier.semantics(mergeDescendants = true) {}
+
+/** `Screen.Item`: `media` and `actions` name the children that go there, and the rest are its content. */
+@Composable
+private fun ScreenItem(node: ComposedNode, exact: ComposedNode?, ctx: ScreenContext) {
+    val props = node.props
+    val title = props["title"] as String
+    val description = props["description"] as? String
+    val media = node.children.firstOrNull { it.id == props["media"] }
+    val after = (props["actions"] as? List<*>).orEmpty()
+    val actions = after.mapNotNull { id -> node.children.firstOrNull { it.id == id } }
+    val content = node.children.filter { it !== media && it.id !in after }
+    val mediaSize = named(props["mediaSize"], OuroMediaSize.Sm)
+    val kids: @Composable (List<ComposedNode>) -> Unit = { nodes ->
+        CompositionLocalProvider(LocalInRow provides true) { for (child in nodes) key(child.id) { ScreenNode(child, exact, ctx) } }
+    }
+    OuroItem(
+        title,
+        Modifier
+            .testTag("screen.${node.id}")
+            .focusRequester(focusFor(node.id, ctx.state))
+            .then((props["@label"] as? String)?.let { label -> Modifier.semantics { contentDescription = listOfNotNull(label, description).joinToString(", ") } } ?: Modifier),
+        description = description,
+        variant = named(props["variant"], OuroFrame.Plain),
+        size = named(props["size"], OuroDensity.Md),
+        mediaSize = mediaSize,
+        media = media?.let { { ScreenItemMedia(it, mediaSize, ctx.image) { kids(listOf(it)) } } },
+        actions = actions.takeIf { it.isNotEmpty() }?.let {
+            { FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) { kids(it) } }
+        },
+        onPress = if (props["pressable"] == true) ({ ctx.send(node.id, "press", null, OuroPress.origin ?: OuroPressOrigin.Pointer) }) else null,
+        content = content.takeIf { it.isNotEmpty() }?.let { { kids(it) } },
+    )
+}
+
+/** What goes before a row's words: an emoji takes the tile's size and a picture fills its place, where in a stack each has its own. */
+@Composable
+private fun ScreenItemMedia(node: ComposedNode, size: OuroMediaSize, image: OuroComposedImage, drawn: @Composable () -> Unit) = when {
+    node.component == "Text" && size == OuroMediaSize.Icon -> BasicText(node.props["text"] as String, Modifier.testTag("screen.${node.id}"), style = TextStyle(color = LocalOuroContentColor.current, fontSize = 20.sp, lineHeight = 24.sp))
+    node.component == "Image" -> image(node.props["url"] as String, (node.props["@label"] ?: node.props["description"]) as String, Modifier.testTag("screen.${node.id}").then(OwnStop).fillMaxSize())
+    else -> drawn()
 }
 
 /** What takes the focus in the part with this id, once the app has asked for it to go there. */
@@ -362,7 +443,7 @@ private fun undrawable(tree: Any?, parts: Map<String, ScreenPartRenderer>): List
     val problems = mutableListOf<TreeProblem>()
     fun look(node: ComposedNode, at: String) {
         val name = node.component
-        val drawn = name in parts || name == "Screen.Button" || name == "Screen.OtpField" || (name in OuroComposed.COMPONENTS && name !in OuroComposed.INPUT_COMPONENTS)
+        val drawn = name in parts || name in setOf("Screen.Button", "Screen.Item", "Screen.Reaction", "Screen.ReactionRing", "Screen.OtpField") || (name in OuroComposed.COMPONENTS && name !in OuroComposed.INPUT_COMPONENTS)
         if (!drawn) problems += TreeProblem("$at/component", if (name.startsWith("App.")) "$name has no app part renderer." else "$name has no screen renderer.")
         node.children.forEachIndexed { i, child -> look(child, "$at/children/$i") }
     }

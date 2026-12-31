@@ -59,7 +59,7 @@ object OuroScreenRules {
             out += localProblems(value, at)
             val spec = obj(value) ?: continue
             val props = obj(spec["props"]) ?: continue
-            unknown(spec, listOf("description", "props", "events", "namedBy", "covers", "exact"), at)
+            unknown(spec, listOf("description", "props", "events", "namedBy", "covers", "exact", "slots", "showsOnly", "contentOnly", "alsoSpoken"), at)
             fun kindOf(key: Any?): Any? = if (key is String) field(field(props[key], "type"), "kind") else null
             for (key in listOf("disabled", "exact")) {
                 val type = obj(field(props[key], "type"))
@@ -68,6 +68,16 @@ object OuroScreenRules {
             for (flag in listOf("covers", "exact")) if (spec.containsKey(flag) && spec[flag] !is Boolean) out += "$at: $flag is true or false."
             if (spec.containsKey("namedBy") && kindOf(spec["namedBy"]) != "string") out += "$at: namedBy is one of its string props."
             if (!spec.containsKey("namedBy") && spec["covers"] == true) out += "$at: it covers the screen, so namedBy says which prop a screen reader speaks."
+            val slots = spec["slots"] as? List<*>
+            if (spec.containsKey("slots") && !(slots != null && slots.all { kindOf(it) in listOf("string", "strings") } && slots.distinct().size == slots.size && kindOf("children") == "children")) out += "$at: slots lists its string and strings props that name its children, each once, and it has a children prop."
+            if (slots != null && spec.containsKey("namedBy") && spec["namedBy"] in slots) out += "$at: ${spec["namedBy"]} can't be both a slot and namedBy, or a screen reader would speak a child's id."
+            if (spec.containsKey("showsOnly") && !((spec["showsOnly"] as? List<*>)?.all { slots?.contains(it) == true } == true)) out += "$at: showsOnly lists some of its slots."
+            if (spec.containsKey("contentOnly")) {
+                val only = spec["contentOnly"]
+                val known = only is String && (only in listOf("Screen.Button", "Screen.Item", "Screen.Reaction", "Screen.ReactionRing") || all.containsKey(only))
+                if (!known || kindOf("children") != "children") out += "$at: contentOnly is the name of a screen part, one of core's or the app's own, such as Screen.Button, and it has a children prop."
+            }
+            if (spec.containsKey("alsoSpoken") && !((spec["alsoSpoken"] as? List<*>)?.all { kindOf(it) == "string" && it != spec["namedBy"] && slots?.contains(it) != true } == true)) out += "$at: alsoSpoken lists string props that are neither namedBy nor a slot."
             if (!spec.containsKey("events")) continue
             val events = obj(spec["events"])
             if (events == null) {
@@ -146,6 +156,60 @@ object OuroScreenRules {
         ),
     )
 
+    private fun screenProp(kind: String, description: String, required: Boolean = false): Map<String, Any?> =
+        mapOf("description" to description, "required" to required, "type" to if (kind == "boolean") mapOf("kind" to kind, "default" to false) else mapOf("kind" to kind))
+
+    private val reaction = mapOf(
+        "description" to "One reaction in a Screen.ReactionRing.",
+        "namedBy" to "label",
+        "props" to linkedMapOf(
+            "label" to screenProp("string", "Its spoken name.", true),
+            "emoji" to screenProp("string", "The emoji on it.", true),
+            "mine" to screenProp("boolean", "The person has reacted this way."),
+            "disabled" to screenProp("boolean", "Can't be pressed."),
+        ),
+        "events" to mapOf("press" to mapOf("description" to "A person pressed it. The ring shuts by itself.")),
+    )
+
+    private val reactionRing = mapOf(
+        "description" to "A round button that opens a ring of reactions over the page.",
+        "namedBy" to "label",
+        "slots" to listOf("centre"),
+        "showsOnly" to listOf("centre"),
+        "contentOnly" to "Screen.Reaction",
+        "alsoSpoken" to listOf("closeLabel"),
+        "props" to linkedMapOf(
+            "label" to screenProp("string", "What the button does, only spoken.", true),
+            "closeLabel" to screenProp("string", "The close button's name."),
+            "open" to screenProp("boolean", "Whether it is open when it first shows."),
+            "disabled" to screenProp("boolean", "Can't be opened. An open ring shuts."),
+            "centre" to screenProp("string", "The id of the child in the middle, which only shows things."),
+            "children" to screenProp("children", "Its reactions, clockwise from the top, and its centre."),
+        ),
+    )
+
+    private fun screenChoice(description: String, default: String, vararg values: String): Map<String, Any?> =
+        mapOf("description" to description, "type" to mapOf("kind" to "enum", "values" to values.toList(), "default" to default))
+
+    private val item = mapOf(
+        "description" to "A row in a list: a title, a line under it, and what goes before, after and under the words.",
+        "namedBy" to "title",
+        "slots" to listOf("media", "actions"),
+        "showsOnly" to listOf("media"),
+        "props" to linkedMapOf(
+            "title" to screenProp("string", "What the row is, such as a recipe's name.", true),
+            "description" to screenProp("string", "A short line under the title."),
+            "variant" to screenChoice("plain has no frame, for rows in a group; outline is a bordered box for a row on its own.", "plain", "plain", "outline"),
+            "size" to screenChoice("Space above and below the words.", "md", "md", "sm"),
+            "mediaSize" to screenChoice("icon is a muted tile for a symbol or one emoji, hidden from assistive technology; sm, md and lg are pictures.", "sm", "icon", "sm", "md", "lg"),
+            "pressable" to screenProp("boolean", "Pressing the row opens something. Left out, it only shows things, and its actions can still be pressed."),
+            "media" to screenProp("string", "The id of the child that goes before the words. It only shows something."),
+            "actions" to screenProp("strings", "The ids of the children that go after the words, in order."),
+            "children" to screenProp("children", "Its media, its actions and its content. The content goes under the words, in this order; where the others are in the list changes nothing."),
+        ),
+        "events" to mapOf("press" to mapOf("description" to "A person pressed the row, not a control in it.")),
+    )
+
     private fun part(raw: Map<String, Any?>): ScreenPart {
         val props = obj(raw["props"]).orEmpty().mapValues { (_, v) ->
             val p = obj(v)!!
@@ -162,6 +226,9 @@ object OuroScreenRules {
         for ((name, component) in OuroComposed.COMPONENTS) if (name !in OuroComposed.INPUT_COMPONENTS) components[name] = ScreenPart(component, emptyMap())
         components["Screen.Button"] = part(button)
         components["Screen.OtpField"] = part(otpField)
+        components["Screen.Item"] = part(item)
+        components["Screen.Reaction"] = part(reaction)
+        components["Screen.ReactionRing"] = part(reactionRing)
         for ((name, value) in parts) components[name] = part(obj(value)!!)
         return ScreenCatalog(components)
     }
@@ -174,6 +241,13 @@ object OuroScreenRules {
     private fun children(n: Map<String, Any?>): List<Map<String, Any?>> = (n["children"] as List<*>).mapNotNull(::node)
     private fun events(p: ScreenPart?) = obj(p?.raw?.get("events")).orEmpty()
     private fun fields(event: Any?) = obj(field(event, "value")).orEmpty()
+
+    private fun firstUsable(catalog: ScreenCatalog, value: Any?): String? {
+        val n = node(value) ?: return null
+        val part = catalog.components[n["component"]]
+        if (events(part).isNotEmpty() || part?.raw?.get("covers") == true) return n["id"] as String
+        return children(n).firstNotNullOfOrNull { firstUsable(catalog, it) }
+    }
 
     fun screenTreeProblems(catalog: ScreenCatalog, tree: Any?): List<TreeProblem> = screenTreeProblems(catalog, tree, null)
 
@@ -196,8 +270,9 @@ object OuroScreenRules {
             val component = n["component"] as String
             val props = obj(n["props"])!!
             if (!seen.add(id)) problems += TreeProblem("$at/id", "${json(id)} is another node's id. Fix: give each its own, and never one that meant something else.")
-            if (OuroComposed.saysTheSame(was, n)) return visitChildren()
             val part = catalog.components[component]
+            val checksChildren = part?.raw?.let { it.containsKey("slots") || it.containsKey("contentOnly") } == true
+            if (OuroComposed.saysTheSame(was, n) && !checksChildren) return visitChildren()
             val namedBy = part?.raw?.get("namedBy") as? String
             if (namedBy != null) {
                 val words = props[namedBy]
@@ -209,6 +284,30 @@ object OuroScreenRules {
                 } else if (!props.containsKey(namedBy) && part.component.props[namedBy]?.required == false) {
                     problems += TreeProblem("$at/props/$namedBy", "$component needs $namedBy or an @label: a screen reader speaks it.")
                 }
+            }
+            for (key in (part?.raw?.get("alsoSpoken") as? List<*>).orEmpty().filterIsInstance<String>()) {
+                (props[key] as? String)?.let { words -> OuroAccessibleName.fault(words)?.let { problems += TreeProblem("$at/props/$key", "$key $it") } }
+            }
+            val placed = mutableSetOf<String>()
+            val ids = children(n).map { it["id"] }
+            val slots = (part?.raw?.get("slots") as? List<*>).orEmpty().filterIsInstance<String>()
+            for (slot in slots) {
+                val given = props[slot]
+                for (childId in if (given is List<*>) given else listOf(given)) {
+                    if (childId !is String) continue
+                    if (childId !in ids) problems += TreeProblem("$at/props/$slot", "$slot names ${json(childId)}, which isn't one of its children. Fix: put it in children, or leave it out here.")
+                    else if (childId in placed) problems += TreeProblem("$at/props/$slot", "$slot names ${json(childId)}, which already has a place. Fix: name each child once.")
+                    placed += childId
+                    val child = children(n).firstOrNull { it["id"] == childId }
+                    if ((part?.raw?.get("showsOnly") as? List<*>)?.contains(slot) == true) {
+                        firstUsable(catalog, child)?.let { used -> problems += TreeProblem("$at/props/$slot", "$slot only shows things, and ${json(used)} is something a person uses. Fix: put it in another place.") }
+                    }
+                }
+            }
+            val only = part?.raw?.get("contentOnly") as? String
+            if (only != null) for ((i, child) in (n["children"] as List<*>).withIndex()) {
+                val c = obj(child) ?: continue
+                if (c["id"] is String && c["id"] !in placed && c["component"] != only) problems += TreeProblem("$at/children/$i", "$component is made of $only, and ${json(c["id"])} isn't one. Fix: make it one${if (slots.isNotEmpty()) ", or name it in ${slots.joinToString(" or ")}" else ""}.")
             }
             for (e in events(part).values) for (f in fields(e).values) {
                 val names = field(f, "names") as? String
@@ -304,6 +403,7 @@ object OuroScreenRules {
             val props = obj(n["props"])!!
             if (props["disabled"] == true) return no("/id", "${json(id)} is disabled.")
             if (component == "Screen.Button" && props["busy"] == true) return no("/id", "${json(id)} is busy.")
+            if (component == "Screen.Item" && props["pressable"] != true) return no("/id", "${json(id)} isn't pressable.")
             val cover = topCover(catalog, root)
             if (cover != null && path.none { it === cover }) return no("/id", "${json(id)} is behind ${json(cover["id"])}.")
             fun exact(x: Map<String, Any?>) = catalog.components[x["component"]]?.raw?.get("exact") == true || field(x["props"], "exact") == true

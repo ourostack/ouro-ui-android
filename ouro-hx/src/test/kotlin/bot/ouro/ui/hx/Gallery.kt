@@ -122,6 +122,12 @@ fun Gallery(setting: Setting, only: String? = null, long: Boolean = false, reope
                         )
                         OuroItem("Lemon orzo", Modifier.testTag("item-case-static-row"), description = "25 minutes")
                         OuroItem("Pantry list", Modifier.testTag("item-outline"), description = "12 things", variant = OuroFrame.Outline, size = OuroDensity.Sm, onPress = {})
+                        OuroItem(
+                            if (long) LONG else "Maya", Modifier.testTag("item-content"),
+                            description = "6 minutes ago", mediaSize = OuroMediaSize.Icon, media = { BasicText("🐸", style = TextStyle(fontSize = 20.sp)) },
+                            actions = { OuroButton("React", onPress = {}, variant = OuroVariant.Outline) }, onPress = {},
+                            content = { OuroBadge("New", tone = OuroTone.Primary, variant = OuroVariant.Soft); GalleryText(if (long) LONG else "A quiet one before the train.") },
+                        )
                     }
                 }
                 if (only == null || only == "checkbox") {
@@ -450,6 +456,15 @@ private fun ScreenGalleryContent(long: Boolean) {
                     emptyList(),
                 ),
                 ComposedNode("words", "Text", mapOf("text" to if (long) LONG else "Serves four, and keeps for two days."), emptyList()),
+                ComposedNode(
+                    "maya", "Screen.Item",
+                    mapOf("title" to if (long) LONG else "Maya", "description" to "Cooked this on Tuesday", "mediaSize" to "icon", "media" to "face", "actions" to listOf("ask"), "pressable" to true),
+                    listOf(
+                        ComposedNode("face", "Text", mapOf("text" to "🐸"), emptyList()),
+                        ComposedNode("said", "Text", mapOf("text" to if (long) LONG else "Double the lemon."), emptyList()),
+                        ComposedNode("ask", "Screen.Button", mapOf("label" to "Ask", "variant" to "outline"), emptyList()),
+                    ),
+                ),
                 ComposedNode("save", "Screen.Button", mapOf("label" to "Save recipe", "variant" to "outline"), emptyList()),
                 ComposedNode("sent", "Screen.Button", mapOf("label" to "Shared", "disabled" to true), emptyList()),
                 ComposedNode("delete", "Screen.Button", mapOf("label" to "Delete 3 photos", "tone" to "destructive", "exact" to true), emptyList()),
