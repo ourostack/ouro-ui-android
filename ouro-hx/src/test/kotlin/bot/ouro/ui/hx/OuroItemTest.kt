@@ -105,7 +105,7 @@ class OuroItemTest {
             listOf(button("react", "React"), ComposedNode("vegan", "Badge", mapOf("text" to "Vegan"), emptyList()), button("like", "Like"), ComposedNode("face", "Text", mapOf("text" to "\uD83D\uDC38"), emptyList())),
         )
         val heard = mutableListOf<String>()
-        show { OuroScreen(OuroScreenRules.screenCatalog(), row, onEvent = { heard += "${it.id} ${it.event}" }) }
+        show { OuroScreen(OuroScreenRules.screenCatalog(), row, onEvent = { heard += "${it.id} ${it.message["event"]}" }) }
         for (words in listOf("Maya", "Like", "React", "Vegan")) {
             rule.onNodeWithText(words, useUnmergedTree = true).performTouchInput { click() }
             rule.waitForIdle()
