@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.Dp
 import bot.ouro.ui.hx.tokens.OuroColors
 import bot.ouro.ui.hx.tokens.OuroThemeName
 import bot.ouro.ui.hx.tokens.OuroTokens
+import bot.ouro.ui.hx.tokens.OuroTheme as AppTheme
 
 /** What the components draw with, provided by [OuroTheme]. */
 data class OuroLook(
@@ -40,10 +41,13 @@ data class OuroLook(
 
     companion object {
         /** The look for a theme and settings. */
-        fun of(name: OuroThemeName, dark: Boolean, increasedContrast: Boolean = false, reduceMotion: Boolean = false): OuroLook {
-            val theme = OuroTokens.theme(name)
+        fun of(name: OuroThemeName, dark: Boolean, increasedContrast: Boolean = false, reduceMotion: Boolean = false): OuroLook =
+            of(OuroTokens.theme(name), dark, increasedContrast, reduceMotion)
+
+        /** The look for a theme of the app's own. Its name is the theme it started from. */
+        fun of(theme: AppTheme, dark: Boolean, increasedContrast: Boolean = false, reduceMotion: Boolean = false): OuroLook {
             val base = theme.colors(dark)
-            return OuroLook(name, dark, increasedContrast, reduceMotion, if (increasedContrast) OuroColor.increasedContrast(base) else base, theme.radius)
+            return OuroLook(theme.name, dark, increasedContrast, reduceMotion, if (increasedContrast) OuroColor.increasedContrast(base) else base, theme.radius)
         }
     }
 }
@@ -77,8 +81,21 @@ fun OuroTheme(
     increasedContrast: Boolean = systemIncreasedContrast(),
     reduceMotion: Boolean = systemReduceMotion(),
     content: @Composable () -> Unit,
+) = OuroTheme(OuroTokens.theme(name), dark, increasedContrast, reduceMotion, content)
+
+/**
+ * Ouro HX for [content] in a theme of the app's own, such as the `AppLook` core's `ouro-look.mts` makes from the app's
+ * one look. The rest is as in the theme by name.
+ */
+@Composable
+fun OuroTheme(
+    theme: AppTheme,
+    dark: Boolean = isSystemInDarkTheme(),
+    increasedContrast: Boolean = systemIncreasedContrast(),
+    reduceMotion: Boolean = systemReduceMotion(),
+    content: @Composable () -> Unit,
 ) {
-    val look = remember(name, dark, increasedContrast, reduceMotion) { OuroLook.of(name, dark, increasedContrast, reduceMotion) }
+    val look = remember(theme, dark, increasedContrast, reduceMotion) { OuroLook.of(theme, dark, increasedContrast, reduceMotion) }
     CompositionLocalProvider(LocalOuroLook provides look, content = content)
 }
 

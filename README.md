@@ -53,7 +53,7 @@ Add it, make the app once in your `Application`, and show it. This one counts wa
 
 ```kotlin
 // build.gradle.kts. This one line is enough: it brings ouro-hx with it.
-dependencies { implementation("bot.ouro.ui:ouro-app:0.24.3") }
+dependencies { implementation("bot.ouro.ui:ouro-app:0.25.0") }
 ```
 
 ```kotlin
@@ -262,7 +262,7 @@ The maintainer owns no Android phone or tablet. Everything in this repository is
 | `samples/shop` | A shopping list that declares its actions once and opens both doors. Its `composed` screen draws a card an agent composed (`agent-card.mts`) from the app's catalog, and its `a2ui` screen the same card arriving as A2UI messages. CI runs its X-ray and both cards on an emulator. |
 | `samples/list` | A list whose rules are one file of shared code, run by `OuroApp`. CI adds, deletes, closes and reopens it on an emulator. |
 
-**Updating core.** `node scripts/provenance.mjs update vX.Y.Z` moves every vendored file to that release, including files with their own `coreTag`. A case file that Kotlin written here must pass (`vendor/core/*.cases.json`) has its own tag, because a core release can change the cases before the Kotlin passes them. To take that release anyway, run `node scripts/provenance.mjs update vX.Y.Z --keep-cases`: those files keep their bytes, hash and tag while everything else moves. Move them once the Kotlin passes them. The reference host is not executed here; `HostCasesTest` reads the cases into Android's own host decisions. `node scripts/provenance.mjs check` verifies each file against its own tag, or the record's default tag when none is set, and reports the file count at each release.
+**Updating core.** `node scripts/provenance.mjs update vX.Y.Z` moves every vendored file to that release, including files with their own `coreTag`. A case file that Kotlin written here must pass (`vendor/core/*.cases.json`) has its own tag, because a core release can change the cases before the Kotlin passes them. To take that release anyway, run `node scripts/provenance.mjs update vX.Y.Z --keep-cases`: every file with its own tag keeps its bytes, hash and tag while everything else moves. Move the case files once the Kotlin passes them. A component spec the Kotlin doesn't match yet can wait the same way: give it a `coreTag` of its own, and take that off once it moves. The reference host is not executed here; `HostCasesTest` reads the cases into Android's own host decisions. `node scripts/provenance.mjs check` verifies each file against its own tag, or the record's default tag when none is set, and reports the file count at each release.
 
 `OuroRing` is core's Turn rule as a control: things round a centre, turned until one is at the top. **It's a preview and may change in any release.** A finger turns it and a flick lets it coast; a tap, the arrow keys, and TalkBack's swipe up and down each choose a thing too. It only ever stops where it was sent, never at random.
 
@@ -290,18 +290,20 @@ dependencyResolutionManagement {
     }
 }
 // build.gradle.kts
-dependencies { implementation("bot.ouro.ui:ouro-hx:0.24.3") }
+dependencies { implementation("bot.ouro.ui:ouro-hx:0.25.0") }
 ```
 
 Each file on Maven Central carries a signature from the release key in [docs/signing-key.asc](docs/signing-key.asc) (fingerprint `1FAE E44D 0235 4B8B 7AC2  72B7 1801 CC31 80C7 0262`).
 
-From v0.5.0 on, [the release workflow](.github/workflows/release.yml) gives each file it attaches a GitHub build attestation, so you can check that a library was built from its tag: `gh attestation verify ouro-hx-0.24.3.aar --repo ourostack/ouro-ui-android`.
+From v0.5.0 on, [the release workflow](.github/workflows/release.yml) gives each file it attaches a GitHub build attestation, so you can check that a library was built from its tag: `gh attestation verify ouro-hx-0.25.0.aar --repo ourostack/ouro-ui-android`.
 
 ```kotlin
 OuroTheme(OuroThemeName.Pearl, dark = isSystemInDarkTheme()) {
     OuroButton("Add to list", onPress = { /* ... */ }, tone = OuroTone.Primary)
 }
 ```
+
+`OuroTheme` also takes a theme of your own, an `OuroTheme` from `bot.ouro.ui.hx.tokens`, in place of a name. An app that is drawn on iPhone or the web too doesn't pick its theme here: it chooses its look once, and core's `ouro-look.mts` makes this one from it ([how](https://github.com/ourostack/ouro-ui-core/blob/main/standard/hx/look.md)).
 
 ## Tell a WebView about the fold
 
