@@ -13,7 +13,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
@@ -100,7 +100,7 @@ fun OuroReaction(
     val pressed by interaction.collectIsPressedAsState()
     val focused by interaction.collectIsFocusedAsState()
     val source = rememberPressSource()
-    val target = 50.dp * LocalDensity.current.fontScale
+    val target = 50.dp * LocalDensity.current.fontScale.coerceAtLeast(OuroMinTarget.value / 50f)
     val fill = when {
         pressed -> look.colors.muted
         mine -> look.colors.accent
@@ -143,6 +143,7 @@ fun OuroReactionRing(
     var expanded by remember { mutableStateOf(open && !disabled) }
     var anchor by remember { mutableStateOf(Rect.Zero) }
     val trigger = remember { FocusRequester() }
+    val pageInputMode = LocalInputModeManager.current
     val enabled by rememberUpdatedState(!disabled)
     val lifetime = remember { object { var mounted = true } }
     DisposableEffect(Unit) { onDispose { lifetime.mounted = false } }
@@ -157,16 +158,19 @@ fun OuroReactionRing(
         label, false, !disabled,
         modifier.focusRequester(trigger).onGloballyPositioned { anchor = it.boundsInWindow() }
             .then(if (expanded && !disabled) Modifier.clearAndSetSemantics {} else Modifier.semantics {
-                expand { if (!disabled) { expanded = true; onOpen() }; !disabled }
+                expand { if (!disabled && !expanded) { expanded = true; onOpen() }; !disabled }
             }),
     ) { if (!disabled && !expanded) { expanded = true; onOpen() } }
-    if (expanded && !disabled) {
+    if (expanded && !disabled && anchor.width > 0 && anchor.height > 0) {
         val view = LocalView.current
         DisposableEffect(Unit) {
             val place = OuroFocusPlace.of(view)
             onDispose {
                 view.post {
-                    if (enabled && lifetime.mounted) trigger.requestFocus()
+                    if (enabled && lifetime.mounted) {
+                        pageInputMode.requestInputMode(InputMode.Keyboard)
+                        trigger.requestFocus()
+                    }
                     else place?.restore(lost = true)
                 }
             }
@@ -214,14 +218,14 @@ private fun ReactionPopup(
 ) {
     val density = LocalDensity.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val scale = density.fontScale
+    val scale = density.fontScale.coerceAtLeast(OuroMinTarget.value / 50f)
     val disc = 224.dp * scale
     val gap = 8.dp * scale
     val enabledKeys = reactions.filterNot { it.disabled }.map { it.key }
     val requesters = remember { mutableMapOf<String, FocusRequester>() }
     val closeFocus = remember { FocusRequester() }
     var focused by remember { mutableStateOf<String?>(null) }
-    val inputMode = LocalInputModeManager.current
+    var landed by remember { mutableStateOf(false) }
     val look = Ouro.look
     val shape = RoundedCornerShape(look.radius)
     Popup(
@@ -229,16 +233,18 @@ private fun ReactionPopup(
         onDismissRequest = close,
         properties = PopupProperties(focusable = true, dismissOnBackPress = true, dismissOnClickOutside = false),
     ) {
+        val inputMode = LocalInputModeManager.current
         LaunchedEffect(enabledKeys) {
-            if (focused == null || focused != "" && focused !in enabledKeys) {
+            if (!landed || focused != null && focused !in enabledKeys) {
                 val first = reactions.firstOrNull { it.mine && !it.disabled }?.key ?: enabledKeys.firstOrNull()
                 inputMode.requestInputMode(InputMode.Keyboard)
                 withFrameNanos {}
-                focused = first ?: ""
+                landed = true
+                focused = first
                 if (first == null) closeFocus.requestFocus() else requesters.getValue(first).requestFocus()
             }
         }
-        val stops = enabledKeys + ""
+        val stops = enabledKeys + listOf(null)
         val group = Modifier.semantics {
             isTraversalGroup = true
             paneTitle = label
@@ -250,7 +256,7 @@ private fun ReactionPopup(
                 if (e.type == KeyEventType.KeyDown) {
                     val next = stops[Math.floorMod(stops.indexOf(focused) + if (e.isShiftPressed) -1 else 1, stops.size)]
                     focused = next
-                    if (next == "") closeFocus.requestFocus() else requesters.getValue(next).requestFocus()
+                    if (next == null) closeFocus.requestFocus() else requesters.getValue(next).requestFocus()
                 }
                 true
             }
@@ -269,7 +275,7 @@ private fun ReactionPopup(
         }
         val shut: @Composable (Modifier) -> Unit = { m ->
             RingButton(closeLabel, true, true, m.testTag("reaction-ring.close").focusRequester(closeFocus)
-                .onFocusChanged { if (it.isFocused) focused = "" }
+                .onFocusChanged { if (it.isFocused) focused = null }
                 .semantics { traversalIndex = reactions.size.toFloat(); collapse { close(); true } }, close)
         }
         BoxWithConstraints(Modifier.fillMaxSize().testTag("reaction-ring.window")) {
@@ -279,17 +285,17 @@ private fun ReactionPopup(
             if (place != null) {
                 Box(group.fillMaxSize()) {
                     Box(
-                        Modifier.offset { place }.size(disc).testTag("reaction-ring.disc")
+                        Modifier.absoluteOffset { place }.size(disc).testTag("reaction-ring.disc")
                             .background(look.colors.popover, CircleShape).border(1.dp, look.colors.border, CircleShape).consumePresses(),
                     ) {
                         if (centre != null) Box(Modifier.align(Alignment.Center).size(44.dp * scale).clearAndSetSemantics {}, contentAlignment = Alignment.Center) { centre() }
                         reactions.forEachIndexed { index, r ->
                             val at = OuroTurn.place(index, reactions.size)
                             val offset = with(density) { Offset((112.dp * scale).toPx() + (82.dp * scale).toPx() * at.x.toFloat() - (25.dp * scale).toPx(), (112.dp * scale).toPx() + (82.dp * scale).toPx() * at.y.toFloat() - (25.dp * scale).toPx()).round() }
-                            choice(r, index, Modifier.offset { offset })
+                            choice(r, index, Modifier.absoluteOffset { offset })
                         }
                     }
-                    shut(Modifier.offset { IntOffset(anchor.left.toInt(), anchor.top.toInt()) })
+                    shut(Modifier.absoluteOffset { IntOffset(anchor.left.toInt(), anchor.top.toInt()) })
                 }
             } else {
                 FlowRow(

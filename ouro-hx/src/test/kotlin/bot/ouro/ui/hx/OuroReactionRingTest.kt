@@ -16,6 +16,7 @@ import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -35,6 +36,7 @@ import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import bot.ouro.ui.hx.composed.ComposedNode
 import bot.ouro.ui.hx.composed.OuroScreenRules
 import java.io.File
@@ -54,7 +56,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(qualifiers = "w411dp-h891dp-xhdpi")
 class OuroReactionRingTest {
     @get:Rule val rule = createComposeRule()
-    private val choices = listOf(OuroRingReaction("hands", "Raised hands", "+"), OuroRingReaction("fire", "Fire", "*", mine = true))
+    private val choices = listOf(OuroRingReaction("hands", "Raised hands", "\uD83D\uDE4C"), OuroRingReaction("fire", "Fire", "\uD83D\uDD25", mine = true))
 
     @Test
     fun placement_uses_the_roomiest_side_end_on_a_tie_then_vertical_then_panel() {
@@ -117,6 +119,8 @@ class OuroReactionRingTest {
         rule.onNodeWithTag("reaction.hands").assertIsFocused()
         rule.runOnIdle { reactions.value = listOf(choices.first().copy(disabled = true)) }
         rule.onNodeWithTag("reaction-ring.close").assertIsFocused()
+        rule.runOnIdle { reactions.value = emptyList() }
+        rule.onNodeWithTag("reaction-ring.close").assertIsFocused().performClick()
     }
 
     @Test
@@ -164,6 +168,9 @@ class OuroReactionRingTest {
             }
         }
         rule.onNodeWithTag("trigger").performTouchInput { click() }
+        rule.onNodeWithTag("reaction-ring.disc").performTouchInput { click() }
+        rule.onNodeWithTag("reaction-ring.window").assertExists()
+        assertTrue(calls.isEmpty())
         rule.onNodeWithTag("reaction-ring.outside").performTouchInput { click(Offset(width - 10f, height - 10f)) }
         rule.onNodeWithTag("reaction-ring.window").assertDoesNotExist()
         assertTrue(calls.isEmpty())
@@ -186,23 +193,27 @@ class OuroReactionRingTest {
         val dark = mutableStateOf(false)
         val contrast = mutableStateOf(false)
         val scale = mutableStateOf(1f)
+        val direction = mutableStateOf(LayoutDirection.Ltr)
+        val four = choices + listOf(OuroRingReaction("smile", "Smile", "\uD83D\uDE03"), OuroRingReaction("heart", "Heart", "\u2764\uFE0F"))
         rule.setContent {
             val density = LocalDensity.current
-            CompositionLocalProvider(LocalDensity provides Density(density.density, scale.value)) {
+            CompositionLocalProvider(LocalDensity provides Density(density.density, scale.value), LocalLayoutDirection provides direction.value) {
                 OuroTheme(dark = dark.value, increasedContrast = contrast.value) {
-                    OuroReactionRing("React", choices, {}, open = true, centre = { BasicText("Art") })
+                    OuroReactionRing("React", four, {}, open = true, centre = { BasicText("Art") })
                 }
             }
         }
         val folder = File("build/ouro").also { it.mkdirs() }
-        for ((name, d, c) in listOf(Triple("light", false, false), Triple("dark", true, false), Triple("contrast", false, true), Triple("contrast-dark", true, true))) {
-            rule.runOnIdle { dark.value = d; contrast.value = c; scale.value = 1f }
+        for (dir in listOf(LayoutDirection.Ltr, LayoutDirection.Rtl)) for ((name, d, c) in listOf(Triple("light", false, false), Triple("dark", true, false), Triple("contrast", false, true), Triple("contrast-dark", true, true))) {
+            rule.runOnIdle { dark.value = d; contrast.value = c; scale.value = 1f; direction.value = dir }
             val disc = rule.onNodeWithTag("reaction-ring.disc").fetchSemanticsNode().boundsInRoot
             val first = rule.onNodeWithTag("reaction.hands").fetchSemanticsNode().boundsInRoot
-            val last = rule.onNodeWithTag("reaction.fire").fetchSemanticsNode().boundsInRoot
+            val last = rule.onNodeWithTag("reaction.smile").fetchSemanticsNode().boundsInRoot
             assertTrue(first.center.y < disc.center.y && last.center.y > disc.center.y)
             assertEquals(first.center.x, last.center.x, 1f)
-            File(folder, "reaction-ring-$name.png").outputStream().use { out ->
+            assertTrue(rule.onNodeWithTag("reaction.fire").fetchSemanticsNode().boundsInRoot.center.x > disc.center.x)
+            assertTrue(rule.onNodeWithTag("reaction.heart").fetchSemanticsNode().boundsInRoot.center.x < disc.center.x)
+            File(folder, "reaction-ring-$name-${dir.name.lowercase()}.png").outputStream().use { out ->
                 assertTrue(rule.onNodeWithTag("reaction-ring.window").captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, out))
             }
         }
