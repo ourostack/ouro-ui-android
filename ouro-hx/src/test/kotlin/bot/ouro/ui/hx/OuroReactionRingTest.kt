@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import bot.ouro.ui.hx.composed.ComposedNode
 import bot.ouro.ui.hx.composed.OuroScreenRules
+import bot.ouro.ui.hx.ouroTextStyle as TextStyle
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -201,7 +202,7 @@ class OuroReactionRingTest {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, scale.value), LocalLayoutDirection provides direction.value) {
                 OuroTheme(dark = dark.value, increasedContrast = contrast.value) {
-                    OuroReactionRing("React", four, {}, open = true, centre = { BasicText("Art") })
+                    OuroReactionRing("React", four, {}, open = true, centre = { BasicText("Art", style = TextStyle(color = Ouro.look.colors.foreground)) })
                 }
             }
         }
