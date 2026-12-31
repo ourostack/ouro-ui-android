@@ -32,7 +32,7 @@ internal class SpecCase(val kind: String, private val json: JSONObject) {
         .map { if (it.has("slot")) "slot ${it.getString("slot")}" else "${it.getString("role")} \"${it.getString("name")}\"" }
 
     /** The overlays, which open in a window or over the page. */
-    val overlay = kind in setOf("dialog", "sheet", "confirm-dialog")
+    val overlay = kind in setOf("dialog", "sheet", "confirm-dialog", "emoji-picker")
 
     /** A non-modal sheet leaves focus on the page, so its stops come after the page's. */
     val beside = kind == "sheet" && !props.optBoolean("modal", true)
@@ -79,10 +79,13 @@ internal fun CasePage(c: SpecCase, sheetModifier: Modifier = Modifier) {
 private fun DrawOverlay(c: SpecCase, open: Boolean, sheetModifier: Modifier, onClose: () -> Unit) {
     val content: (@Composable () -> Unit)? = if (c.slot("content") != null) ({ SlotWords(c, "content") }) else null
     val footer: (@Composable () -> Unit)? = if (c.slot("footer") != null) ({ SlotWords(c, "footer") }) else null
-    val title = c.props.getString("title")
+    val title = if (c.kind == "emoji-picker") c.props.getString("label") else c.props.getString("title")
     when (c.kind) {
         "dialog" -> OuroDialog(open, { onClose() }, title, hideTitle = c.props.optBoolean("hideTitle"), description = c.text("description"), closeLabel = c.text("closeLabel") ?: "Close", footer = footer, content = content)
         "sheet" -> OuroSheet(open, { onClose() }, title, modifier = sheetModifier, side = if (c.text("side") == "right") OuroSide.Right else OuroSide.Bottom, modal = !c.beside, footer = footer, content = content)
+        "emoji-picker" -> {
+            if (open) OuroEmojiPicker(title, c.text("closeLabel") ?: "Close", 0, onPick = { onClose() }, onClose = onClose)
+        }
         else -> OuroConfirmDialog(open, onConfirm = onClose, onClose = onClose, title = title, confirmLabel = c.props.getString("confirmLabel"), description = c.text("description"), tone = if (c.text("tone") == "destructive") OuroTone.Destructive else OuroTone.Primary)
     }
 }

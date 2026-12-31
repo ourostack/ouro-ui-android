@@ -122,7 +122,7 @@ internal fun OuroPanel(
     val descriptionColor = OuroColor.readable(c.mutedForeground, surface, look.textContrast)
     val large = LocalDensity.current.fontScale >= LARGE_TEXT_SCALE
     val pressScale = if (look.reduceMotion) 1f else OuroTokens.Press.scale
-    val control = when (kind) { "dialog" -> "OuroDialog"; "sheet" -> "OuroSheet"; else -> "OuroConfirmDialog" }
+    val control = when (kind) { "dialog" -> "OuroDialog"; "sheet" -> "OuroSheet"; "emoji-picker" -> "OuroEmojiPicker"; else -> "OuroConfirmDialog" }
     OuroNamed(control, title)
     if (closeLabel != null) OuroNamed(control, closeLabel, "closeLabel")
     if (description != null) SaysOnOpen(description)

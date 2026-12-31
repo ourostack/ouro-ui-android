@@ -70,7 +70,7 @@ class OuroScreenState {
     internal val refused = mutableStateMapOf<String, Int>()
     internal var focus by mutableStateOf<Focus?>(null)
 
-    /** Tells the part with this id that something the person did there wasn't taken, so a field can put their words back. */
+    /** Tells the part with this id that something the person did there wasn't taken, so a field can put their words back or a picker can reopen. */
     fun refuse(id: String) {
         refused[id] = (refused[id] ?: 0) + 1
     }
@@ -321,6 +321,18 @@ private fun ScreenNode(node: ComposedNode, within: ComposedNode?, ctx: ScreenCon
                 centre = middle?.let { { ScreenNode(it, exact, ctx) } },
             )
         }
+        node.component == "Screen.EmojiPicker" -> {
+            val showing = remember(node, exact, ctx) { Showing(node, exact, ctx) }
+            val refused by remember(node.id, ctx) { derivedStateOf { ctx.state.refused[node.id] ?: 0 } }
+            OuroEmojiPicker(
+                label = props["label"] as String,
+                closeLabel = props["closeLabel"] as? String ?: "Close",
+                refused = refused,
+                modifier = Modifier.testTag("screen.${node.id}"),
+                onPick = { emoji -> ctx.send(node.id, "pick", mapOf("emoji" to emoji), OuroPress.origin, showing.tree) },
+                onClose = { ctx.send(node.id, "close", null, OuroPress.origin, showing.tree) },
+            )
+        }
         node.component == "Screen.Reaction" -> OuroReaction(
             props["@label"] as? String ?: props["label"] as String, props["emoji"] as String,
             { ctx.send(node.id, "press", null, OuroPress.origin ?: OuroPressOrigin.Pointer) },
@@ -413,7 +425,7 @@ private fun undrawable(tree: Any?, parts: Map<String, ScreenPartRenderer>): List
     val problems = mutableListOf<TreeProblem>()
     fun look(node: ComposedNode, at: String) {
         val name = node.component
-        val drawn = name in parts || name in setOf("Screen.Button", "Screen.Item", "Screen.Reaction", "Screen.ReactionRing") || (name in OuroComposed.COMPONENTS && name !in OuroComposed.INPUT_COMPONENTS)
+        val drawn = name in parts || name in setOf("Screen.Button", "Screen.Item", "Screen.Reaction", "Screen.ReactionRing", "Screen.EmojiPicker") || (name in OuroComposed.COMPONENTS && name !in OuroComposed.INPUT_COMPONENTS)
         if (!drawn) problems += TreeProblem("$at/component", if (name.startsWith("App.")) "$name has no app part renderer." else "$name has no screen renderer.")
         node.children.forEachIndexed { i, child -> look(child, "$at/children/$i") }
     }

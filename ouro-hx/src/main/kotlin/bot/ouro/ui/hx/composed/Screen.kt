@@ -184,6 +184,32 @@ object OuroScreenRules {
         "events" to mapOf("press" to mapOf("description" to "A person pressed the row, not a control in it.")),
     )
 
+    private val emojiPicker = mapOf(
+        "description" to "Every emoji the platform has, over the screen, for choosing one. Each platform shows its own picker. It takes no space where it is in the tree, nor a gap or a line. Leave it out of the tree to close it.",
+        "namedBy" to "label",
+        "covers" to true,
+        "alsoSpoken" to listOf("closeLabel"),
+        "props" to linkedMapOf(
+            "label" to screenProp("string", "What the emoji is for, such as Add a reaction. It names the picker and is only spoken, so it needs no @label.", true),
+            "closeLabel" to screenProp("string", "The close button's spoken name, when Close isn't right."),
+            "pictures" to screenProp("boolean", "A genmoji or a sticker counts too, on a device that has them. Turn it on only when the app can show one to everybody who will see it, whatever they are on."),
+        ),
+        "events" to linkedMapOf(
+            "pick" to mapOf(
+                "description" to "A person chose an emoji. The picker has gone, so leave it out of the next tree.",
+                "value" to mapOf("emoji" to mapOf("description" to "The one emoji they chose, as text, in the skin tone they chose it in.", "type" to "string")),
+            ),
+            "pickPicture" to mapOf(
+                "description" to "A person chose a genmoji or a sticker, which only happens with pictures on. The picker has gone, so leave it out of the next tree.",
+                "value" to linkedMapOf(
+                    "picture" to mapOf("description" to "What they chose, as a data:image/png;base64, address: 192 by 192 pixels in sRGB, 8 bits a channel, with a clear background, the picture in the middle and scaled to fit.", "type" to "string"),
+                    "description" to mapOf("description" to "What the device says it shows, such as A cat in a hat, or no text when it doesn't say.", "type" to "string"),
+                ),
+            ),
+            "close" to mapOf("description" to "It went with nothing chosen, however that happened. Leave it out of the next tree."),
+        ),
+    )
+
     private fun part(raw: Map<String, Any?>): ScreenPart {
         val props = obj(raw["props"]).orEmpty().mapValues { (_, v) ->
             val p = obj(v)!!
@@ -202,6 +228,7 @@ object OuroScreenRules {
         components["Screen.Item"] = part(item)
         components["Screen.Reaction"] = part(reaction)
         components["Screen.ReactionRing"] = part(reactionRing)
+        components["Screen.EmojiPicker"] = part(emojiPicker)
         for ((name, value) in parts) components[name] = part(obj(value)!!)
         return ScreenCatalog(components)
     }
@@ -371,6 +398,7 @@ object OuroScreenRules {
             if (props["disabled"] == true) return no("/id", "${json(id)} is disabled.")
             if (component == "Screen.Button" && props["busy"] == true) return no("/id", "${json(id)} is busy.")
             if (component == "Screen.Item" && props["pressable"] != true) return no("/id", "${json(id)} isn't pressable.")
+            if (component == "Screen.EmojiPicker" && eventName == "pickPicture" && props["pictures"] != true) return no("/id", "${json(id)} doesn't take pictures.")
             val cover = topCover(catalog, root)
             if (cover != null && path.none { it === cover }) return no("/id", "${json(id)} is behind ${json(cover["id"])}.")
             fun exact(x: Map<String, Any?>) = catalog.components[x["component"]]?.raw?.get("exact") == true || field(x["props"], "exact") == true
