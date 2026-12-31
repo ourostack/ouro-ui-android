@@ -1,6 +1,7 @@
 // Where a row puts its four places, and which of them a press reaches.
 package bot.ouro.ui.hx
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -127,6 +128,19 @@ class OuroItemTest {
         for (words in listOf("A quiet one.", "Before the train.")) {
             assertEquals(listOf(words), rule.onNodeWithText(words).fetchSemanticsNode().config[SemanticsProperties.Text].map { it.text })
         }
+    }
+
+    @Test
+    fun a_button_of_the_apps_own_in_a_row_is_named_by_the_words_in_it() {
+        val chip = ComposedNode("chip", "App.Chip", emptyMap(), listOf(ComposedNode("words", "Text", mapOf("text" to "Vegan"), emptyList())))
+        val row = ComposedNode("maya", "Screen.Item", mapOf("title" to "Maya"), listOf(chip))
+        val parts: Map<String, ScreenPartRenderer> = mapOf("App.Chip" to { Box(Modifier.testTag("chip").clickable {}) { children() } })
+        val shape = mapOf(
+            "description" to "A button made of what is in it.",
+            "props" to mapOf("children" to mapOf("description" to "What it shows.", "type" to mapOf("kind" to "children"))),
+        )
+        show { OuroScreen(OuroScreenRules.screenCatalog(mapOf("App.Chip" to shape)), row, parts, onEvent = {}) }
+        assertEquals(listOf("Vegan"), rule.onNodeWithTag("chip").fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.map { it.text })
     }
 
     @Test

@@ -298,9 +298,11 @@ private fun ScreenNode(node: ComposedNode, within: ComposedNode?, ctx: ScreenCon
             val showing = remember(node, exact, ctx) { Showing(node, exact, ctx) }
             // Derived, so that a refusal elsewhere doesn't draw this part again.
             val refused by remember(node.id, ctx) { derivedStateOf { ctx.state.refused[node.id] ?: 0 } }
-            OuroScreenPart(node.id, props, refused, focusFor(node.id, ctx.state), children) { event, value ->
+            val part = OuroScreenPart(node.id, props, refused, focusFor(node.id, ctx.state), children) { event, value ->
                 ctx.send(node.id, event, value, OuroPress.origin, showing.tree)
-            }.own()
+            }
+            // A button of the app's own is named by the words in it, so the part decides how they are read.
+            CompositionLocalProvider(LocalInRow provides false) { part.own() }
         }
         node.component == "Screen.Item" -> ScreenItem(node, exact, ctx)
         node.component == "Screen.ReactionRing" -> {
