@@ -24,6 +24,11 @@
       "sha256": "42d29a330df1ef8a86fd1f202a6f2a975c571fee0b9143aa9234348a0dc1738c",
       "coreTag": "v1.18.9"
     },
+    "vendor/core/emoji-picker.screens.cases.json": {
+      "from": "standard/hx/composed/screens/screens.cases.json",
+      "sha256": "726e93c0231776c1e0cd40ad25080abf8d04e0c2261c9fd6d42cb554d550111f",
+      "coreTag": "v1.18.32"
+    },
     "vendor/core/ouro-mcp-app.mts": {
       "from": "dist/composed/ouro-mcp-app.mts",
       "sha256": "ef776feb722ebb061db59e3853861b07b774f1c976e140ccda53192634c79538"
@@ -100,6 +105,11 @@
     "vendor/core/components/component.schema.json": {
       "from": "dist/hx/components/component.schema.json",
       "sha256": "ba0d7fbb6628a0caef9f204e6ee14ff55d68816123331e0444eaf925e9040f82"
+    },
+    "vendor/core/components/emoji-picker.spec.json": {
+      "from": "dist/hx/components/emoji-picker.spec.json",
+      "sha256": "8428b2f4dcf2cc9d3515ff82f278443fb9026fc61ff3018189016025b93eed37",
+      "coreTag": "v1.18.32"
     },
     "vendor/core/components/button.spec.json": {
       "from": "dist/hx/components/button.spec.json",
