@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.DeadObjectException
 import android.os.Process
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -104,7 +105,14 @@ class OtherProcess : ContentProvider() {
     companion object {
         const val SAVED = 2_000_000
 
-        fun call(context: Context, method: String, store: String? = null): Bundle {
+        fun call(context: Context, method: String, store: String? = null): Bundle = try {
+            callOnce(context, method, store)
+        } catch (_: DeadObjectException) {
+            // The process a test has just ended is still the one Android hands out until it notices. It has now, and starts another.
+            callOnce(context, method, store)
+        }
+
+        private fun callOnce(context: Context, method: String, store: String?): Bundle {
             // Unstable, or Android would end this process along with the one the test ends.
             val client = context.contentResolver.acquireUnstableContentProviderClient("bot.ouro.ui.app.test.other")!!
             try {
