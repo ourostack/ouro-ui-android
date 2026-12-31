@@ -155,10 +155,10 @@ object OuroScreenRules {
      * hasn't been altered since: a part that says what it said there isn't checked again, except that its id is its own.
      */
     fun screenTreeProblems(catalog: ScreenCatalog, tree: Any?, lastGood: Any?): List<TreeProblem> {
-        val root = tree(tree)
         // Before anything that calls itself, so a tree of any depth gets an answer.
-        OuroComposed.tooNested(root)?.let { return listOf(it) }
-        val before = tree(lastGood)
+        OuroComposed.tooNested(tree)?.let { return listOf(it) }
+        val root = tree(tree)
+        val before = if (lastGood is ComposedNode && OuroComposed.tooNested(lastGood) != null) null else tree(lastGood)
         val problems = OuroComposed.validateScreenTree(ComposedCatalog("screen", catalog.components.mapValues { it.value.component }, emptyMap()), root, lastGood = before).toMutableList()
         val seen = mutableSetOf<String>()
         fun visit(value: Any?, at: String, was: Any?) {
@@ -249,11 +249,12 @@ object OuroScreenRules {
 
     fun screenEventProblems(catalog: ScreenCatalog, tree: Any?, event: Any?, drawn: Any?): List<TreeProblem> {
         fun no(path: String, message: String) = listOf(TreeProblem(path, message))
+        if (OuroComposed.tooNested(tree) != null || OuroComposed.tooNested(drawn) != null) return no("", "The newest screen and the one the person acted on are both trees that passed their check.")
         val latest = tree(tree)
         val beforeTree = tree(drawn)
         val root = node(latest)
         val drawnRoot = node(beforeTree)
-        if (root == null || drawnRoot == null || OuroComposed.tooNested(latest) != null || OuroComposed.tooNested(beforeTree) != null) return no("", "The newest screen and the one the person acted on are both trees that passed their check.")
+        if (root == null || drawnRoot == null) return no("", "The newest screen and the one the person acted on are both trees that passed their check.")
         val e = obj(event)
         if (e == null || e["id"] !is String || e["event"] !is String) return no("", "An event is { id, event, value?, origin? }.")
         val extra = e.keys.firstOrNull { it !in listOf("id", "event", "value", "origin") }

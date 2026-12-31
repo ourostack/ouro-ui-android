@@ -59,6 +59,16 @@ class ComposedTest {
     }
 
     @Test
+    fun a_composed_node_too_deep_to_convert_is_refused() {
+        var deep = ComposedNode("leaf", "Stack", emptyMap(), emptyList())
+        repeat(10_000) { deep = ComposedNode("n$it", "Stack", emptyMap(), listOf(deep)) }
+        assertEquals(
+            listOf("This value is more than 256 lists and objects deep; nest less."),
+            OuroComposed.validateTree(hx, deep).map { it.message },
+        )
+    }
+
+    @Test
     fun every_button_in_the_cases_is_what_the_catalog_says_its_action_s_button_is() {
         for ((name, c) in cases.filter { !it.first.startsWith("invalid-") }) for (tree in surfaces(c).values) {
             if (tree == null) continue

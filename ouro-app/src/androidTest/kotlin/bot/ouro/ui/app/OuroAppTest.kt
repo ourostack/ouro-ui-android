@@ -9,6 +9,8 @@ import android.os.Process
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
@@ -152,6 +154,36 @@ class OuroAppTest {
             }
             see("page 200")
             assertTrue("one page and its tree at most", left(old.dropLast(2)) <= 1)
+        }
+        assertEquals(emptyList<OuroAppProblem>(), problems)
+    }
+
+    @Test fun a_tap_draws_only_the_changed_part_and_its_ancestors_again() {
+        val drawn = CopyOnWriteArrayList<String>()
+        val group = OuroAppPart(mapOf("description" to "A group.", "props" to mapOf("children" to mapOf("description" to "Its parts.", "type" to mapOf("kind" to "children"))))) {
+            SideEffect { drawn += id }
+            Column(Modifier.safeDrawingPadding()) { children() }
+        }
+        val leaf = OuroAppPart(mapOf("description" to "Words.", "props" to mapOf("label" to mapOf("description" to "The words.", "type" to mapOf("kind" to "string"))))) {
+            SideEffect { drawn += id }
+            BasicText(props["label"] as String)
+        }
+        fun leaf(id: String, label: String) = node(id, "App.Leaf", mapOf("label" to label))
+        fun group(id: String, vararg children: Json) = node(id, "App.Group", emptyMap(), *children)
+        var changed = false
+        app(parts = mapOf("App.Group" to group, "App.Leaf" to leaf)) { message ->
+            if (message["type"] == "event") changed = true
+            reply("tree" to group("page", group("one", leaf("a", "Unchanged"), leaf("b", if (changed) "Changed" else "Before"), button("change", "Change")), group("two", leaf("c", "Elsewhere"))))
+        }
+        open().use {
+            see("Before")
+            phone.waitForIdle(500)
+            assertEquals(listOf("a", "b", "c", "one", "page", "two"), drawn.sorted())
+            drawn.clear()
+            see("Change").click()
+            see("Changed")
+            phone.waitForIdle(500)
+            assertEquals(listOf("b", "one", "page"), drawn.sorted())
         }
         assertEquals(emptyList<OuroAppProblem>(), problems)
     }
