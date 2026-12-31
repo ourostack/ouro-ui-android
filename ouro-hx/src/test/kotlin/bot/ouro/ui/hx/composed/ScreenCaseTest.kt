@@ -9,7 +9,8 @@ class ScreenCaseTest {
     private val cases = ComposedJson.parse(File("../vendor/core/screens.cases.json").readText(), maxDepth = 1000) as Map<*, *>
     @Suppress("UNCHECKED_CAST")
     private val parts = cases["parts"] as Map<String, Any?>
-    private val catalog = OuroScreenRules.screenCatalog(parts)
+    // These older cases name the catalog as it was at their pinned release.
+    private val catalog = OuroScreenRules.screenCatalog(parts).let { c -> c.copy(components = c.components.filterKeys { it !in setOf("Screen.Reaction", "Screen.ReactionRing") }) }
 
     private fun expected(value: Any?): List<TreeProblem> = (value as List<*>).map {
         val p = it as Map<*, *>
@@ -116,7 +117,7 @@ class ScreenCaseTest {
         assertEquals(
             listOf(
                 "component Wheel: a screen part of your own is named App. and then a capital letter, letters and digits, such as App.Wheel.",
-                "component Wheel has no typo; it holds description, props, events, namedBy, covers, exact.",
+                "component Wheel has no typo; it holds description, props, events, namedBy, covers, exact, slots, showsOnly, contentOnly, alsoSpoken.",
                 "component Wheel: prop disabled is a boolean that is false when left out, because an event's check reads it.",
                 "component Wheel: it covers the screen, so namedBy says which prop a screen reader speaks.",
             ),

@@ -79,6 +79,52 @@ class OuroScreenTest {
     }
 
     @Test
+    fun reaction_ring_uses_one_press_for_touch_keyboard_and_android_accessibility() {
+        val calls = CopyOnWriteArrayList<Map<String, Any?>>()
+        lateinit var inputMode: InputModeManager
+        val reaction = ComposedNode("hands", "Screen.Reaction", mapOf("label" to "Raised hands", "emoji" to "+", "mine" to true), emptyList())
+        val ring = ComposedNode("react", "Screen.ReactionRing", mapOf("label" to "React", "closeLabel" to "Close reactions"), listOf(reaction))
+        compose.setContent {
+            inputMode = LocalInputModeManager.current
+            OuroTheme { OuroScreen(catalog, ring, onEvent = { calls += it.message }) }
+        }
+        val trigger = compose.onNodeWithTag("screen.react")
+        trigger.performTouchInput { click() }
+        assertTrue(calls.isEmpty())
+        compose.onNodeWithTag("reaction.hands").performTouchInput { click() }
+        await { calls.size == 1 }
+        compose.onNodeWithTag("reaction-ring.window").assertDoesNotExist()
+        trigger.assertIsFocused()
+
+        compose.runOnIdle { inputMode.requestInputMode(InputMode.Keyboard) }
+        trigger.performKeyInput { pressKey(Key.Enter) }
+        compose.onNodeWithTag("reaction.hands").assertIsFocused().performKeyInput { pressKey(Key.Spacebar) }
+        await { calls.size == 2 }
+        trigger.assertIsFocused()
+
+        val opener = pollAccessibilityAction("React", AccessibilityNodeInfo.ACTION_EXPAND)
+        assertTrue(opener.performAction(AccessibilityNodeInfo.ACTION_EXPAND))
+        compose.onNodeWithTag("reaction.hands").assertIsFocused()
+        val serviceNode = pollAccessibilityButton("Raised hands")
+        assertTrue(serviceNode.isCheckable)
+        assertTrue(serviceNode.isChecked)
+        assertTrue(serviceNode.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        await { calls.size == 3 }
+        compose.onNodeWithTag("reaction-ring.window").assertDoesNotExist()
+        trigger.assertIsFocused()
+
+        assertEquals(listOf("pointer", "keyboard", "assistive-technology"), calls.map { it["origin"] })
+        assertEquals(List(3) { "hands" }, calls.map { it["id"] })
+        assertEquals(List(3) { "press" }, calls.map { it["event"] })
+
+        assertTrue(pollAccessibilityAction("React", AccessibilityNodeInfo.ACTION_EXPAND).performAction(AccessibilityNodeInfo.ACTION_EXPAND))
+        compose.onNodeWithTag("reaction.hands").assertIsFocused()
+        assertTrue(pollAccessibilityAction("React", AccessibilityNodeInfo.ACTION_DISMISS).performAction(AccessibilityNodeInfo.ACTION_DISMISS))
+        compose.onNodeWithTag("reaction-ring.window").assertDoesNotExist()
+        assertEquals(3, calls.size)
+    }
+
+    @Test
     fun a_second_tap_cannot_reach_a_button_after_the_app_disables_it() {
         val release = CompletableDeferred<Unit>()
         val calls = CopyOnWriteArrayList<Map<String, Any?>>()
@@ -324,7 +370,9 @@ class OuroScreenTest {
 
     private fun await(condition: () -> Boolean) = compose.waitUntil(10_000, condition)
 
-    private fun pollAccessibilityButton(label: String): AccessibilityNodeInfo {
+    private fun pollAccessibilityButton(label: String): AccessibilityNodeInfo = pollAccessibilityAction(label, AccessibilityNodeInfo.ACTION_CLICK)
+
+    private fun pollAccessibilityAction(label: String, action: Int): AccessibilityNodeInfo {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         fun containsLabel(node: AccessibilityNodeInfo): Boolean {
             if (node.text?.toString() == label || node.contentDescription?.toString() == label) return true
@@ -335,7 +383,7 @@ class OuroScreenTest {
         }
         fun find(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
             if (node == null) return null
-            if (node.isClickable && containsLabel(node)) return node
+            if (node.actionList.any { it.id == action } && containsLabel(node)) return node
             for (index in 0 until node.childCount) find(node.getChild(index))?.let { return it }
             return null
         }
