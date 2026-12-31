@@ -76,6 +76,27 @@ class ScreenCaseTest {
     }
 
     @Test
+    fun a_composed_node_is_checked_for_nesting_before_conversion() {
+        var deep = ComposedNode("leaf", "Stack", emptyMap(), emptyList())
+        var json: Any? = deep.toJson()
+        repeat(150) {
+            deep = ComposedNode("n$it", "Stack", emptyMap(), listOf(deep))
+            json = mapOf("id" to "n$it", "component" to "Stack", "props" to emptyMap<String, Any?>(), "children" to listOf(json))
+        }
+        assertEquals(OuroScreenRules.screenTreeProblems(catalog, json), OuroScreenRules.screenTreeProblems(catalog, deep))
+        repeat(10_000) { deep = ComposedNode("n$it", "Stack", emptyMap(), listOf(deep)) }
+        val good = (cases["screens"] as Map<*, *>)["home"]
+        val problem = OuroScreenRules.screenTreeProblems(catalog, deep)
+        assertEquals(listOf("This value is more than 256 lists and objects deep; nest less."), problem.map { it.message })
+        assertEquals(problem, OuroScreenRules.screenTreeProblems(catalog, deep, good))
+        assertEquals(OuroScreenRules.screenTreeProblems(catalog, good), OuroScreenRules.screenTreeProblems(catalog, good, deep))
+        val event = mapOf("id" to "send", "event" to "press")
+        val refused = listOf(TreeProblem("", "The newest screen and the one the person acted on are both trees that passed their check."))
+        assertEquals(refused, OuroScreenRules.screenEventProblems(catalog, deep, event, good))
+        assertEquals(refused, OuroScreenRules.screenEventProblems(catalog, good, event, deep))
+    }
+
+    @Test
     fun all_core_event_cases() {
         val screens = cases["screens"] as Map<*, *>
         val events = cases["events"] as List<*>

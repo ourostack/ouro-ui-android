@@ -537,9 +537,14 @@ object OuroComposed {
         val stack = ArrayDeque<Frame>()
         // Whether the value can be walked into; false when it is where the nesting goes past the limit.
         fun enter(v: Any?, path: String): Boolean {
-            if (v !is Map<*, *> && v !is List<*>) return true
+            if (v !is Map<*, *> && v !is List<*> && v !is ComposedNode) return true
             if (above + stack.size >= MAX_NESTING || !open.add(v)) return false
-            stack.addLast(Frame(v, path, if (v is List<*>) v.asSequence().mapIndexed { i, x -> i.toString() to x }.iterator() else OuroA2UI.jsEntries(v as Map<*, *>).iterator()))
+            val entries = when (v) {
+                is List<*> -> v.asSequence().mapIndexed { i, x -> i.toString() to x }.iterator()
+                is ComposedNode -> sequenceOf("id" to v.id, "component" to v.component, "props" to v.props, "children" to v.children).iterator()
+                else -> OuroA2UI.jsEntries(v as Map<*, *>).iterator()
+            }
+            stack.addLast(Frame(v, path, entries))
             return true
         }
         val bad = { path: String -> TreeProblem(path, "This value is more than $MAX_NESTING lists and objects deep; nest less.") }
@@ -552,7 +557,7 @@ object OuroComposed {
                 continue
             }
             val (key, v) = top.entries.next()
-            if (v !is Map<*, *> && v !is List<*>) continue
+            if (v !is Map<*, *> && v !is List<*> && v !is ComposedNode) continue
             val path = "${top.at}/${key.replace("~", "~0").replace("/", "~1")}"
             if (!enter(v, path)) return bad(path)
         }
@@ -564,6 +569,7 @@ object OuroComposed {
         val inside = when (value) {
             is Map<*, *> -> value.values
             is List<*> -> value
+            is ComposedNode -> listOf(value.id, value.component, value.props, value.children)
             else -> return false
         }
         return above >= MAX_NESTING || inside.any { goesPast(it, above + 1) }
@@ -684,7 +690,7 @@ object OuroComposed {
 
     /** A node's ComposedNode, checked: [validateTree] on its JSON. */
     fun validateTree(cat: ComposedCatalog, node: ComposedNode): List<TreeProblem> =
-        agentCatalogProblems(cat).ifEmpty { validateScreenTree(cat, node.toJson()) }
+        agentCatalogProblems(cat).ifEmpty { tooNested(node)?.let { listOf(it) } ?: validateScreenTree(cat, node.toJson()) }
 
     /**
      * A confirm sheet's rows against the rows the catalog gives for the prepared input (core 0.18.1): the same fields, in
