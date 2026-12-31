@@ -1,10 +1,10 @@
 {
-  "coreTag": "v1.18.11",
-  "coreCommit": "9b93ad9d938d6e5626630c9e0131c9a0b0be71cf",
+  "coreTag": "v1.18.12",
+  "coreCommit": "d733ced3331ee58b4a029d20bbd6368de34cc23a",
   "files": {
     "vendor/core/ouro-actions.mts": {
       "from": "dist/actions/ouro-actions.mts",
-      "sha256": "1eb4bcc9c879488d92cae1c072643c30434c4db48b4f45c60ab8c80e5db7a141"
+      "sha256": "44d64b9440e71321aae0dd451c88c6e3c1eb36ac003d2ed527793cf5a641f91b"
     },
     "vendor/core/ouro-actions-android.mts": {
       "from": "dist/actions/ouro-actions-android.mts",
@@ -16,7 +16,7 @@
     },
     "vendor/core/ouro-screen.mts": {
       "from": "src/screen.mts",
-      "sha256": "95c1f23edcb91c9adaa0dd4f16064afe42b4daf0d88a78ab5bd344bcc2d1fdbb"
+      "sha256": "9bd8a349a60715b127cdbe3857b86c88186837261d2e141dcf2883520ab336a8"
     },
     "vendor/core/screens.cases.json": {
       "from": "standard/hx/composed/screens/screens.cases.json",
@@ -179,7 +179,7 @@
     },
     "vendor/core/components/swipe-actions.spec.json": {
       "from": "dist/hx/components/swipe-actions.spec.json",
-      "sha256": "81fc0cedba23696a44d5fb4eae3a128404a76fe922aef54e6922739c92f168c1"
+      "sha256": "82495b1cf2446d87c47fda865ac91104ba2960ca3a58da4b75abbaf8c71fb118"
     },
     "vendor/core/components/reorderable.spec.json": {
       "from": "dist/hx/components/reorderable.spec.json",
@@ -211,11 +211,11 @@
     },
     "vendor/core/composed/catalog.json": {
       "from": "dist/hx/a2ui/catalog.json",
-      "sha256": "df07ea0cbbe93f25cc1c0b1825f96f32d7d1e563e6c8e21b1503d2aa5d1c8984"
+      "sha256": "08d53c6128a8536144e9b20cd62576589666e7d873ef967771ac29a657331a2a"
     },
     "vendor/core/composed/recipe.catalog.json": {
       "from": "standard/hx/a2ui/conformance/recipe.catalog.json",
-      "sha256": "694b0a435d1ca1bfb58d6868bf379048e372c77e3422f2c0c452aca7d9110ead"
+      "sha256": "4d348b13d924d898a85132547831045392047bdd0a717d04041778fc4ed8c016"
     },
     "vendor/core/composed/cases/action-buttons.json": {
       "from": "standard/hx/a2ui/conformance/cases/action-buttons.json",
@@ -335,7 +335,7 @@
     },
     "ouro-hx/src/main/kotlin/bot/ouro/ui/hx/tokens/OuroTokens.kt": {
       "from": "dist/android/OuroTokens.kt",
-      "sha256": "c4ac063304b8ee08d5d6bbb2a0569f043e91a93d59e4a88479e1b9fc8dac73e4"
+      "sha256": "29a13dcf3270bb4a650154f8ac84bce847278e465b781565efbba87895f33b08"
     }
   }
 }
