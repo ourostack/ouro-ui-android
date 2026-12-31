@@ -96,6 +96,24 @@ object Ouro {
         get() = LocalOuroSurface.current ?: LocalOuroLook.current.colors.background
 }
 
+@Composable
+fun OuroTheme(
+    name: OuroThemeName = OuroTokens.defaultTheme,
+    dark: Boolean = isSystemInDarkTheme(),
+    increasedContrast: Boolean = systemIncreasedContrast(),
+    reduceMotion: Boolean = systemReduceMotion(),
+    content: @Composable () -> Unit,
+) = OuroTheme(name, dark, increasedContrast, reduceMotion, controlRadius = null, content = content)
+
+@Composable
+fun OuroTheme(
+    theme: AppTheme,
+    dark: Boolean = isSystemInDarkTheme(),
+    increasedContrast: Boolean = systemIncreasedContrast(),
+    reduceMotion: Boolean = systemReduceMotion(),
+    content: @Composable () -> Unit,
+) = OuroTheme(theme, dark, increasedContrast, reduceMotion, controlRadius = null, content = content)
+
 /**
  * Ouro HX for [content]: [name]'s colours in light or dark mode, raised for increased contrast, with motion reduced
  * when the person asks. Each setting follows the system unless passed. [controlRadius] and [heading] let an app pass

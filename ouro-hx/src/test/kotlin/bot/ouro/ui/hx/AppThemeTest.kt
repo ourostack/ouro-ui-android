@@ -60,6 +60,17 @@ class AppThemeTest {
     }
 
     @Test
+    fun content_can_still_be_passed_positionally() {
+        val seen = mutableListOf<OuroThemeName>()
+        rule.setContent {
+            OuroTheme(OuroThemeName.Coral, false, false, false, { seen += Ouro.look.name })
+            OuroTheme(theme, false, false, false, { seen += Ouro.look.name })
+        }
+        rule.waitForIdle()
+        assertEquals(listOf(OuroThemeName.Coral, OuroThemeName.Coral), seen)
+    }
+
+    @Test
     fun missing_overrides_leave_existing_theme_defaults_unchanged() {
         val look = OuroLook.of(theme, dark = false)
         assertEquals(9.dp, look.radius)
