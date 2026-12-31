@@ -407,9 +407,9 @@ class OuroScreenTest {
         }
         fun find(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
             if (node == null) return null
-            if (node.actionList.any { it.id == action } && containsLabel(node)) return node
+            // The innermost one, as a row holds its buttons' words too.
             for (index in 0 until node.childCount) find(node.getChild(index))?.let { return it }
-            return null
+            return node.takeIf { it.actionList.any { a -> a.id == action } && containsLabel(it) }
         }
         val until = System.currentTimeMillis() + 10_000
         while (System.currentTimeMillis() < until) {
