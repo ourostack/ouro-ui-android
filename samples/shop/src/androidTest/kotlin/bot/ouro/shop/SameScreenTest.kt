@@ -10,6 +10,7 @@ import android.graphics.Rect
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.activity.compose.setContent
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.core.app.ActivityScenario
@@ -18,6 +19,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.Configurator
 import androidx.test.uiautomator.UiDevice
+import bot.ouro.ui.hx.OuroScreen
+import bot.ouro.ui.hx.OuroTheme
+import bot.ouro.ui.hx.composed.ComposedNode
+import bot.ouro.ui.hx.composed.OuroScreenRules
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -190,6 +195,32 @@ class SameScreenTest {
             out += at
         }
         error("Tab never came round: $out")
+    }
+
+    /** A row's actions sit above its content on the screen, so reading by height would reach them first. */
+    @Test
+    fun a_row_is_read_before_its_content_and_its_content_before_its_actions() {
+        fun button(id: String, label: String) = ComposedNode(id, "Screen.Button", mapOf("label" to label), emptyList())
+        val row = ComposedNode(
+            "maya", "Screen.Item",
+            mapOf("title" to "Maya", "description" to "6 minutes ago", "pressable" to true, "actions" to listOf("react")),
+            listOf(button("react", "React"), ComposedNode("said", "Text", mapOf("text" to "A quiet one."), emptyList()), button("like", "Like")),
+        )
+        // What each stop says, or the first thing inside it says; a group and that first thing are one stop to a person.
+        fun words(node: AccessibilityNodeInfo): String? = (node.text ?: node.contentDescription)?.toString()?.takeIf { it.isNotEmpty() }
+            ?: node.children().firstNotNullOfOrNull(::words)
+        fun find(node: AccessibilityNodeInfo): AccessibilityNodeInfo? = node.takeIf { it.isClickable && words(it) == "Maya" } ?: node.children().firstNotNullOfOrNull(::find)
+        fun order(): List<String> {
+            val first = automation.rootInActiveWindow?.let(::find)?.apply { refresh() } ?: return emptyList()
+            return generateSequence(first) { it.traversalBefore }.take(50).mapNotNull(::words).toList().let { all -> all.filterIndexed { i, said -> i == 0 || said != all[i - 1] } }
+        }
+        ActivityScenario.launch(MainActivity::class.java).use { activity ->
+            activity.onActivity { it.setContent { OuroTheme { OuroScreen(OuroScreenRules.screenCatalog(), row, onEvent = {}) } } }
+            val wanted = listOf("Maya", "A quiet one.", "Like", "React")
+            var read = order()
+            for (i in 0 until 40) { if (read == wanted) break; Thread.sleep(250); read = order() }
+            assertEquals(wanted, read)
+        }
     }
 
     @Test

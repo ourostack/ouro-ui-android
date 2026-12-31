@@ -144,7 +144,11 @@ fun OuroItem(
                 if (description != null) BasicText(description, style = TextStyle(color = descriptionColor, fontSize = 14.sp, lineHeight = 20.sp))
             }
         },
-        content = { if (content != null) Column(Modifier.ownNode(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) { content() } },
+        content = {
+            if (content != null) CompositionLocalProvider(LocalOuroContentColor provides titleColor) {
+                Column(Modifier.ownNode(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
+            }
+        },
         actions = {
             if (actions != null) {
                 if (large) Column(Modifier.ownNode(2f), verticalArrangement = Arrangement.spacedBy(12.dp)) { actions() }
