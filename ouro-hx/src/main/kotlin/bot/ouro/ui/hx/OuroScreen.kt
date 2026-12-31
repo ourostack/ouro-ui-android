@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.RememberObserver
 import androidx.compose.runtime.SideEffect
@@ -19,6 +20,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -336,9 +338,14 @@ private fun ScreenNode(node: ComposedNode, within: ComposedNode?, ctx: ScreenCon
             enabled = props["disabled"] != true,
             busy = props["busy"] == true,
         )
-        else -> ComposedPart(node, Modifier.testTag("screen.${node.id}"), ctx.image, children)
+        else -> ComposedPart(node, Modifier.testTag("screen.${node.id}").then(if (LocalInRow.current && node.component in SAYS) OwnStop else Modifier), ctx.image, children)
     }
 }
+
+/** Whether this is drawn inside a row, where words with no node of their own would be read as one. */
+private val LocalInRow = staticCompositionLocalOf { false }
+private val SAYS = setOf("Text", "Heading", "Badge", "Image")
+private val OwnStop = Modifier.semantics(mergeDescendants = true) {}
 
 /** `Screen.Item`: `media` and `actions` name the children that go there, and the rest are its content. */
 @Composable
@@ -351,7 +358,9 @@ private fun ScreenItem(node: ComposedNode, exact: ComposedNode?, ctx: ScreenCont
     val actions = after.mapNotNull { id -> node.children.firstOrNull { it.id == id } }
     val content = node.children.filter { it !== media && it.id !in after }
     val mediaSize = named(props["mediaSize"], OuroMediaSize.Sm)
-    val kids: @Composable (List<ComposedNode>) -> Unit = { nodes -> for (child in nodes) key(child.id) { ScreenNode(child, exact, ctx) } }
+    val kids: @Composable (List<ComposedNode>) -> Unit = { nodes ->
+        CompositionLocalProvider(LocalInRow provides true) { for (child in nodes) key(child.id) { ScreenNode(child, exact, ctx) } }
+    }
     OuroItem(
         title,
         Modifier
@@ -375,7 +384,7 @@ private fun ScreenItem(node: ComposedNode, exact: ComposedNode?, ctx: ScreenCont
 @Composable
 private fun ScreenItemMedia(node: ComposedNode, size: OuroMediaSize, image: OuroComposedImage, drawn: @Composable () -> Unit) = when {
     node.component == "Text" && size == OuroMediaSize.Icon -> BasicText(node.props["text"] as String, Modifier.testTag("screen.${node.id}"), style = TextStyle(color = LocalOuroContentColor.current, fontSize = 20.sp, lineHeight = 24.sp))
-    node.component == "Image" -> image(node.props["url"] as String, (node.props["@label"] ?: node.props["description"]) as String, Modifier.testTag("screen.${node.id}").fillMaxSize())
+    node.component == "Image" -> image(node.props["url"] as String, (node.props["@label"] ?: node.props["description"]) as String, Modifier.testTag("screen.${node.id}").then(OwnStop).fillMaxSize())
     else -> drawn()
 }
 

@@ -126,7 +126,8 @@ fun Gallery(setting: Setting, only: String? = null, long: Boolean = false, reope
                             if (long) LONG else "Maya", Modifier.testTag("item-content"),
                             description = "6 minutes ago", mediaSize = OuroMediaSize.Icon, media = { BasicText("🐸", style = TextStyle(fontSize = 20.sp)) },
                             actions = { OuroButton("React", onPress = {}, variant = OuroVariant.Outline) }, onPress = {},
-                        ) { OuroBadge("New", tone = OuroTone.Primary, variant = OuroVariant.Soft); GalleryText(if (long) LONG else "A quiet one before the train.") }
+                            content = { OuroBadge("New", tone = OuroTone.Primary, variant = OuroVariant.Soft); GalleryText(if (long) LONG else "A quiet one before the train.") },
+                        )
                     }
                 }
                 if (only == null || only == "checkbox") {

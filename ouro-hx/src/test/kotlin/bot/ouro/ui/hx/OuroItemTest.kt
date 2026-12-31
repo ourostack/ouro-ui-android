@@ -2,7 +2,10 @@
 package bot.ouro.ui.hx
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -11,9 +14,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onChildren
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
@@ -49,8 +54,8 @@ class OuroItemTest {
     private val DpRect.middle get() = (top.value + bottom.value) / 2
 
     @Composable
-    private fun Maya(size: OuroMediaSize = OuroMediaSize.Icon) = OuroItem(
-        "Maya", Modifier.testTag("row"), description = "6 minutes ago", mediaSize = size, onPress = {},
+    private fun Maya(size: OuroMediaSize = OuroMediaSize.Icon, tag: String = "row") = OuroItem(
+        "Maya", Modifier.testTag(tag), description = "6 minutes ago", mediaSize = size, onPress = {},
         media = { Box(Modifier.testTag("media").fillMaxSize()) },
         actions = { OuroButton("React", onPress = {}, Modifier.testTag("react")) },
         content = { OuroBadge("Vegan", Modifier.testTag("vegan")); OuroButton("Like", onPress = {}, Modifier.testTag("like")) },
@@ -94,6 +99,34 @@ class OuroItemTest {
         fun said(node: androidx.compose.ui.test.SemanticsNodeInteraction) = node.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
         assertEquals(listOf("Maya", "6 minutes ago"), said(rule.onNodeWithTag("row")))
         assertEquals(listOf("Vegan"), said(rule.onNodeWithText("Vegan")))
+    }
+
+    @Test
+    fun a_picture_that_says_nothing_is_no_stop_of_its_own() {
+        show { OuroItem("Maya", Modifier.testTag("row"), media = { Box(Modifier.fillMaxSize()) }) }
+        rule.onNodeWithTag("row").onChildren().assertCountEquals(0)
+    }
+
+    @Test
+    fun a_row_asked_how_tall_it_would_be_says_how_tall_it_is() {
+        show {
+            Column {
+                Maya(tag = "drawn")
+                Box(Modifier.height(IntrinsicSize.Min)) { Maya(tag = "asked") }
+            }
+        }
+        fun tall(tag: String) = part(tag).run { bottom.value - top.value }
+        assertEquals(tall("drawn"), tall("asked"), 1f)
+    }
+
+    @Test
+    fun each_of_a_screens_words_in_a_row_is_read_alone() {
+        fun text(id: String, words: String) = ComposedNode(id, "Text", mapOf("text" to words), emptyList())
+        val row = ComposedNode("maya", "Screen.Item", mapOf("title" to "Maya"), listOf(text("one", "A quiet one."), text("two", "Before the train.")))
+        show { OuroScreen(OuroScreenRules.screenCatalog(), row, onEvent = {}) }
+        for (words in listOf("A quiet one.", "Before the train.")) {
+            assertEquals(listOf(words), rule.onNodeWithText(words).fetchSemanticsNode().config[SemanticsProperties.Text].map { it.text })
+        }
     }
 
     @Test

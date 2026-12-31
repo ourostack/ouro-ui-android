@@ -133,6 +133,7 @@ class OuroScreenTest {
             listOf(button("react", "React"), ComposedNode("said", "Text", mapOf("text" to "A quiet one."), emptyList()), button("like", "Like")),
         )
         compose.setContent { OuroTheme { OuroScreen(catalog, row, onEvent = { calls += it.message }) } }
+        assertEquals(listOf("Maya", "A quiet one.", "Like", "React"), readInOrder(pollAccessibilityButton("Maya")))
         for ((index, words) in listOf("Maya", "A quiet one.", "Like", "React").withIndex()) {
             compose.onNodeWithText(words, useUnmergedTree = true).performTouchInput { click() }
             await { calls.size == index + 1 }
@@ -393,6 +394,13 @@ class OuroScreenTest {
         ComposedNode("screen", "Stack", emptyMap(), children.toList())
 
     private fun await(condition: () -> Boolean) = compose.waitUntil(10_000, condition)
+
+    /** The words TalkBack reaches from [first] on, in its order. A group and the first thing in it share their words. */
+    private fun readInOrder(first: AccessibilityNodeInfo): List<String> {
+        fun words(node: AccessibilityNodeInfo): String? = (node.text ?: node.contentDescription)?.toString()?.takeIf { it.isNotEmpty() }
+            ?: (0 until node.childCount).firstNotNullOfOrNull { i -> node.getChild(i)?.let(::words) }
+        return generateSequence(first) { it.traversalBefore }.take(50).mapNotNull(::words).toList().let { all -> all.filterIndexed { i, said -> i == 0 || said != all[i - 1] } }
+    }
 
     private fun pollAccessibilityButton(label: String): AccessibilityNodeInfo = pollAccessibilityAction(label, AccessibilityNodeInfo.ACTION_CLICK)
 

@@ -24,8 +24,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.layout.IntrinsicMeasurable
+import androidx.compose.ui.layout.IntrinsicMeasureScope
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.layout.MultiContentMeasurePolicy
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.isTraversalGroup
@@ -45,8 +50,9 @@ enum class OuroMediaSize { Icon, Sm, Md, Lg }
 /**
  * A row: [media], a title and a line under it, [content] under those, and [actions] after them, centred on the title and
  * description. At the largest text sizes the content gets the whole row and the actions go under it. With [onPress] the
- * row is one button named by its title and description, at least 48 dp tall. What is in its content and actions keeps
- * its own nodes: a control there is pressed alone, and a tap on anything else presses the row.
+ * row is one button named by its title and description, at least 48 dp tall. A control in its content or actions is
+ * pressed alone, and a tap on anything else presses the row. TalkBack reads plain words in the content together, after the
+ * row; words that need a stop of their own take `Modifier.semantics(mergeDescendants = true) {}`.
  */
 @Composable
 fun OuroItem(
@@ -58,8 +64,8 @@ fun OuroItem(
     mediaSize: OuroMediaSize = OuroMediaSize.Sm,
     media: (@Composable () -> Unit)? = null,
     actions: (@Composable () -> Unit)? = null,
-    onPress: (() -> Unit)? = null,
     content: (@Composable () -> Unit)? = null,
+    onPress: (() -> Unit)? = null,
 ) {
     OuroNamed("OuroItem", title)
     val look = Ouro.look
@@ -128,7 +134,7 @@ fun OuroItem(
                         OuroMediaSize.Lg -> 112.dp
                         else -> 40.dp
                     }
-                    Box(Modifier.size(side).clip(RoundedCornerShape(8.dp)).ownNode(1f)) { media() }
+                    Box(Modifier.size(side).clip(RoundedCornerShape(8.dp))) { media() }
                 }
             }
         },
@@ -138,18 +144,18 @@ fun OuroItem(
                 if (description != null) BasicText(description, style = TextStyle(color = descriptionColor, fontSize = 14.sp, lineHeight = 20.sp))
             }
         },
-        content = { if (content != null) Column(Modifier.ownNode(2f), verticalArrangement = Arrangement.spacedBy(8.dp)) { content() } },
+        content = { if (content != null) Column(Modifier.ownNode(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) { content() } },
         actions = {
             if (actions != null) {
-                if (large) Column(Modifier.ownNode(3f), verticalArrangement = Arrangement.spacedBy(12.dp)) { actions() }
-                else Row(Modifier.ownNode(3f), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) { actions() }
+                if (large) Column(Modifier.ownNode(2f), verticalArrangement = Arrangement.spacedBy(12.dp)) { actions() }
+                else Row(Modifier.ownNode(2f), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) { actions() }
             }
         },
     )
 }
 
 /** Keeps words here out of the row's own node, and says where TalkBack reads them, which would otherwise go by height. */
-private fun Modifier.ownNode(index: Float) = semantics(mergeDescendants = true) { traversalIndex = index }
+private fun Modifier.ownNode(index: Float) = semantics(mergeDescendants = true) { isTraversalGroup = true; traversalIndex = index }
 
 /**
  * A row's four places. The actions keep their width and the words get the rest. The words and the actions are centred on
@@ -165,39 +171,77 @@ private fun OuroItemLayout(
     words: @Composable () -> Unit,
     content: @Composable () -> Unit,
     actions: @Composable () -> Unit,
-) = Layout(listOf(media, words, content, actions), modifier) { places, constraints ->
-    val gap = 16.dp.roundToPx()
-    fun less(width: Int, taken: Int) = if (width == Constraints.Infinity) width else (width - taken).coerceAtLeast(0)
-    fun List<Measurable>.at(width: Int, filling: Boolean = false) =
-        firstOrNull()?.measure(Constraints(minWidth = if (filling && width != Constraints.Infinity) width else 0, maxWidth = width))
-    val whole = constraints.maxWidth
-    val picture = places[0].at(whole)
-    val start = picture?.let { it.width + gap } ?: 0
-    val beside = less(whole, start)
-    val controls = places[3].at(if (stacked) whole else beside)
-    val column = less(beside, if (stacked || controls == null) 0 else controls.width + gap)
-    val text = places[1].at(column, filling = true)!!
-    val more = places[2].at(if (stacked) whole else column)
+) = Layout(listOf(media, words, content, actions), modifier, remember(stacked, mediaDrop) { OuroItemPlaces(stacked, mediaDrop) })
 
-    val line = maxOf(text.height, if (stacked || controls == null) 0 else controls.height)
-    val textTop = (line - text.height) / 2
-    val pictureTop = if (picture == null) 0 else if (mediaDrop != null) textTop + mediaDrop.roundToPx() else (line - picture.height) / 2
-    // A centred picture taller than the line pushes the line down.
-    val down = maxOf(0, -pictureTop)
-    val pictureEnd = down + pictureTop + (picture?.height ?: 0)
-    val lineEnd = down + line
-    val moreTop = (if (stacked) maxOf(lineEnd, pictureEnd) else lineEnd) + 8.dp.roundToPx()
-    val moreEnd = if (more == null) lineEnd else moreTop + more.height
-    val used = maxOf(moreEnd, pictureEnd)
-    val controlsTop = if (stacked) used + 12.dp.roundToPx() else down + (line - (controls?.height ?: 0)) / 2
-    val needed = if (stacked && controls != null) controlsTop + controls.height else used
-    val height = needed.coerceIn(constraints.minHeight, constraints.maxHeight)
-    val width = if (whole != Constraints.Infinity) whole else maxOf(start + text.width + if (stacked || controls == null) 0 else gap + controls.width, start + (more?.width ?: 0), controls?.width ?: 0)
-    layout(width, height) {
-        val top = (height - needed) / 2
-        picture?.placeRelative(0, top + down + pictureTop)
-        text.placeRelative(start, top + down + textTop)
-        more?.placeRelative(if (stacked) 0 else start, top + moreTop)
-        controls?.placeRelative(if (stacked) 0 else width - controls.width, top + controlsTop)
+private class OuroItemPlaces(private val stacked: Boolean, private val mediaDrop: Dp?) : MultiContentMeasurePolicy {
+    override fun MeasureScope.measure(measurables: List<List<Measurable>>, constraints: Constraints): MeasureResult {
+        fun part(place: Int, width: Int, filling: Boolean = false) =
+            measurables[place].firstOrNull()?.measure(Constraints(minWidth = if (filling && width != Constraints.Infinity) width else 0, maxWidth = width))
+        val whole = constraints.maxWidth
+        val picture = part(MEDIA, whole)
+        val controls = part(ACTIONS, if (stacked) whole else beside(whole, picture?.width))
+        val column = column(whole, picture?.width, controls?.width)
+        val text = part(WORDS, column, filling = true)!!
+        val more = part(CONTENT, if (stacked) whole else column)
+
+        val start = start(picture?.width)
+        val tops = tops(picture?.height, text.height, more?.height, controls?.height)
+        val height = tops.needed.coerceIn(constraints.minHeight, constraints.maxHeight)
+        val width = if (whole != Constraints.Infinity) whole else maxOf(start + text.width + if (stacked || controls == null) 0 else gap + controls.width, start + (more?.width ?: 0), controls?.width ?: 0)
+        return layout(width, height) {
+            val top = (height - tops.needed) / 2
+            picture?.placeRelative(0, top + tops.picture)
+            text.placeRelative(start, top + tops.text)
+            more?.placeRelative(if (stacked) 0 else start, top + tops.more)
+            controls?.placeRelative(if (stacked) 0 else width - controls.width, top + tops.controls)
+        }
+    }
+
+    // Compose's own answer gives every part the whole width here, which leaves the words none.
+    override fun IntrinsicMeasureScope.minIntrinsicHeight(measurables: List<List<IntrinsicMeasurable>>, width: Int) = height(measurables, width) { minIntrinsicHeight(it) }
+    override fun IntrinsicMeasureScope.maxIntrinsicHeight(measurables: List<List<IntrinsicMeasurable>>, width: Int) = height(measurables, width) { maxIntrinsicHeight(it) }
+
+    private fun Density.height(measurables: List<List<IntrinsicMeasurable>>, whole: Int, tall: IntrinsicMeasurable.(Int) -> Int): Int {
+        val parts = measurables.map { it.firstOrNull() }
+        fun wide(place: Int, most: Int) = parts[place]?.maxIntrinsicWidth(Constraints.Infinity)?.coerceAtMost(most)
+        val picture = wide(MEDIA, whole)
+        val controls = wide(ACTIONS, if (stacked) whole else beside(whole, picture))
+        val column = column(whole, picture, controls)
+        return tops(
+            picture?.let { parts[MEDIA]!!.tall(it) },
+            parts[WORDS]!!.tall(column),
+            parts[CONTENT]?.tall(if (stacked) whole else column),
+            controls?.let { parts[ACTIONS]!!.tall(it) },
+        ).needed
+    }
+
+    private val Density.gap get() = 16.dp.roundToPx()
+    private fun less(width: Int, taken: Int) = if (width == Constraints.Infinity) width else (width - taken).coerceAtLeast(0)
+    private fun Density.start(picture: Int?) = if (picture == null) 0 else picture + gap
+    private fun Density.beside(whole: Int, picture: Int?) = less(whole, start(picture))
+    private fun Density.column(whole: Int, picture: Int?, controls: Int?) = less(beside(whole, picture), if (stacked || controls == null) 0 else controls + gap)
+
+    private class Tops(val picture: Int, val text: Int, val more: Int, val controls: Int, val needed: Int)
+
+    /** Where each part starts and how tall the row is, from the parts' heights. */
+    private fun Density.tops(picture: Int?, text: Int, more: Int?, controls: Int?): Tops {
+        val line = maxOf(text, if (stacked) 0 else controls ?: 0)
+        val textTop = (line - text) / 2
+        val pictureTop = if (picture == null) 0 else if (mediaDrop != null) textTop + mediaDrop.roundToPx() else (line - picture) / 2
+        // A centred picture taller than the line pushes the line down.
+        val down = maxOf(0, -pictureTop)
+        val pictureEnd = down + pictureTop + (picture ?: 0)
+        val lineEnd = down + line
+        val moreTop = (if (stacked) maxOf(lineEnd, pictureEnd) else lineEnd) + 8.dp.roundToPx()
+        val used = maxOf(if (more == null) lineEnd else moreTop + more, pictureEnd)
+        val controlsTop = if (stacked) used + 12.dp.roundToPx() else down + (line - (controls ?: 0)) / 2
+        return Tops(down + pictureTop, down + textTop, moreTop, controlsTop, if (stacked && controls != null) controlsTop + controls else used)
+    }
+
+    private companion object {
+        const val MEDIA = 0
+        const val WORDS = 1
+        const val CONTENT = 2
+        const val ACTIONS = 3
     }
 }
