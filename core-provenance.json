@@ -20,6 +20,11 @@
     },
     "vendor/core/screens.cases.json": {
       "from": "standard/hx/composed/screens/screens.cases.json",
+      "sha256": "b21e10dc2ea509fa7904ea5f9ce7759065093ead12055f706ae5f13837994525",
+      "coreTag": "v1.18.26"
+    },
+    "vendor/core/screens.v1.18.9.cases.json": {
+      "from": "standard/hx/composed/screens/screens.cases.json",
       "sha256": "42d29a330df1ef8a86fd1f202a6f2a975c571fee0b9143aa9234348a0dc1738c",
       "coreTag": "v1.18.9"
     },
@@ -124,6 +129,11 @@
     "vendor/core/components/text-field.spec.json": {
       "from": "dist/hx/components/text-field.spec.json",
       "sha256": "a8648e2e7ea8efbd1eb79191b77915ac9f15e84a63623ec49cfc3515c2016caa"
+    },
+    "vendor/core/components/otp-field.spec.json": {
+      "from": "dist/hx/components/otp-field.spec.json",
+      "sha256": "8913f8078508fc1d8576795feb9353df8437c38f9c51dbd31258238b8fe4c0e8",
+      "coreTag": "v1.18.26"
     },
     "vendor/core/components/select.spec.json": {
       "from": "dist/hx/components/select.spec.json",
