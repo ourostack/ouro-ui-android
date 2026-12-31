@@ -146,16 +146,18 @@ export async function main(args, {
   /** What to do about a file that is wrong. `update --keep-cases` leaves a file with its own tag alone, so that one is put back by hand. */
   const fixFor = (here) => {
     const own = recorded.files[here]?.coreTag;
-    return held && own ? `Fix: put back ${source(here)} and its hash from ouro-ui-core ${own}` : `Fix: ${command(recorded.coreTag)}`;
+    return held && own && source(here) ? `Fix: put back ${source(here)} and its hash from ouro-ui-core ${own}` : `Fix: ${command(recorded.coreTag)}`;
   };
-  const edited = (here, tag, from) => `${here}: differs from ${tag}'s ${from}. Vendored files are never edited. Fix: change core, release it, then update.`;
+  const edited = (here, tag, from) => `${here}: differs from ${tag}'s ${from}. Vendored files are never edited. ${held && recorded.files[here].coreTag ? fixFor(here) : "Fix: change core, release it, then update."}`;
+  /** A case file with no record: `--keep-cases` stops on it, since a new record must never bless edited cases. */
+  const unrecorded = (here, tag) => `${here}: not recorded, so its release isn't known. Fix: record the release it came from, or move every file, those with a tag of their own included, with node scripts/provenance.mjs update ${tag}`;
   /** What is wrong with the recorded hashes of [entries], which are all from the release at [tag]. */
   const atRelease = async (tag, entries) => {
     const problems = [];
     if (entries.some(([, { from }]) => fromDist(from))) {
       const url = `https://github.com/${CORE}/releases/download/${tag}/dist-manifest.json`;
       const response = await request(url);
-      if (!response.ok) problems.push(`${url}: ${response.status}. Fix: is ${tag} released? Run ${command("<released core tag>")}.`);
+      if (!response.ok) problems.push(`${url}: ${response.status}. Fix: is ${tag} released? ${tag === recorded.coreTag ? `Run ${command("<released core tag>")}` : `Correct the coreTag of ${entries.map(([here]) => here).join(", ")}`}.`);
       else {
         const manifest = await response.json();
         for (const [here, { from, sha256 }] of entries) if (fromDist(from) && manifest.files[from] !== sha256) problems.push(`${here}: recorded hash isn't ${tag}'s ${from}. ${fixFor(here)}`);
@@ -173,11 +175,11 @@ export async function main(args, {
     return problems;
   };
   if (cmd === "update") {
-    const kept = keepCases ? Object.fromEntries(Object.entries(recorded.files).filter(([, entry]) => entry.coreTag)) : {};
+    const kept = keepCases ? Object.fromEntries(Object.entries(recorded.files).filter(([here, entry]) => entry.coreTag && source(here))) : {};
     if (keepCases) {
-      // Only the files that stay must be right, so this can repair any other. A new record must never bless edited cases.
+      // Only the files that stay must be right, so this can repair any other.
       const problems = [];
-      for (const here of Object.keys(MAP).filter(isCases)) if (!recorded.files[here]) problems.push(`${here}: not recorded, so its release isn't known. Fix: record the release it came from, or move every case file with node scripts/provenance.mjs update ${tag}`);
+      for (const here of Object.keys(MAP).filter(isCases)) if (!recorded.files[here]) problems.push(unrecorded(here, tag));
       for (const [here, { from, sha256, coreTag }] of Object.entries(kept)) {
         if (from !== source(here)) { problems.push(`${here}: recorded from ${from}, not ${source(here)}. ${fixFor(here)}`); continue; }
         let bytes;
@@ -226,13 +228,13 @@ export async function main(args, {
     const folders = Object.keys(MAP).filter((k) => k.endsWith("/"));
     for (const [here, from] of Object.entries(MAP)) {
       if (!here.endsWith("/")) {
-        if (!recorded.files[here]) problems.push(`${here}: not recorded. ${fix}`);
+        if (!recorded.files[here]) problems.push(held && isCases(here) ? unrecorded(here, recorded.coreTag) : `${here}: not recorded. ${fix}`);
         else if (recorded.files[here].from !== from) problems.push(`${here}: recorded from ${recorded.files[here].from}, not ${from}. ${fixFor(here)}`);
         continue;
       }
       // Unpinned folder entries follow the default tag; pinned entries are checked against their own release below.
       const recordedHere = Object.keys(recorded.files).filter((k) => k.startsWith(here)).sort();
-      for (const k of recordedHere) if (recorded.files[k].from !== from + k.slice(here.length)) problems.push(`${k}: recorded from ${recorded.files[k].from}, not ${from + k.slice(here.length)}. ${fix}`);
+      for (const k of recordedHere) if (recorded.files[k].from !== from + k.slice(here.length)) problems.push(`${k}: recorded from ${recorded.files[k].from}, not ${from + k.slice(here.length)}. ${fixFor(k)}`);
       const present = existsSync(join(root, here)) ? readdirSync(join(root, here)).map((f) => here + f) : [];
       for (const f of present) if (!recorded.files[f]) problems.push(`${f}: not from ${recorded.coreTag}. Vendored folders hold only core's files. ${fix}`);
       // Individually pinned files may have been added or removed since their own release.

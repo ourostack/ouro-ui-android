@@ -217,6 +217,56 @@ test("update keeps any other file with its own tag too, in a folder as well, and
   assert.equal(f.read().files[SOURCE], undefined);
 });
 
+test("each printed fix clears its problem and leaves the held files at their release", async (t) => {
+  const SPEC = "vendor/core/components/item.spec.json";
+  const RETIRED = "vendor/core/components/retired.spec.json";
+  const held = [SPEC, SOURCE, CASES];
+  const f = fixture(t);
+  held.forEach((here) => f.pin(here, OLD));
+  assert.equal(await f.run("update", NEXT, "--keep-cases"), 0);
+  const record = f.read();
+  const from = "dist/hx/components/retired.spec.json";
+  for (const tag of [OLD, NEXT]) f.releases[tag][from] = `${tag}: ${from}\n`;
+  const write = (files: object) => {
+    f.put("core-provenance.json", JSON.stringify({ ...record, files }));
+    f.errors.length = 0;
+  };
+
+  // No longer vendored by the script: the printed update drops it, even when its hash is wrong or its file is gone.
+  for (const bytes of [f.releases[OLD][from], "edited", undefined]) {
+    if (bytes) f.put(RETIRED, bytes);
+    else rmSync(join(f.root, RETIRED));
+    write({ ...record.files, [RETIRED]: { from, sha256: hash(f.releases[OLD][from]), coreTag: OLD } });
+    assert.equal(await f.run("check"), 1);
+    assert.match(f.errors.join("\n"), new RegExp(`Fix: node scripts/provenance.mjs update ${NEXT} --keep-cases`));
+    assert.doesNotMatch(f.errors.join("\n"), /undefined|put back/);
+    assert.equal(await f.run("update", NEXT, "--keep-cases"), 0);
+    assert.deepEqual(f.read(), record);
+    assert.equal(await f.run("check"), 0);
+  }
+
+  // Recorded from the wrong place, or edited: the only fix is to put back that release's file.
+  for (const here of held) {
+    write({ ...record.files, [here]: { ...record.files[here], from: "standard/elsewhere.json" } });
+    assert.equal(await f.run("check"), 1);
+    assert.ok(f.errors.every((line) => line.includes(`Fix: put back ${record.files[here].from} and its hash from ouro-ui-core ${OLD}`)), f.errors.join("\n"));
+    write(record.files);
+    f.put(here, "edited");
+    assert.equal(await f.run("check"), 1);
+    assert.ok(f.errors.every((line) => line.includes(`Fix: put back ${record.files[here].from} and its hash from ouro-ui-core ${OLD}`)), f.errors.join("\n"));
+    f.put(here, f.releases[OLD][record.files[here].from]);
+  }
+
+  // A case file with no record: a plain update is offered only with word that it moves the held files too.
+  const { [CASES]: _, ...rest } = record.files;
+  for (const args of [["check"], ["update", NEXT, "--keep-cases"]]) {
+    write(rest);
+    assert.equal(await f.run(...args), 1);
+    assert.match(f.errors.join("\n"), /record the release it came from, or move every file, those with a tag of their own included, with node/);
+    assert.deepEqual(f.read().files, rest);
+  }
+});
+
 test("update preserves explicit dist and source tag fields and refreshes directory membership", async (t) => {
   const f = fixture(t);
   f.pin(CASES, OLD);
