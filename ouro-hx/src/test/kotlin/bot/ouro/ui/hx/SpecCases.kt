@@ -119,6 +119,10 @@ private fun DrawCase(c: SpecCase) {
             label, value = c.text("value") ?: "", onValueChange = {}, description = c.text("description"), error = c.text("error"), required = required,
             type = when (c.text("type")) { "email" -> OuroTextFieldType.Email; "password" -> OuroTextFieldType.Password; else -> OuroTextFieldType.Text },
         )
+        "otp-field" -> OuroOtpField(
+            label, value = c.text("value") ?: "", onValueChange = {}, description = c.text("description"), error = c.text("error"),
+            required = required, hideLabel = p.optBoolean("hideLabel"), enabled = !p.optBoolean("disabled"),
+        )
         "field" -> OuroField(label, description = c.text("description"), error = c.text("error"), required = required) { m, on -> FieldTextBox(m, on) }
         "select" -> OuroSelect(label, value = c.text("value"), onValueChange = {}, options = COURSES, placeholder = c.text("placeholder"), error = c.text("error"), required = required)
         "separator" -> OuroSeparator(label = c.text("label"))

@@ -7,6 +7,7 @@ package bot.ouro.ui.hx
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.autofill.ContentType
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
@@ -49,7 +50,7 @@ class ClaimsTest {
     val rule = createComposeRule()
 
     /** The components this kit ships. Core specs more; each joins here when its composable does, with a check per claim. */
-    private val kit = listOf("button", "badge", "card", "item", "checkbox", "text-field", "separator", "description-list", "dialog", "sheet", "confirm-dialog", "tabs", "tab-bar", "sidebar", "item-group", "swipe-actions", "reorderable", "conversation-list", "switch", "select", "field", "message", "reaction-bar", "message-list", "composer", "table", "page-header")
+    private val kit = listOf("button", "badge", "card", "item", "checkbox", "text-field", "otp-field", "separator", "description-list", "dialog", "sheet", "confirm-dialog", "tabs", "tab-bar", "sidebar", "item-group", "swipe-actions", "reorderable", "conversation-list", "switch", "select", "field", "message", "reaction-bar", "message-list", "composer", "table", "page-header")
 
     private class Result(val ok: Boolean?, val detail: String)
 
@@ -90,6 +91,7 @@ class ClaimsTest {
     private fun controls(kind: String, n: SemanticsNode): List<SemanticsNode> = when (kind) {
         "select" -> n.within().filter { it.config.getOrNull(SemanticsProperties.Role) == Role.DropdownList }
         "field" -> n.within().filter { it.config.contains(SemanticsActions.SetText) }
+        "otp-field" -> n.within().filter { it.config.contains(SemanticsActions.SetText) }
         "checkbox", "switch" -> n.within().filter { it.config.contains(SemanticsProperties.ToggleableState) }
         "text-field" -> n.within().filter { it.config.contains(SemanticsActions.SetText) || it.config.contains(SemanticsActions.OnClick) }
         "dialog", "sheet", "confirm-dialog" -> n.within().filter { it.config.getOrNull(SemanticsProperties.Role) == Role.Button && it.config.contains(SemanticsActions.OnClick) }
@@ -161,6 +163,14 @@ class ClaimsTest {
                         (n.report()["hasError"] != "true" || x.config.contains(SemanticsProperties.Error)) &&
                         (n.report()["hasNotes"] != "true" || x.config.contains(SemanticsProperties.StateDescription))
                 } && n.within().filter { it.config.getOrNull(SemanticsProperties.Role) == Role.Button }.all { it.name() in listOf("Show password", "Clear") }
+            }
+            "otp-field" -> controls(kind, n).let { fields ->
+                fields.size == 1 && fields.all { x ->
+                    x.config.contains(SemanticsProperties.EditableText) && x.config.contains(SemanticsProperties.Focused) &&
+                        x.config.getOrNull(SemanticsProperties.ContentType) == ContentType.SmsOtpCode && x.name().isNotBlank() &&
+                        requiredSpoken(n, x) && (n.report()["hasError"] != "true" || x.config.contains(SemanticsProperties.Error)) &&
+                        (n.report()["hasNotes"] != "true" || x.config.contains(SemanticsProperties.StateDescription))
+                }
             }
             // A line is nothing to TalkBack; a labelled one is its label, as text.
             "separator" -> role == null && !clickable && !focusable &&

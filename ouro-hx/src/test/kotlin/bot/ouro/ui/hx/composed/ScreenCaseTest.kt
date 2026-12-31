@@ -6,14 +6,21 @@ import org.junit.Test
 import java.io.File
 
 class ScreenCaseTest {
-    private val cases = ComposedJson.parse(File("../vendor/core/screens.cases.json").readText(), maxDepth = 1000) as Map<*, *>
+    private val cases = ComposedJson.parse(File("../vendor/core/screens.v1.18.9.cases.json").readText(), maxDepth = 1000) as Map<*, *>
+    private val otpCases = ComposedJson.parse(File("../vendor/core/screens.cases.json").readText(), maxDepth = 1000) as Map<*, *>
     @Suppress("UNCHECKED_CAST")
     private val parts = cases["parts"] as Map<String, Any?>
     private val catalog = OuroScreenRules.screenCatalog(parts)
+    private val otpCatalog = OuroScreenRules.screenCatalog()
 
     private fun expected(value: Any?): List<TreeProblem> = (value as List<*>).map {
         val p = it as Map<*, *>
         TreeProblem(p["path"] as String, p["message"] as String)
+    }
+
+    private fun hasOtpField(value: Any?): Boolean {
+        val node = value as? Map<*, *> ?: return false
+        return node["component"] == "Screen.OtpField" || (node["children"] as? List<*>)?.any(::hasOtpField) == true
     }
 
     @Test
@@ -106,6 +113,32 @@ class ScreenCaseTest {
             val screen = screens[c["screen"]]
             val drawn = screens[c["drawn"] ?: c["screen"]]
             assertEquals(c["why"] as String, expected(c["problems"]), OuroScreenRules.screenEventProblems(catalog, screen, c["event"], drawn))
+        }
+    }
+
+    @Test
+    fun all_core_otp_tree_cases() {
+        val trees = (otpCases["trees"] as List<*>).filter { hasOtpField((it as Map<*, *>)["tree"]) }
+        assertEquals("the v1.18.26 OTP tree cases", 4, trees.size)
+        for (raw in trees) {
+            val c = raw as Map<*, *>
+            assertEquals(c["why"] as String, expected(c["problems"]), OuroScreenRules.screenTreeProblems(otpCatalog, c["tree"]))
+        }
+    }
+
+    @Test
+    fun all_core_otp_event_cases() {
+        val screens = otpCases["screens"] as Map<*, *>
+        val events = (otpCases["events"] as List<*>).filter { case ->
+            val screen = screens[(case as Map<*, *>)["screen"]]
+            hasOtpField(screen)
+        }
+        assertEquals("the v1.18.26 OTP event cases", 4, events.size)
+        for (raw in events) {
+            val c = raw as Map<*, *>
+            val screen = screens[c["screen"]]
+            val drawn = screens[c["drawn"] ?: c["screen"]]
+            assertEquals(c["why"] as String, expected(c["problems"]), OuroScreenRules.screenEventProblems(otpCatalog, screen, c["event"], drawn))
         }
     }
 

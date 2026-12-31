@@ -14,7 +14,7 @@ The plan is core's [native-kits decision](https://github.com/ourostack/ouro-ui-c
 
 ## Draw your app's own screens (preview)
 
-`OuroScreen` draws a whole screen from the tree your app's code sends, with the parts an agent's card has except its form fields, a button (`Screen.Button`), and parts of your own. The rules are core's [screen components](https://github.com/ourostack/ouro-ui-core/blob/main/docs/decisions/2026-12-29-screen-components.md). It is a preview: names and events can change in any release until an app has shipped with it on iPhone, Android and the web. An app that runs on `OuroApp`, below, doesn't call it: `OuroAppScreen` does.
+`OuroScreen` draws a whole screen from the tree your app's code sends, with the parts an agent's card has except its other form fields, a button (`Screen.Button`), a one-time-code field (`Screen.OtpField`), and parts of your own. The rules are core's [screen components](https://github.com/ourostack/ouro-ui-core/blob/main/docs/decisions/2026-12-29-screen-components.md). It is a preview: names and events can change in any release until an app has shipped with it on iPhone, Android and the web. An app that runs on `OuroApp`, below, doesn't call it: `OuroAppScreen` does.
 
 Declare your own parts, draw each one, and answer what the person does:
 
