@@ -7,7 +7,7 @@
 //                                                the release's dist-manifest.json, every source file the tag's commit,
 //                                                and the tag still points at the recorded commit (fetched from GitHub)
 //   node scripts/provenance.mjs update vX.Y.Z    take every file from that core release and record it
-//     --keep-cases                             leave each case file with its own coreTag at that release
+//     --keep-cases                             leave each file with its own coreTag at that release
 //
 // update downloads the release's dist zip; check needs only the network and git. Both read core's source
 // files from one git fetch per tag.
@@ -138,13 +138,15 @@ export async function main(args, {
     return cores.get(tag);
   };
   const isCases = (here) => here.endsWith(".cases.json");
-  // Once a case file is held at an older release, a plain update would move it, so no printed fix may suggest one.
-  const held = Object.entries(recorded.files).some(([here, entry]) => isCases(here) && entry.coreTag && entry.coreTag !== recorded.coreTag);
+  /** Where MAP says a file comes from, on its own line or in a folder. */
+  const source = (here) => MAP[here] ?? Object.entries(MAP).filter(([folder]) => folder.endsWith("/") && here.startsWith(folder)).map(([folder, from]) => from + here.slice(folder.length))[0];
+  // Once a file is held at an older release, a plain update would move it, so no printed fix may suggest one.
+  const held = Object.values(recorded.files).some((entry) => entry.coreTag && entry.coreTag !== recorded.coreTag);
   const command = (tag) => `node scripts/provenance.mjs update ${tag}${held ? " --keep-cases" : ""}`;
-  /** What to do about a file that is wrong. `update --keep-cases` leaves a case file with its own tag alone, so that one is put back by hand. */
+  /** What to do about a file that is wrong. `update --keep-cases` leaves a file with its own tag alone, so that one is put back by hand. */
   const fixFor = (here) => {
-    const own = isCases(here) && recorded.files[here]?.coreTag;
-    return held && own ? `Fix: put back ${MAP[here]} and its hash from ouro-ui-core ${own}` : `Fix: ${command(recorded.coreTag)}`;
+    const own = recorded.files[here]?.coreTag;
+    return held && own ? `Fix: put back ${source(here)} and its hash from ouro-ui-core ${own}` : `Fix: ${command(recorded.coreTag)}`;
   };
   const edited = (here, tag, from) => `${here}: differs from ${tag}'s ${from}. Vendored files are never edited. Fix: change core, release it, then update.`;
   /** What is wrong with the recorded hashes of [entries], which are all from the release at [tag]. */
@@ -159,10 +161,10 @@ export async function main(args, {
         for (const [here, { from, sha256 }] of entries) if (fromDist(from) && manifest.files[from] !== sha256) problems.push(`${here}: recorded hash isn't ${tag}'s ${from}. ${fixFor(here)}`);
       }
     }
-    const source = entries.filter(([, { from }]) => !fromDist(from));
-    if (source.length) {
+    const inTree = entries.filter(([, { from }]) => !fromDist(from));
+    if (inTree.length) {
       const tree = await at(tag);
-      for (const [here, { from, sha256 }] of source) {
+      for (const [here, { from, sha256 }] of inTree) {
         let bytes;
         try { bytes = tree.bytes(from); } catch { problems.push(`${here}: ${tag} has no ${from}. ${fixFor(here)}`); continue; }
         if (sha(bytes) !== sha256) problems.push(`${here}: recorded hash isn't ${tag}'s ${from}. ${fixFor(here)}`);
@@ -171,13 +173,13 @@ export async function main(args, {
     return problems;
   };
   if (cmd === "update") {
-    const kept = keepCases ? Object.fromEntries(Object.entries(recorded.files).filter(([here, entry]) => isCases(here) && entry.coreTag)) : {};
+    const kept = keepCases ? Object.fromEntries(Object.entries(recorded.files).filter(([, entry]) => entry.coreTag)) : {};
     if (keepCases) {
       // Only the files that stay must be right, so this can repair any other. A new record must never bless edited cases.
       const problems = [];
       for (const here of Object.keys(MAP).filter(isCases)) if (!recorded.files[here]) problems.push(`${here}: not recorded, so its release isn't known. Fix: record the release it came from, or move every case file with node scripts/provenance.mjs update ${tag}`);
       for (const [here, { from, sha256, coreTag }] of Object.entries(kept)) {
-        if (from !== MAP[here]) { problems.push(`${here}: recorded from ${from}, not ${MAP[here]}. ${fixFor(here)}`); continue; }
+        if (from !== source(here)) { problems.push(`${here}: recorded from ${from}, not ${source(here)}. ${fixFor(here)}`); continue; }
         let bytes;
         try { bytes = readFileSync(join(root, here)); } catch { problems.push(`${here}: missing. ${fixFor(here)}`); continue; }
         if (sha(bytes) !== sha256) problems.push(edited(here, coreTag, from));
@@ -206,9 +208,10 @@ export async function main(args, {
       };
       for (const [here, from] of Object.entries(MAP)) {
         if (!here.endsWith("/")) { take(here, from); continue; }
-        // A folder: what the tag holds now, and nothing it no longer holds.
-        if (existsSync(join(root, here))) for (const f of readdirSync(join(root, here))) rmSync(join(root, here, f));
-        for (const name of core.list(from).sort()) take(here + name, from + name);
+        // A folder: what the tag holds now, what is kept, and nothing else.
+        if (existsSync(join(root, here))) for (const f of readdirSync(join(root, here))) if (!kept[here + f]) rmSync(join(root, here, f));
+        const stay = Object.keys(kept).filter((path) => path.startsWith(here)).map((path) => path.slice(here.length));
+        for (const name of [...new Set([...core.list(from), ...stay])].sort()) take(here + name, from + name);
       }
       writeFileSync(file, `${JSON.stringify({ coreTag: tag, coreCommit: commit, files }, null, 2)}\n`);
       log(`provenance: vendored ${Object.keys(files).length - Object.keys(kept).length} files from ouro-ui-core ${tag} (${commit}).${Object.entries(kept).map(([here, { coreTag }]) => ` Kept ${here} at ${coreTag}; move it once the Kotlin passes its cases.`).join("")} Run the generators (README) and commit.`);

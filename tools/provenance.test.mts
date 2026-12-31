@@ -180,6 +180,43 @@ test("update keeps the case files with their own tag at that release, then a pla
   assert.equal(await f.run("check"), 0);
 });
 
+test("update keeps any other file with its own tag too, in a folder as well, and moves the files beside it", async (t) => {
+  const SPEC = "vendor/core/components/item.spec.json";
+  const BESIDE = "vendor/core/components/button.spec.json";
+  const f = fixture(t);
+  f.pin(SPEC, OLD);
+  f.pin(SOURCE, OLD);
+  delete f.releases[NEXT][f.record.files[SOURCE].from];
+  const before = f.read().files;
+  assert.equal(await f.run("update", NEXT, "--keep-cases"), 0);
+  for (const here of [SPEC, SOURCE]) {
+    assert.deepEqual(f.read().files[here], before[here]);
+    assert.equal(readFileSync(join(f.root, here), "utf8"), f.releases[OLD][before[here].from]);
+    assert.ok(f.logs.join("\n").includes(`Kept ${here} at ${OLD}`));
+  }
+  assert.equal(readFileSync(join(f.root, BESIDE), "utf8"), f.releases[NEXT][before[BESIDE].from]);
+  assert.equal(await f.run("check"), 0);
+
+  const record = f.read();
+  for (const here of [SPEC, SOURCE]) {
+    f.put("core-provenance.json", JSON.stringify({ ...record, files: { ...record.files, [here]: { ...record.files[here], sha256: hash("wrong") } } }));
+    f.errors.length = 0;
+    assert.equal(await f.run("check"), 1);
+    assert.ok(f.errors.join("\n").includes(`Fix: put back ${record.files[here].from} and its hash from ouro-ui-core ${OLD}`));
+    assert.doesNotMatch(f.errors.join("\n"), /provenance\.mjs update/);
+    f.put("core-provenance.json", JSON.stringify(record));
+    f.put(here, "edited");
+    assert.equal(await f.run("update", NEXT, "--keep-cases"), 1);
+    assert.deepEqual(f.read(), record);
+    f.put(here, f.releases[OLD][record.files[here].from]);
+  }
+
+  assert.equal(await f.run("update", NEXT), 0);
+  assert.equal(f.read().files[SPEC].coreTag, NEXT);
+  assert.equal(readFileSync(join(f.root, SPEC), "utf8"), f.releases[NEXT][before[SPEC].from]);
+  assert.equal(f.read().files[SOURCE], undefined);
+});
+
 test("update preserves explicit dist and source tag fields and refreshes directory membership", async (t) => {
   const f = fixture(t);
   f.pin(CASES, OLD);
