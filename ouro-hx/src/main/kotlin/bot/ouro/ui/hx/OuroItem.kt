@@ -24,21 +24,29 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.traversalIndex
 import bot.ouro.ui.hx.ouroTextStyle as TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** The media before an Item's words: Icon is a 40 dp muted tile hidden from TalkBack; Sm, Md and Lg are 40, 64 and 112 dp pictures. */
+/** The media before an Item's words: Icon is a 40 dp muted tile for a symbol or one emoji, hidden from TalkBack, whose words don't grow with the text size; Sm, Md and Lg are 40, 64 and 112 dp pictures. */
 enum class OuroMediaSize { Icon, Sm, Md, Lg }
 
 /**
- * A row: media, a title and a line under it, and controls after the words (which go under the words at the largest
- * text sizes). With [onPress] the row is one button named by its title, at least 48 dp tall; its actions stay their
- * own controls.
+ * A row: [media], a title and a line under it, [content] under those, and [actions] after them, centred on the title and
+ * description. At the largest text sizes the content gets the whole row and the actions go under it. With [onPress] the
+ * row is one button named by its title and description, at least 48 dp tall. What is in its content and actions keeps
+ * its own nodes: a control there is pressed alone, and a tap on anything else presses the row.
  */
 @Composable
 fun OuroItem(
@@ -51,6 +59,7 @@ fun OuroItem(
     media: (@Composable () -> Unit)? = null,
     actions: (@Composable () -> Unit)? = null,
     onPress: (() -> Unit)? = null,
+    content: (@Composable () -> Unit)? = null,
 ) {
     OuroNamed("OuroItem", title)
     val look = Ouro.look
@@ -94,45 +103,101 @@ fun OuroItem(
         .background(surface, shape)
         .then(if (variant == OuroFrame.Outline && !inOutline) Modifier.border(1.dp, c.border, shape) else Modifier)
     val press = if (onPress != null) {
-        Modifier.heightIn(min = OuroMinTarget).pressable(interaction, onPress = onPress).semantics { ouroReport = reported }
+        Modifier.heightIn(min = OuroMinTarget).pressable(interaction, onPress = onPress).semantics { isTraversalGroup = true; ouroReport = reported }
     } else {
-        Modifier.semantics(mergeDescendants = true) { ouroReport = reported }
+        Modifier.semantics(mergeDescendants = true) { isTraversalGroup = true; ouroReport = reported }
     }
-    val words: @Composable (Modifier) -> Unit = { m ->
-        Column(m, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            BasicText(title, style = TextStyle(color = titleColor, fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium))
-            if (description != null) BasicText(description, style = TextStyle(color = descriptionColor, fontSize = 14.sp, lineHeight = 20.sp))
-        }
-    }
-    val mediaBox: @Composable () -> Unit = {
-        if (media != null) {
-            if (mediaSize == OuroMediaSize.Icon) {
-                Box(Modifier.size(40.dp).background(c.muted, RoundedCornerShape(8.dp)).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
-                    CompositionLocalProvider(LocalOuroContentColor provides OuroColor.readable(c.mutedForeground, c.muted, 3.0)) { media() }
+    OuroItemLayout(
+        modifier.then(frame).then(press).insetInLayout(x).padding(vertical = y),
+        stacked = large,
+        // Beside more than a title, the media starts where the words do.
+        mediaDrop = if (description == null && content == null) null else if (mediaSize == OuroMediaSize.Icon || mediaSize == OuroMediaSize.Sm) 3.dp else 0.dp,
+        media = {
+            if (media != null) {
+                if (mediaSize == OuroMediaSize.Icon) {
+                    Box(Modifier.size(40.dp).background(c.muted, RoundedCornerShape(8.dp)).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
+                        val density = LocalDensity.current
+                        CompositionLocalProvider(
+                            LocalOuroContentColor provides OuroColor.readable(c.mutedForeground, c.muted, 3.0),
+                            LocalDensity provides Density(density.density, 1f),
+                        ) { media() }
+                    }
+                } else {
+                    val side = when (mediaSize) {
+                        OuroMediaSize.Md -> 64.dp
+                        OuroMediaSize.Lg -> 112.dp
+                        else -> 40.dp
+                    }
+                    Box(Modifier.size(side).clip(RoundedCornerShape(8.dp)).ownNode(1f)) { media() }
                 }
-            } else {
-                val side = when (mediaSize) {
-                    OuroMediaSize.Md -> 64.dp
-                    OuroMediaSize.Lg -> 112.dp
-                    else -> 40.dp
-                }
-                Box(Modifier.size(side).clip(RoundedCornerShape(8.dp))) { media() }
             }
-        }
-    }
-    if (large && actions != null) {
-        Column(modifier.then(frame).then(press).insetInLayout(x).padding(vertical = y), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                mediaBox()
-                words(Modifier.weight(1f))
+        },
+        words = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                BasicText(title, style = TextStyle(color = titleColor, fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium))
+                if (description != null) BasicText(description, style = TextStyle(color = descriptionColor, fontSize = 14.sp, lineHeight = 20.sp))
             }
-            actions()
-        }
-    } else {
-        Row(modifier.then(frame).then(press).insetInLayout(x).padding(vertical = y), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            mediaBox()
-            words(Modifier.weight(1f))
-            actions?.invoke()
-        }
+        },
+        content = { if (content != null) Column(Modifier.ownNode(2f), verticalArrangement = Arrangement.spacedBy(8.dp)) { content() } },
+        actions = {
+            if (actions != null) {
+                if (large) Column(Modifier.ownNode(3f), verticalArrangement = Arrangement.spacedBy(12.dp)) { actions() }
+                else Row(Modifier.ownNode(3f), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) { actions() }
+            }
+        },
+    )
+}
+
+/** Keeps words here out of the row's own node, and says where TalkBack reads them, which would otherwise go by height. */
+private fun Modifier.ownNode(index: Float) = semantics(mergeDescendants = true) { traversalIndex = index }
+
+/**
+ * A row's four places. The actions keep their width and the words get the rest. The words and the actions are centred on
+ * one line, and the content starts under both. A null [mediaDrop] centres the media on that line; otherwise the media is that
+ * far under the top of the words. When [stacked], the content and then the actions go under everything, at the row's edge.
+ */
+@Composable
+private fun OuroItemLayout(
+    modifier: Modifier,
+    stacked: Boolean,
+    mediaDrop: Dp?,
+    media: @Composable () -> Unit,
+    words: @Composable () -> Unit,
+    content: @Composable () -> Unit,
+    actions: @Composable () -> Unit,
+) = Layout(listOf(media, words, content, actions), modifier) { places, constraints ->
+    val gap = 16.dp.roundToPx()
+    fun less(width: Int, taken: Int) = if (width == Constraints.Infinity) width else (width - taken).coerceAtLeast(0)
+    fun List<Measurable>.at(width: Int, filling: Boolean = false) =
+        firstOrNull()?.measure(Constraints(minWidth = if (filling && width != Constraints.Infinity) width else 0, maxWidth = width))
+    val whole = constraints.maxWidth
+    val picture = places[0].at(whole)
+    val start = picture?.let { it.width + gap } ?: 0
+    val beside = less(whole, start)
+    val controls = places[3].at(if (stacked) whole else beside)
+    val column = less(beside, if (stacked || controls == null) 0 else controls.width + gap)
+    val text = places[1].at(column, filling = true)!!
+    val more = places[2].at(if (stacked) whole else column)
+
+    val line = maxOf(text.height, if (stacked || controls == null) 0 else controls.height)
+    val textTop = (line - text.height) / 2
+    val pictureTop = if (picture == null) 0 else if (mediaDrop != null) textTop + mediaDrop.roundToPx() else (line - picture.height) / 2
+    // A centred picture taller than the line pushes the line down.
+    val down = maxOf(0, -pictureTop)
+    val pictureEnd = down + pictureTop + (picture?.height ?: 0)
+    val lineEnd = down + line
+    val moreTop = (if (stacked) maxOf(lineEnd, pictureEnd) else lineEnd) + 8.dp.roundToPx()
+    val moreEnd = if (more == null) lineEnd else moreTop + more.height
+    val used = maxOf(moreEnd, pictureEnd)
+    val controlsTop = if (stacked) used + 12.dp.roundToPx() else down + (line - (controls?.height ?: 0)) / 2
+    val needed = if (stacked && controls != null) controlsTop + controls.height else used
+    val height = needed.coerceIn(constraints.minHeight, constraints.maxHeight)
+    val width = if (whole != Constraints.Infinity) whole else maxOf(start + text.width + if (stacked || controls == null) 0 else gap + controls.width, start + (more?.width ?: 0), controls?.width ?: 0)
+    layout(width, height) {
+        val top = (height - needed) / 2
+        picture?.placeRelative(0, top + down + pictureTop)
+        text.placeRelative(start, top + down + textTop)
+        more?.placeRelative(if (stacked) 0 else start, top + moreTop)
+        controls?.placeRelative(if (stacked) 0 else width - controls.width, top + controlsTop)
     }
 }
