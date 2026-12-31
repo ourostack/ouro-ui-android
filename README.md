@@ -303,6 +303,8 @@ OuroTheme(OuroThemeName.Pearl, dark = isSystemInDarkTheme()) {
 }
 ```
 
+`OuroTheme` also takes a theme of your own, an `OuroTheme` from `bot.ouro.ui.hx.tokens`, in place of a name. An app that is drawn on iPhone or the web too doesn't pick its theme here: it chooses its look once, and core's `ouro-look.mts` makes this one from it ([how](https://github.com/ourostack/ouro-ui-core/blob/main/standard/hx/look.md)).
+
 ## Tell a WebView about the fold
 
 Use a release of `ouro-hx` newer than 0.16.6. For a WebView with JavaScript
