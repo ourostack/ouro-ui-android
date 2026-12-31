@@ -18,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 import java.io.File
@@ -54,7 +55,7 @@ internal fun PageStop(tag: String) = Box(Modifier.testTag(tag).size(48.dp).focus
 @Composable
 internal fun SlotWords(c: SpecCase, key: String) {
     val words = c.slot(key) ?: return
-    BasicText(words, if (c.slotTakesFocus(key)) Modifier.testTag("slot:$key").focusable() else Modifier)
+    BasicText(words, if (c.slotTakesFocus(key)) Modifier.testTag("slot:$key").semantics(mergeDescendants = true) {}.focusable() else Modifier)
 }
 
 @Composable
@@ -112,7 +113,7 @@ private fun DrawCase(c: SpecCase) {
             p.getString("title"), eyebrow = c.text("eyebrow"), description = c.text("description"), level = if (c.text("level") == "h2") 2 else 1,
             actions = c.slot("actions")?.let { a -> { OuroButton(a, onPress = {}) } },
         )
-        "item" -> OuroItem(p.getString("title"), description = c.text("description"), media = if (p.has("mediaSize")) ({ Dot() }) else null, actions = c.slot("actions")?.let { a -> { OuroBadge(a) } }, onPress = if (c.focusOrder.isEmpty()) null else ({}))
+        "item" -> OuroItem(p.getString("title"), description = c.text("description"), media = if (p.has("mediaSize")) ({ Dot() }) else null, actions = c.slot("actions")?.let { a -> { if (c.slotTakesFocus("actions")) SlotWords(c, "actions") else OuroBadge(a) } }, onPress = if (c.focusOrder.none { it.startsWith("button ") }) null else ({}), content = c.slot("content")?.let { { SlotWords(c, "content") } })
         "checkbox" -> OuroCheckbox(label, checked = p.optBoolean("checked"), onCheckedChange = {}, required = required, indeterminate = p.optBoolean("indeterminate"))
         "switch" -> OuroSwitch(label, checked = p.optBoolean("checked"), onCheckedChange = {}, description = c.text("description"), required = required)
         "text-field" -> OuroTextField(
