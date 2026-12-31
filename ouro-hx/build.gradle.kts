@@ -42,6 +42,13 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
 }
 
+// What the tests read outside this module. Without these, Gradle's build cache answers a core update with the last pass, and the tests first run in the release (#248).
+tasks.withType<Test>().configureEach {
+    inputs.files("../core-provenance.json").withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.dir("../vendor/core").withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.dir("../samples/shop/src/main/assets").withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
 // Snapshots and the claims report go where CI uploads them from.
 roborazzi { outputDir.set(layout.projectDirectory.dir("src/test/snapshots")) }
 
