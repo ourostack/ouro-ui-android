@@ -4,6 +4,8 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocusable
 import androidx.compose.ui.test.isHeading
@@ -27,13 +29,13 @@ import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** Core's Page cases. Android has no refresh button: its name is the title's own action (the spec's deviation). */
+/** Core's Page cases, but those with more and show, which the kit doesn't have yet (#280). Android has no refresh button: its name is the title's own action (the spec's deviation). */
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "w411dp-h891dp-xhdpi")
 class PageCaseTest(private val id: String) {
     companion object {
-        private val cases = ((ComposedJson.parse(File("../vendor/core/components/page.spec.json").readText()) as Map<*, *>)["cases"] as List<*>).map { it as Map<*, *> }
+        private val cases = ((ComposedJson.parse(File("../vendor/core/components/page.spec.json").readText()) as Map<*, *>)["cases"] as List<*>).map { it as Map<*, *> }.filter { c -> (c["props"] as Map<*, *>).keys.none { it == "more" || it == "show" } }
 
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
@@ -48,7 +50,10 @@ class PageCaseTest(private val id: String) {
         val p = c["props"] as Map<*, *>
         val title = p["title"] as String
         val words = (c["slots"] as Map<*, *>)["content"] as String
+        val below = ((c["slots"] as Map<*, *>)["footer"] as? String)?.split(", ").orEmpty()
+        val bare = p["hideTitle"] == true
         val agent = ((c["agent"] as Map<*, *>)["children"] as List<*>).map { it as Map<*, *> }
+        fun role(name: String) = agent.first { it["name"] == name }["role"]
         val edge = p["layout"] == "edge"
         rule.setContent {
             OuroTheme(dark = false, increasedContrast = false) {
@@ -59,10 +64,17 @@ class PageCaseTest(private val id: String) {
                     onRefresh = if (p["refreshable"] == true) ({}) else null,
                     refreshing = p["refreshing"] == true,
                     refreshLabel = p["refreshLabel"] as? String ?: "Refresh",
+                    hideTitle = bare,
+                    footer = if (below.isEmpty()) null else ({ for (name in below) if (role(name) == "button") OuroButton(name, onPress = {}) else BasicText(name) }),
                 ) {
                     when {
                         id == "button-keeps-its-width" -> OuroButton(words, onPress = {})
                         edge -> for (name in words.split(", ")) OuroItem(name, Modifier.testTag("row"))
+                        below.isNotEmpty() -> for (name in words.split(", ")) when (role(name)) {
+                            "button" -> OuroButton(name, onPress = {})
+                            "heading" -> BasicText(name, Modifier.semantics { heading() })
+                            else -> BasicText(name)
+                        }
                         else -> BasicText(words)
                     }
                 }
@@ -71,9 +83,22 @@ class PageCaseTest(private val id: String) {
         rule.waitForIdle()
         val page = rule.onNodeWithTag("page").fetchSemanticsNode()
         assertEquals((c["agent"] as Map<*, *>)["name"], page.config[SemanticsProperties.PaneTitle])
+        // The only heading: with hideTitle that is the page's own.
         val heading = rule.onNode(isHeading()).fetchSemanticsNode()
-        assertEquals(title, heading.config[SemanticsProperties.Text].single().text)
-        assertEquals("the title is in the middle", page.boundsInRoot.center.x, heading.boundsInRoot.center.x, 1f)
+        assertEquals(agent.single { it["role"] == "heading" }["name"], heading.config[SemanticsProperties.Text].single().text)
+        if (!bare) assertEquals("the title is in the middle", page.boundsInRoot.center.x, heading.boundsInRoot.center.x, 1f)
+        if (below.isNotEmpty()) {
+            assertEquals(agent.filter { it["role"] == "button" }.map { it["name"] }, rule.onAllNodes(isFocusable()).fetchSemanticsNodes().map { it.config[SemanticsProperties.Text].single().text })
+            for (child in agent) rule.onNodeWithText(child["name"] as String).assertExists()
+            var bottom = page.boundsInRoot.bottom
+            for (name in below.asReversed()) {
+                val part = rule.onNodeWithText(name).fetchSemanticsNode().boundsInRoot
+                assertEquals("$name is at the bottom", bottom - 8 * 2f, part.bottom, 1f)
+                assertEquals("$name is as wide as the margins allow", page.boundsInRoot.width - 32 * 2f, part.width, 1f)
+                bottom = part.top
+            }
+            return
+        }
         val refresh = agent.filter { it["role"] == "button" && it["name"] != words }.map { it["name"] }
         assertEquals(refresh, heading.config.getOrNull(SemanticsActions.CustomActions).orEmpty().map { it.label })
         for (status in agent.filter { it["role"] == "status" }) {

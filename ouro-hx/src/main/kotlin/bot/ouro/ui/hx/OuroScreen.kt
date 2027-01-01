@@ -399,7 +399,7 @@ private fun ScreenNode(node: ComposedNode, within: ComposedNode?, ctx: ScreenCon
                 if (LocalPageRows.current != null) Box(if (node.children.isEmpty()) Modifier.pageRow(node.id) else Modifier, propagateMinConstraints = true) { part.own() } else part.own()
             }
         }
-        node.component == "Screen.Page" -> ScreenPage(node, ctx, children)
+        node.component == "Screen.Page" -> ScreenPage(node, exact, ctx)
         node.component == "Screen.TextField" -> ScreenTextField(node, ctx)
         node.component == "Screen.Item" -> ScreenItem(node, exact, ctx)
         node.component == "Screen.ReactionRing" -> {
@@ -502,8 +502,11 @@ private val OwnStop = Modifier.semantics(mergeDescendants = true) {}
 
 /** `Screen.Page`. Its spinner turns until the app has answered, whatever the answer was. */
 @Composable
-private fun ScreenPage(node: ComposedNode, ctx: ScreenContext, children: @Composable () -> Unit) {
+private fun ScreenPage(node: ComposedNode, exact: ComposedNode?, ctx: ScreenContext) {
     val props = node.props
+    val below = (props["footer"] as? List<*>).orEmpty()
+    val footer = below.mapNotNull { id -> node.children.firstOrNull { it.id == id } }
+    val kids: @Composable (List<ComposedNode>) -> Unit = { nodes -> for (child in nodes) key(child.id) { ScreenNode(child, exact, ctx) } }
     OuroPageDrawing(
         props["title"] as String,
         spoken = props["@label"] as? String,
@@ -519,7 +522,9 @@ private fun ScreenPage(node: ComposedNode, ctx: ScreenContext, children: @Compos
         refreshing = props["refreshing"] == true,
         refreshLabel = props["refreshLabel"] as? String ?: "Refresh",
         refreshingLabel = props["refreshingLabel"] as? String ?: "Refreshing",
-        content = children,
+        hideTitle = props["hideTitle"] == true,
+        footer = if (footer.isEmpty()) null else ({ kids(footer) }),
+        content = { kids(node.children.filter { it.id !in below }) },
     )
 }
 

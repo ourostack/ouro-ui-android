@@ -69,7 +69,9 @@ The later file-backed pictures in reactions are tracked in [#274](https://github
 
 `Screen.Page` is a whole screen, so it is the root of its tree: a bar with its `title`, and its children under it, which scroll. `fill` gives the bar a colour of your app's own, such as `#6b3f1d`, and what is on it is drawn black or white. `layout: "edge"` lets rows run from side to side. A `refreshable` page sends `refresh` when a person pulls it down, presses Ctrl-R or F5, or uses the action a screen reader finds on the title (named by `refreshLabel`). Its spinner turns until your app has answered, and for as long as you set `refreshing`. New rows above the one someone is reading don't move it.
 
-The native control is `OuroPage`. It fills the window and keeps clear of the system bars by itself, so call `enableEdgeToEdge()` and put no padding or scrolling around it. Rows keep their place only on a page drawn from a tree, because that needs their ids. If you draw with `OuroScreenDrawing`, call `OuroScreenState.answer` or `refuse` for each event, or the spinner never stops.
+`footer` keeps a page's main button at the bottom: list the ids of the children that go there, such as `footer: ["order"]`, and leave them among the page's children. Each is a `Screen.Button` or a `Text`. Everything else scrolls above them. The footer sits on the keyboard while someone types. Where it would take too much of a short window, such as a phone on its side with large text, it scrolls after the rest instead. `hideTitle` takes the bar away from a page that opens with its own level 1 `Heading`; a screen reader still says the page's `title`. A page with `hideTitle` can't have `fill` or be `refreshable`, because both need the bar.
+
+The native control is `OuroPage`. Its footer is the `footer` slot. It fills the window and keeps clear of the system bars by itself, so call `enableEdgeToEdge()` and put no padding or scrolling around it. Rows keep their place only on a page drawn from a tree, because that needs their ids. If you draw with `OuroScreenDrawing`, call `OuroScreenState.answer` or `refuse` for each event, or the spinner never stops.
 
 ## Run your app's shared code (preview)
 

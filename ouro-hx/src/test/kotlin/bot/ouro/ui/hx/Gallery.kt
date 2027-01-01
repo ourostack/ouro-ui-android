@@ -519,6 +519,22 @@ internal fun FieldTextBox(modifier: Modifier, enabled: Boolean) {
     )
 }
 
+/** A page whose button and line stay at its bottom over more rows than fit, or one without a bar that fits. */
+@Composable
+fun PageFooterGallery(setting: Setting, bare: Boolean) {
+    val density = LocalDensity.current
+    OuroTheme(setting.theme, dark = setting.dark, increasedContrast = setting.increasedContrast, reduceMotion = setting.reduceMotion) {
+        CompositionLocalProvider(LocalDensity provides Density(density.density, setting.fontScale)) {
+            fun node(id: String, component: String, vararg props: Pair<String, Any?>) = ComposedNode(id, component, mapOf(*props), emptyList())
+            val footer = listOf(node("order", "Screen.Button", "label" to if (bare) "Turn on reminders" else "Order"), node("when", "Text", "text" to "You can change this later in Settings, as often as you like.", "tone" to "muted"))
+            val rest = if (bare) listOf(node("hello", "Heading", "text" to "One last thing", "level" to 1), node("why", "Text", "text" to "We can tell you when your order is ready."))
+            else (1..14).map { node("r$it", "Screen.Item", "title" to "Flavour $it", "description" to "A scoop or two") }
+            val props = mapOf("title" to if (bare) "Reminders" else "Flavours", "hideTitle" to bare, "footer" to footer.map { it.id })
+            OuroScreen(OuroScreenRules.screenCatalog(), ComposedNode("page", "Screen.Page", props, rest + footer), onEvent = {})
+        }
+    }
+}
+
 /** A whole page of rows, in the theme's colours with margins around them, or with a bar in [fill] and rows from side to side. Without animations it is refreshing too, as its spinner then stands still. */
 @Composable
 fun PageGallery(setting: Setting, fill: String?) {

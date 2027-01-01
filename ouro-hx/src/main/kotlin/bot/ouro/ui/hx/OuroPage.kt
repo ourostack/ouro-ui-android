@@ -41,6 +41,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -61,6 +62,7 @@ import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -105,6 +107,13 @@ enum class OuroPageLayout { Inset, Edge }
  * screen reader finds on the title, or with Ctrl-R or F5. It is called once until it returns, and [OuroPress.origin], read
  * before it first waits, says how they asked. The spinner turns from then until it has returned and [refreshing] is false.
  * Set [refreshing] when what's new is on its way without them asking. A screen reader hears [refreshingLabel] as it starts.
+ *
+ * [footer] is for the page's main button and perhaps a short line. They stay at the bottom, above the keyboard when it is up,
+ * while [content] scrolls. Each part is as wide as the page's margins allow, up to 560 dp, so centre the words of a line.
+ * When they would leave less than half of the page for the rest, they come after it and scroll with it.
+ *
+ * With [hideTitle] there is no bar, and [title] only names the page for a screen reader. [content] may then have a level 1
+ * heading of its own. A page with a [fill] or [onRefresh] has its bar all the same.
  */
 @Composable
 fun OuroPage(
@@ -116,8 +125,10 @@ fun OuroPage(
     refreshing: Boolean = false,
     refreshLabel: String = "Refresh",
     refreshingLabel: String = "Refreshing",
+    hideTitle: Boolean = false,
+    footer: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
-) = OuroPageDrawing(title, null, modifier, fill, layout, onRefresh, refreshing, refreshLabel, refreshingLabel, content)
+) = OuroPageDrawing(title, null, modifier, fill, layout, onRefresh, refreshing, refreshLabel, refreshingLabel, hideTitle, footer, content)
 
 /** [OuroPage], which a screen reader calls [spoken] when that isn't null. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -132,6 +143,8 @@ internal fun OuroPageDrawing(
     refreshing: Boolean,
     refreshLabel: String,
     refreshingLabel: String,
+    hideTitle: Boolean,
+    footer: (@Composable () -> Unit)?,
     content: @Composable () -> Unit,
 ) {
     OuroNamed("OuroPage", title)
@@ -174,9 +187,12 @@ internal fun OuroPageDrawing(
     }
     val still by rememberUpdatedState(look.reduceMotion)
     val density = LocalDensity.current
-    val keys = remember(scroll, density) { PageKeys(scroll, density, { refresh != null }, ask) { by, now -> scope.launch { if (now || still) scroll.scrollBy(by) else scroll.animateScrollBy(by) } } }
+    val move: suspend (Float, Boolean) -> Unit = remember(scroll) { { by, now -> if (now || still) scroll.scrollBy(by) else scroll.animateScrollBy(by) } }
+    val keys = remember(scroll, density) { PageKeys(scroll, density, { refresh != null }, ask) { by, now -> scope.launch { move(by, now) } } }
     PageKeyboard(keys)
 
+    val bare = hideTitle && own == null && onRefresh == null
+    var top by remember { mutableIntStateOf(0) }
     Column(
         modifier.fillMaxSize().background(c.background).semantics {
             paneTitle = spoken ?: title
@@ -186,17 +202,18 @@ internal fun OuroPageDrawing(
             )
         },
     ) {
+        // Without a title this is only the space behind the clock, which the page doesn't scroll into.
         Box(
             Modifier
+                .onSizeChanged { top = it.height }
                 .fillMaxWidth()
                 .background(bar)
-                .then(if (own == null) Modifier.drawBehind { drawRect(c.border, Offset(0f, size.height - 1.dp.toPx()), Size(size.width, 1.dp.toPx())) } else Modifier)
+                .then(if (own == null && !bare) Modifier.drawBehind { drawRect(c.border, Offset(0f, size.height - 1.dp.toPx()), Size(size.width, 1.dp.toPx())) } else Modifier)
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-                .heightIn(min = 44.dp)
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .then(if (bare) Modifier else Modifier.heightIn(min = 44.dp).padding(horizontal = 16.dp, vertical = 8.dp)),
             contentAlignment = Alignment.Center,
         ) {
-            BasicText(
+            if (!bare) BasicText(
                 title,
                 Modifier.testTag("page.title").semantics {
                     heading()
@@ -221,20 +238,24 @@ internal fun OuroPageDrawing(
             var taken by remember { mutableStateOf(WindowInsets(0, 0, 0, 0)) }
             val sides = if (layout == OuroPageLayout.Edge) safe.exclude(taken) else null
             val column = remember(sides) { PageColumn(sides) }
-            Column(
-                Modifier
-                    .testTag("page.scroll")
-                    .fillMaxSize()
-                    .onConsumedWindowInsetsChanged { taken = it }
-                    .then(rows)
-                    .onGloballyPositioned { rows.settle(scroll) }
-                    .verticalScroll(scroll)
-                    .watchesRows(rows, scroll, content)
-                    .windowInsetsPadding(safe)
-                    .then(if (layout == OuroPageLayout.Inset) Modifier.padding(16.dp) else Modifier),
-                verticalArrangement = Arrangement.spacedBy(if (layout == OuroPageLayout.Inset) 16.dp else 0.dp),
-            ) {
-                CompositionLocalProvider(LocalPageRows provides rows, LocalPageColumn provides column, content = content)
+            WithPageFooter(scroll, top = { top }, move, footer) { reserve ->
+                Column(
+                    Modifier
+                        .testTag("page.scroll")
+                        .fillMaxSize()
+                        .onConsumedWindowInsetsChanged { taken = it }
+                        .then(rows)
+                        .onGloballyPositioned { rows.settle(scroll) }
+                        .verticalScroll(scroll)
+                        .then(reserve)
+                        .watchesRows(rows, scroll, content)
+                        // Under a footer, the footer is what keeps clear of the home bar.
+                        .windowInsetsPadding(if (footer == null) safe else safe.only(WindowInsetsSides.Horizontal))
+                        .then(if (layout == OuroPageLayout.Inset) Modifier.padding(16.dp) else Modifier),
+                    verticalArrangement = Arrangement.spacedBy(if (layout == OuroPageLayout.Inset) 16.dp else 0.dp),
+                ) {
+                    CompositionLocalProvider(LocalPageRows provides rows, LocalPageColumn provides column, content = content)
+                }
             }
             Box(Modifier.align(Alignment.TopCenter).clearAndSetSemantics {}) {
                 if (busy && look.reduceMotion) {

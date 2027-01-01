@@ -130,6 +130,22 @@ class SnapshotTest {
     }
 
     @Test
+    @Config(qualifiers = "w411dp-h891dp-xxhdpi")
+    fun a_page_with_a_footer_and_one_without_a_bar() {
+        var setting by mutableStateOf(LIGHT)
+        var bare by mutableStateOf(false)
+        val wrong = mutableListOf<Throwable>()
+        rule.setContent { Box(Modifier.testTag("page-gallery")) { PageFooterGallery(setting, bare) } }
+        for ((name, without) in listOf("page-footer" to false, "page-no-bar" to true)) for (s in listOf(LIGHT, DARK, CONTRAST, CONTRAST_DARK, TEXT_200)) {
+            bare = without
+            setting = s
+            rule.waitForIdle()
+            runCatching { rule.onNodeWithTag("page-gallery").captureRoboImage("src/test/snapshots/$name-${s.id}.png") }.onFailure { wrong += it }
+        }
+        failWith(wrong)
+    }
+
+    @Test
     fun an_app_screens_fields_in_light_dark_contrast_and_large_text() {
         var setting by mutableStateOf(LIGHT)
         val wrong = mutableListOf<Throwable>()
