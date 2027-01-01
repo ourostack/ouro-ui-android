@@ -436,7 +436,7 @@ internal fun ComposedPart(node: ComposedNode, tag: Modifier, image: OuroComposed
         "Stack" -> {
             val gap = GAPS[p["gap"]] ?: 16.dp
             if (p["direction"] == "horizontal") {
-                FlowRow(tag, horizontalArrangement = Arrangement.spacedBy(gap), verticalArrangement = Arrangement.spacedBy(gap)) { children() }
+                FlowRow(tag, horizontalArrangement = Arrangement.spacedBy(gap), verticalArrangement = Arrangement.spacedBy(gap), itemVerticalAlignment = Alignment.CenterVertically) { children() }
             } else {
                 Column(tag, verticalArrangement = Arrangement.spacedBy(gap)) { children() }
             }

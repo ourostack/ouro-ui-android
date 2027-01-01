@@ -470,6 +470,25 @@ class ComposedSurfaceTest {
     }
 
     @Test
+    fun words_in_a_row_sit_level_with_the_middle_of_the_button_beside_them() {
+        draw(
+            ComposedNode(
+                "row", "Stack", mapOf("direction" to "horizontal"),
+                listOf(
+                    ComposedNode("words", "Text", mapOf("text" to "Dinner"), emptyList()),
+                    ComposedNode.fromJson(surfaces(case("action-buttons.json"))["buttons"]).children.first(),
+                ),
+            ),
+            app,
+        )
+        val words = rule.onNodeWithTag("composed.words", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val button = button("Open recipe").fetchSemanticsNode().boundsInRoot
+        assertTrue("the button is beside the words: $words, $button", button.left >= words.right)
+        assertTrue("the button is the taller: $words, $button", button.height > words.height)
+        assertEquals(button.center.y, words.center.y, 1f)
+    }
+
+    @Test
     fun nothing_in_the_surface_lets_an_agent_press_every_door_is_the_person_s_click() {
         draw(ComposedNode.fromJson(surfaces(case("action-buttons.json"))["buttons"]), app)
         val doors = rule.onAllNodes(SemanticsMatcher.keyIsDefined(OuroActionKey)).fetchSemanticsNodes()
