@@ -392,6 +392,23 @@ class OuroAppTest {
         assertEquals(emptyList<OuroAppProblem>(), problems)
     }
 
+    @Test fun an_app_picked_from_the_share_sheet_gets_the_words_and_the_job_ends_when_the_person_comes_back() = withAnEmailApp {
+        sends("share", mapOf("text" to "Have a look", "url" to "https://example.com/a?b=c", "subject" to "A list"))
+        open().use {
+            see("Send").click()
+            see("Ouro mail").click()
+            soon("the email opens") { MailActivity.current != null }
+            val page = MailActivity.current!!
+            assertEquals("Have a look\nhttps://example.com/a?b=c", page.intent.getStringExtra(Intent.EXTRA_TEXT))
+            assertEquals("A list", page.intent.getStringExtra(Intent.EXTRA_SUBJECT))
+            Thread.sleep(3_000)
+            assertEquals("the brain has no answer yet", 0, answers.get())
+            page.runOnUiThread(page::finish)
+            see("1 unknown")
+        }
+        assertEquals(emptyList<OuroAppProblem>(), problems)
+    }
+
     @Test fun a_text_goes_written_to_the_phones_texting_app_and_ends_when_the_person_comes_back() {
         val opened = CompletableDeferred<Intent>()
         // It only looks: the phone's own texting app opens.
