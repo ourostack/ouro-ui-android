@@ -370,6 +370,11 @@
       "sha256": "dbadc753f0c50b84dfe1c1fccb9bac11c4a3d0bacda7fb3227b317dcca3fb033",
       "coreTag": "v1.18.16"
     },
+    "vendor/core/fades.screens.cases.json": {
+      "from": "standard/hx/composed/screens/screens.cases.json",
+      "sha256": "cce9e6ab413a30fed0903c88303c5983c65b7e22bfdd6f0d63ff171745805a61",
+      "coreTag": "v1.18.41"
+    },
     "vendor/core/components/page.spec.json": {
       "from": "dist/hx/components/page.spec.json",
       "sha256": "ddac542a1ef9bff0fb01482f153950891d1df23b996673e350febc7ea77a46b3",

@@ -55,6 +55,8 @@ OuroScreen(
 
 Your text shows only when its `edit` is the person's latest, so a tree that comes late never takes a letter away. To empty the field after `submit`, which Return sends, give `"text" to ""` with the same `edit`. Before you tell your app of something that isn't on the screen, such as the system's back or a link, call `sendTyped()` on the `OuroScreenState` you passed. `OuroAppScreen` does that for you. The native control is `OuroTextField`.
 
+`Screen.Page` with `"fadesIn" to true` fades in over the page before when it becomes the root in place of one with another `id`, such as an app's first page after its first run. From the first moment only the new page can be used, and the focus goes to its title once. A page that comes back before it has gone keeps what was typed in it. With reduced motion the new page is simply there. The time and curve are the same in every app, and an app's first page never fades.
+
 `Screen.ReactionRing` lets a person react in two presses: open its button, then choose a `Screen.Reaction`.
 Give the ring a spoken `label` and its reactions a `label`, `emoji`, and optionally `mine` or `disabled`.
 Its optional `centre` names a display-only child; the other children are reactions, clockwise from the top.
