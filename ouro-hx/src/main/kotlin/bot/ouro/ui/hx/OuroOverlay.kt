@@ -126,7 +126,7 @@ internal fun OuroPanel(
     OuroNamed(control, title)
     if (closeLabel != null) OuroNamed(control, closeLabel, "closeLabel")
     if (description != null) SaysOnOpen(description)
-    CompositionLocalProvider(LocalOuroSurface provides surface, LocalOuroContentColor provides titleColor) {
+    CompositionLocalProvider(LocalOuroSurface provides surface, LocalOuroContentColor provides titleColor, LocalPageColumn provides null) {
         val words: @Composable () -> Unit = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (!hideTitle) BasicText(title, Modifier.semantics { heading() }, style = TextStyle(color = titleColor, fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold))

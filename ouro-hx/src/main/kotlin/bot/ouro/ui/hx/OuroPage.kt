@@ -57,6 +57,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.AlignmentLine
 import androidx.compose.ui.layout.HorizontalAlignmentLine
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalContext
@@ -326,12 +327,12 @@ internal class PageRow {
     val line = HorizontalAlignmentLine { a, b -> minOf(a, b) }
 }
 
-/** The rows of a page by their ids, and how far the one being read is about to move. */
+/** The rows of a page by their ids, and where to scroll to so that the one being read stays where it is. */
 internal class PageRows {
     private val rows = HashMap<String, PageRow>()
     var content: LayoutCoordinates? = null
     var measuredFor: Any? = null
-    var moved = 0
+    var target: Int? = null
 
     fun add(id: String, row: PageRow) { rows[id] = row }
     fun remove(id: String, row: PageRow) { if (rows[id] === row) rows.remove(id) }
@@ -339,8 +340,10 @@ internal class PageRows {
     /** The topmost row that shows under the bar and is still on the page, and where it was. */
     fun reading(scrolled: Int): Pair<HorizontalAlignmentLine, Float>? {
         val page = content?.takeIf { it.isAttached } ?: return null
+        val root = page.findRootCoordinates()
         return rows.values.mapNotNull { row ->
-            val at = row.at?.takeIf { it.isAttached } ?: return@mapNotNull null
+            // What a part draws in a dialog is in another window, and has no place on the page.
+            val at = row.at?.takeIf { it.isAttached && it.findRootCoordinates() === root } ?: return@mapNotNull null
             val top = page.localPositionOf(at, Offset.Zero).y
             if (top + at.size.height > scrolled) row.line to top else null
         }.minByOrNull { it.second }
@@ -378,16 +381,17 @@ private fun Modifier.watchesRows(rows: PageRows, scroll: ScrollState, content: A
     val reading = if (scrolled > 0) rows.reading(scrolled) else null
     val placed = measurable.measure(constraints)
     val top = reading?.let { placed[it.first] } ?: AlignmentLine.Unspecified
-    rows.moved = if (reading == null || top == AlignmentLine.Unspecified) 0 else top - reading.second.roundToInt()
+    rows.target = if (reading == null || top == AlignmentLine.Unspecified) null else scrolled + top - reading.second.roundToInt()
     layout(placed.width, placed.height) { placed.place(0, 0) }
 }.onPlaced { rows.content = it }
 
 /** Around the scrolling, which knows its new length by now and hasn't placed anything yet: the page follows the row in the same frame. */
 private fun Modifier.keepsItsPlace(rows: PageRows, scroll: ScrollState): Modifier = layout { measurable, constraints ->
     val placed = measurable.measure(constraints)
-    if (rows.moved != 0) {
-        Snapshot.withoutReadObservation { scroll.dispatchRawDelta(rows.moved.toFloat()) }
-        rows.moved = 0
+    rows.target?.let { target ->
+        // A page that got shorter may have been scrolled up to its new end already.
+        Snapshot.withoutReadObservation { if (target != scroll.value) scroll.dispatchRawDelta((target - scroll.value).toFloat()) }
+        rows.target = null
     }
     layout(placed.width, placed.height) { placed.place(0, 0) }
 }

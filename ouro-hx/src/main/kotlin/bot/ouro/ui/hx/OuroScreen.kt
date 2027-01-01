@@ -309,7 +309,7 @@ private fun ScreenNode(node: ComposedNode, within: ComposedNode?, ctx: ScreenCon
     val drawn: @Composable () -> Unit = { for (child in node.children) key(child.id) { ScreenNode(child, exact, ctx) } }
     val column = LocalPageColumn.current
     // A page's column goes on through the vertical stacks in it, and nothing else in it reaches the page's sides.
-    val children = if (column == null || node.component == "Stack" && props["direction"] != "horizontal") drawn else ({ CompositionLocalProvider(LocalPageColumn provides null, content = drawn) })
+    val children: @Composable () -> Unit = if (column == null || node.component == "Stack" && props["direction"] != "horizontal") drawn else ({ CompositionLocalProvider(LocalPageColumn provides null, content = drawn) })
     val own = ctx.parts[node.component]
     when {
         own != null -> {
@@ -322,7 +322,7 @@ private fun ScreenNode(node: ComposedNode, within: ComposedNode?, ctx: ScreenCon
             // A button of the app's own is named by the words in it, so the part decides how they are read.
             CompositionLocalProvider(LocalInRow provides false, LocalPageColumn provides null) {
                 // A part with others in it is kept in place by those.
-                if (LocalPageRows.current != null && node.children.isEmpty()) Box(Modifier.pageRow(node.id), propagateMinConstraints = true) { part.own() } else part.own()
+                if (LocalPageRows.current != null) Box(if (node.children.isEmpty()) Modifier.pageRow(node.id) else Modifier, propagateMinConstraints = true) { part.own() } else part.own()
             }
         }
         node.component == "Screen.Page" -> ScreenPage(node, ctx, children)

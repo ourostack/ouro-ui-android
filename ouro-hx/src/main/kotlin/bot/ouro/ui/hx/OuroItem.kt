@@ -111,7 +111,7 @@ fun OuroItem(
     )
     val frame = if (sides != null) Modifier.drawBehind {
         val left = sides.getLeft(this, layoutDirection).toFloat()
-        drawRect(surface, Offset(-left, 0f), Size(size.width + left + sides.getRight(this, layoutDirection), size.height))
+        drawRect(surface, Offset(-left, 0f), Size(this.size.width + left + sides.getRight(this, layoutDirection), this.size.height))
     } else Modifier
         .clip(shape)
         .background(surface, shape)
@@ -153,7 +153,7 @@ fun OuroItem(
             }
         },
         content = {
-            if (content != null) CompositionLocalProvider(LocalOuroContentColor provides titleColor) {
+            if (content != null) CompositionLocalProvider(LocalOuroContentColor provides titleColor, LocalPageColumn provides null) {
                 Column(Modifier.ownNode(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
             }
         },

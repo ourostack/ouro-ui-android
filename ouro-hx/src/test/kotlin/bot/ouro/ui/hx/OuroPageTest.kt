@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.window.Dialog
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -175,13 +176,48 @@ class OuroPageTest {
 
     @Test
     fun a_row_is_kept_in_a_stack_that_stays_as_tall_as_it_was() {
-        fun tree(ids: Iterable<Any>) = page(listOf(node("list", "Stack", emptyMap(), rows(ids))))
-        var tree by mutableStateOf(tree(1..60))
+        fun made(ids: Iterable<Any>) = page(listOf(node("list", "Stack", emptyMap(), rows(ids))))
+        var tree by mutableStateOf(made(1..60))
         show({ tree })
         rule.onNodeWithTag("screen.r40").performScrollTo()
         rule.waitForIdle()
         val before = top("r40")
-        tree = tree(listOf("x", "y") + (1..58))
+        tree = made(listOf("x", "y") + (1..58))
+        rule.waitForIdle()
+        assertEquals(before, top("r40"), 1f)
+    }
+
+    @Test
+    fun a_row_is_kept_when_what_is_left_ends_above_where_the_page_was() {
+        var tree by mutableStateOf(page(rows(1..60)))
+        show({ tree })
+        rule.onNodeWithTag("screen.r60").performScrollTo()
+        rule.waitForIdle()
+        val before = top("r55")
+        tree = page(rows(11..60))
+        rule.waitForIdle()
+        assertEquals(before, top("r55"), 1f)
+    }
+
+    @Test
+    fun rows_in_a_dialog_over_the_page_are_no_rows_of_it() {
+        val own = OuroScreenRules.screenCatalog(
+            mapOf("App.Note" to mapOf("description" to "A note over the page.", "namedBy" to "label", "covers" to true, "props" to mapOf(
+                "label" to mapOf("description" to "Its name.", "type" to mapOf("kind" to "string"), "required" to true),
+                "children" to mapOf("description" to "What it says.", "type" to mapOf("kind" to "children")),
+            ))),
+        )
+        val parts = mapOf<String, ScreenPartRenderer>("App.Note" to { Dialog(onDismissRequest = {}) { children() } })
+        fun made(ids: Iterable<Any>, open: Boolean) = page(rows(ids) + if (open) listOf(node("note", "App.Note", mapOf("label" to "Note"), texts(listOf("said")))) else emptyList())
+        var tree by mutableStateOf<Any?>(made(1..60, false))
+        rule.setContent { OuroTheme { OuroScreen(own, tree, parts, onEvent = {}) } }
+        rule.onNodeWithTag("screen.r40").performScrollTo()
+        rule.waitForIdle()
+        val before = top("r40")
+        tree = made(1..60, true)
+        rule.waitForIdle()
+        rule.onNodeWithTag("screen.rsaid").assertExists()
+        tree = made(listOf("x", "y") + (1..60), true)
         rule.waitForIdle()
         assertEquals(before, top("r40"), 1f)
     }
