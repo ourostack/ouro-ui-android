@@ -2,12 +2,14 @@ package bot.ouro.ui.app
 
 import android.animation.ValueAnimator
 import android.app.ActivityManager
+import android.app.LocaleManager
 import android.content.BroadcastReceiver
 import android.content.ComponentCallbacks
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.res.Configuration
+import android.content.res.Resources
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -25,6 +27,8 @@ import java.util.TimeZone
 
 /** The phone, as a host needs it. */
 internal class AndroidDevice(private val app: Context) : HostDevice {
+    private val hinge = Hinge.of(app)
+    private var zone: Json? = null
     private val connections = app.getSystemService(ConnectivityManager::class.java)
 
     override fun now() = System.currentTimeMillis()
@@ -34,13 +38,23 @@ internal class AndroidDevice(private val app: Context) : HostDevice {
         val settings = app.resources.configuration
         val locale = if (Build.VERSION.SDK_INT >= 24) settings.locales[0] else Locale.getDefault()
         return mapOf(
-            "timeZone" to TimeZone.getDefault().id,
+            "timeZone" to CalendarContext.timeZone(TimeZone.getDefault(), now(), zone).also { zone = it },
+            "firstDayOfWeek" to CalendarContext.firstDayOfWeek(regionOfTheSystem()),
             "language" to locale.toLanguageTag(),
             "network" to if (isOnline()) "online" else "offline",
             "textSize" to settings.fontScale.toDouble(),
             "reducedMotion" to isStill(),
+            "foldedShut" to (hinge?.isShut() == true),
         )
     }
+
+    /** A person can give this app a language of its own, which doesn't move them to another region. */
+    private fun regionOfTheSystem(): Locale {
+        val theirs = if (Build.VERSION.SDK_INT >= 33) app.getSystemService(LocaleManager::class.java)?.systemLocales else null
+        return theirs?.takeIf { !it.isEmpty }?.get(0) ?: Resources.getSystem().configuration.locales[0]
+    }
+
+    override fun lookAgain() { hinge?.listenAgain() }
 
     private fun isOnline(): Boolean = runCatching {
         connections.getNetworkCapabilities(connections.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
@@ -61,17 +75,23 @@ internal class AndroidDevice(private val app: Context) : HostDevice {
             @Deprecated("Android calls it no more", ReplaceWith(""))
             override fun onLowMemory() = Unit
         }
-        val zone = object : BroadcastReceiver() {
+        val clock = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) = changed()
         }
         // An app may be out of callbacks. What the phone says is read again on each return anyway.
         val watchesNetwork = runCatching { connections.registerDefaultNetworkCallback(network) }.isSuccess
         app.registerComponentCallbacks(settings)
-        app.registerReceiver(zone, IntentFilter(Intent.ACTION_TIMEZONE_CHANGED))
+        app.registerReceiver(clock, IntentFilter().apply {
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_LOCALE_CHANGED)
+        })
+        hinge?.listen(changed)
         return Closeable {
             if (watchesNetwork) runCatching { connections.unregisterNetworkCallback(network) }
             app.unregisterComponentCallbacks(settings)
-            runCatching { app.unregisterReceiver(zone) }
+            runCatching { app.unregisterReceiver(clock) }
+            hinge?.close()
         }
     }
 

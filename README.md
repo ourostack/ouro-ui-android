@@ -170,7 +170,7 @@ class WalksBrain : OuroBrain {
             node("add", "Screen.Button", mapOf("label" to "Add a walk", "disabled" to (walks == null))),
         )
         // Until the walks are read there is nothing to show, so Android keeps its launch screen up.
-        return OuroPacket(ComposedJson.stringify(mapOf("v" to 2L, "jobs" to jobs) + if (words.isEmpty()) emptyMap() else mapOf("tree" to tree)))
+        return OuroPacket(ComposedJson.stringify(mapOf("v" to 3L, "jobs" to jobs) + if (words.isEmpty()) emptyMap() else mapOf("tree" to tree)))
     }
 
     private fun job(id: String, kind: String, input: Any?) = mapOf("id" to id, "kind" to kind, "input" to input)
@@ -184,21 +184,22 @@ class WalksBrain : OuroBrain {
 
 **Your own parts.** A prop's `kind` is `string`, `strings`, `boolean`, `enum`, `level`, `terms` or `children`; a list of things is a part for each, as `children`. A part tells the brain what a person did with `send("choose")`, or `send("choose", mapOf("name" to name))` when the event declares that value: `"events" to mapOf("choose" to mapOf("description" to "They chose one.", "value" to mapOf("name" to mapOf("description" to "Which.", "type" to "string"))))`. For a text field, copy `App.Add` from the list, which loses no letter to a slow reply. A new `tree` draws only the parts whose props or children changed, so a part that reads anything else that changes, such as a clock, reads it from Compose state.
 
-**What the brain hears.** Every message has `v` (2), `type` and `now` (milliseconds):
+**What the brain hears.** Every message has `v` (3), `type` and `now` (milliseconds):
 
 | `type` | When, and what comes with it |
 |---|---|
-| `start` | First. `link` if one opened the app, `device` (`timeZone`, `language`, `network` as `online` or `offline`, `textSize`, `reducedMotion`), `seed` (32 random bytes, for making ids), and `capabilities`: the job kinds this host does |
+| `start` | First. `link` if one opened the app, `device` (`timeZone`, `firstDayOfWeek` from 1 for Monday to 7 for Sunday, `language`, `network` as `online` or `offline`, `textSize`, `reducedMotion`, `foldedShut`), `seed` (32 random bytes, for making ids), and `capabilities`: the job kinds this host does |
 | `event` | The person used a part: `id`, `event`, and `value` if the part sent one |
 | `answer` | A job ended: its `id`, and `result`, which is `{ok: true, value}` or `{ok: false, error}`, with `error` one of the words below |
-| `device` | Something changed. `change` says what, and `value` to what: `link`, `push`, `back`, `timeZone`, `language`, `network`, `textSize`, `reducedMotion` |
+| `device` | Something changed. `change` says what, and `value` to what: `link`, `push`, `back`, or one of the names in `device` |
 | `errand` | Something kept while no brain could take it: `id`, and `value`, which is `{link}` or `{push}` when it was one. List the id in `errandsDone` in the same reply as the job that saves it: the host waits for that save, and keeps the errand if it fails. One you don't list goes to the next brain, and one can come twice, with the same id |
 | `wake` | The time the brain asked for with `wakeAt` |
 | `life` | `state` is `foreground`, `background`, or `closing` |
 
-**What it answers.** `v` (2), and any of these: `tree`, the new screen; `jobs`, each `{id, kind, input}`; `cancel`, ids of jobs; `wakeAt`, a time to be woken; `errandsDone`; `focus`, the id of a part; `say`, words for a screen reader; `canBack`, whether back does something on this screen.
+**What it answers.** `v` (3), and any of these: `tree`, the new screen; `jobs`, each `{id, kind, input}`; `cancel`, ids of jobs; `wakeAt`, a time to be woken; `errandsDone`; `focus`, the id of a part; `say`, words for a screen reader; `canBack`, whether back does something on this screen.
 
 - **Give each job an id this brain hasn't used since its `start`.** One with a used id is left out, so a second `save` wouldn't be saved.
+- **Local days and weeks come from `timeZone`:** `{name, from, until, offsetSeconds, transitions}`. `offsetSeconds` holds at `from`, and each of `transitions` is `{at, offsetSeconds}`, a clock change before `until`. It covers at least five years back and one ahead.
 - **Put `wakeAt` in every reply while you still want it.** A reply without it cancels the last one.
 - **Jobs on the same file, setting or key run in the order you asked.** Others run side by side.
 - **A job may have `finish: true`,** to carry on when your app calls `close()`. A save always does.
@@ -209,13 +210,20 @@ class WalksBrain : OuroBrain {
 |---|---|---|
 | `request` | `url`, `method`, `headers` (names to text) and `retryable`; `body` (bytes) if there is one. With `retryable: true`, an `idempotencyKey` too | `{status, headers, body}`, with header names in lower case and `body` (bytes). Any status is `ok` |
 | `file-read`, `file-write`, `file-delete` | `path`, and `bytes` to write | The bytes, for a read |
-| `setting-read`, `setting-write` | `key`, and `value` to write: anything JSON can hold | The value, for a read |
-| `key-read`, `key-write` | `key`, and `bytes` to write | The bytes, for a read. Sealed by the Android Keystore |
+| `file-list` | `folder` | The names of the files straight inside it. Each is a path once the folder and `/` are put before it; `""` lists the paths with no `/` |
+| `setting-read`, `setting-write`, `setting-delete` | `key`, and `value` to write: anything JSON can hold | The value, for a read |
+| `key-read`, `key-write`, `key-delete` | `key`, and `bytes` to write | The bytes, for a read. Sealed by the Android Keystore |
 | `random` | `count` | That many bytes |
 | `action` | `name`, `input` | What your `actions` gives back |
+| `share` | `text`, `url` (`https`) or both, and `subject` if you have one | `unknown`, once Android's share sheet has closed |
+| `compose` | `text`, and `to` and `subject` if you have them | `unknown`, once the person is back from the email app, where `to` is an email address, or the texting app |
 | `App.…` | Yours | What your job gives back |
 
 A job fails with `missing`, `damaged`, `locked`, `offline`, `refused`, `timed-out`, `cancelled` or `unsupported`. Only `missing` means there is nothing there, so never save over what gave any other.
+
+`share` and `compose` only fill in a page; the person sends. Android doesn't say whether they did, so the value is never `sent` or `closed`. One runs at a time, and only while the app's own screen is in front: otherwise it is `refused`. `compose` is `unsupported` on a phone with no app for it. Cancelling one ends the job but leaves the page up.
+
+`file-list` gives every name or fails. It is `unsupported` while the store holds a file saved by a version of `ouro-app` from before it, until that file is read or saved once more.
 
 **What an app adds:**
 

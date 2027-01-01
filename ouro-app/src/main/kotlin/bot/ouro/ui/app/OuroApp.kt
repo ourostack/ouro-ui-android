@@ -1,25 +1,33 @@
 package bot.ouro.ui.app
 
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContract
+import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 import bot.ouro.ui.actions.OuroPressOrigin
 import bot.ouro.ui.hx.ScreenPartRenderer
 import bot.ouro.ui.hx.composed.ComposedJson
 import java.io.File
 import java.net.URLEncoder
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -28,6 +36,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * A preview: an app whose rules are shared code. It runs the [brain], gives it what happens, does its jobs and keeps its
@@ -206,10 +215,14 @@ internal class StoreHost private constructor(private val context: Context, priva
 
     fun windowGone(id: String, comesBack: Boolean) = open.update { if (comesBack) it + (id to null) else it - id }
 
-    /** Called on the main thread. */
-    suspend fun <I, O> ask(contract: ActivityResultContract<I, O>, input: I): O {
+    /** The window to ask the person from. */
+    private fun front(): String {
         val inFront = open.value.filterValues { it?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == true }.keys
-        val from = newest?.takeIf { it in inFront } ?: inFront.lastOrNull() ?: throw OuroJobFailed(OuroJobFailure.Refused)
+        return newest?.takeIf { it in inFront } ?: inFront.lastOrNull() ?: throw OuroJobFailed(OuroJobFailure.Refused)
+    }
+
+    /** Called on the main thread. */
+    suspend fun <I, O> ask(contract: ActivityResultContract<I, O>, input: I, from: String = front()): O {
         val key = "bot.ouro.ui.app.${UUID.randomUUID()}"
         val answer = CompletableDeferred<O>()
         var asked = false
@@ -235,13 +248,83 @@ internal class StoreHost private constructor(private val context: Context, priva
         }
     }
 
+    /**
+     * Opens one of the system's pages over the app, and ends once it has gone. Android says nothing of what the person did
+     * there: it gives the same empty answer for a page they closed and for one they sent from. Called on the main thread.
+     */
+    private suspend fun show(page: Intent) {
+        val from = front()
+        val wasGone = try {
+            coroutineScope {
+                val answer = async { ask(SystemPage(main), page, from) }
+                // Android keeps the answer until the window that asked is back. The person can be in another of this app's by then.
+                val elsewhere = launch {
+                    while (!isInFrontWithout(from)) delay(250)
+                    answer.cancel()
+                }
+                try {
+                    answer.await()
+                } catch (_: CancellationException) {
+                    ensureActive()
+                    true
+                } finally {
+                    elsewhere.cancel()
+                }
+            }
+        } catch (_: ActivityNotFoundException) {
+            throw JobFailed("unsupported")
+        } catch (failure: OuroJobFailed) {
+            // The window that asked was closed. The person may have sent it before that.
+            if (failure.reason != OuroJobFailure.Cancelled) throw failure
+            true
+        }
+        if (wasGone) return
+        // An app that opens in a task of its own is answered for at once, while its page is still to come.
+        withTimeoutOrNull(OPENING_MS) { while (isInFront()) delay(50) }
+        while (open.value.isNotEmpty() && !isInFront()) delay(250)
+    }
+
+    /** Whether the person is in a window of this app while [asker] is out of sight. Beside it, its page could still be up. */
+    private fun isInFrontWithout(asker: String) =
+        open.value[asker]?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) != true && isInFront()
+
+    private fun isInFront() = open.value.values.any { it?.lifecycle?.currentState == Lifecycle.State.RESUMED }
+
+    /** Gives back whether the window that asked had left the front before its answer came. */
+    private class SystemPage(private val main: Handler) : ActivityResultContract<Intent, Boolean>() {
+        private var wasGone = false
+
+        override fun createIntent(context: Context, input: Intent): Intent {
+            (context as LifecycleOwner).lifecycle.addObserver(object : DefaultLifecycleObserver {
+                override fun onPause(owner: LifecycleOwner) {
+                    owner.lifecycle.removeObserver(this)
+                    // Android also pauses a window for as long as it hands it an early answer. That one is over before this runs.
+                    main.post { wasGone = true }
+                }
+            })
+            return input
+        }
+
+        override fun parseResult(resultCode: Int, intent: Intent?) = wasGone
+    }
+
+    private fun sends(page: (Json) -> Intent) = AppJob { input, asking ->
+        asking.update { it + 1 }
+        try {
+            named { withContext(Dispatchers.Main) { show(page(HostMessages.obj(input)!!)) } }
+        } finally {
+            asking.update { it - 1 }
+        }
+        "unknown"
+    }
+
     private data class Window(val activity: ComponentActivity?)
 
     private fun make(setup: OuroApp.Setup): HostRuntime {
         val files = openStore(context, store)
         val jobs = setup.jobs.mapValues { (_, run) ->
             AppJob { input, asking -> named { plain(OuroAppJobScope(this, asking).run(input)) } }
-        }
+        } + mapOf("share" to sends(SendPages::share), "compose" to sends(SendPages::compose))
         val action = setup.actions?.let { run ->
             val act: suspend (String, Any?, String?) -> Any? = { id, input, origin -> named { plain(run(id, input, OuroPressOrigin.of(origin))) } }
             act
@@ -270,6 +353,9 @@ internal class StoreHost private constructor(private val context: Context, priva
 
     companion object {
         private const val TURNING_MS = 700L
+
+        /** Longer than another app takes to come over this one. */
+        private const val OPENING_MS = 2_000L
         private val hosts = HashMap<String, StoreHost>()
 
         fun of(context: Context, store: String): StoreHost = synchronized(hosts) {

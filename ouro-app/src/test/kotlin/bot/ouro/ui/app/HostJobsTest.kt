@@ -82,11 +82,14 @@ class HostJobsTest {
         val asked = listOf(
             Triple("file-write", mapOf("path" to "/a", "bytes" to HI), ok(null)),
             Triple("file-read", mapOf("path" to "/a"), ok(HI)),
+            Triple("file-list", mapOf("folder" to "/"), ok(listOf("a"))),
             Triple("file-delete", mapOf("path" to "/a"), ok(null)),
             Triple("setting-write", mapOf("key" to "k", "value" to listOf(1L)), ok(null)),
             Triple("setting-read", mapOf("key" to "k"), ok(listOf(1L))),
+            Triple("setting-delete", mapOf("key" to "k"), ok(null)),
             Triple("key-write", mapOf("key" to "k", "bytes" to HI), ok(null)),
             Triple("key-read", mapOf("key" to "k"), ok(HI)),
+            Triple("key-delete", mapOf("key" to "k"), ok(null)),
             Triple("action", mapOf("name" to "add", "input" to 1L), ok(listOf("add", 1L))),
             Triple("Mine", "x", ok("x")),
             Triple("random", mapOf("count" to 2_000_000L), failed("refused")),
@@ -96,7 +99,7 @@ class HostJobsTest {
             val (_, answer) = next()
             assertTrue("$kind: $answer", same(expected, answer))
             val job = mapOf("id" to kind, "kind" to kind, "input" to input)
-            assertEquals(kind, emptyList<String>(), HostMessages.messageProblems(mapOf("v" to 2L, "now" to 1L, "type" to "answer", "id" to kind, "result" to answer), job))
+            assertEquals(kind, emptyList<String>(), HostMessages.messageProblems(mapOf("v" to 3L, "now" to 1L, "type" to "answer", "id" to kind, "result" to answer), job))
         }
         jobs.ask("random", mapOf("count" to 7L))
         assertEquals(7, (next().second["value"] as ByteArray).size)
@@ -111,6 +114,19 @@ class HostJobsTest {
         val (last, answer) = next()
         assertEquals("read", last)
         assertTrue(same(ok("40".repeat(20_000).toByteArray()), answer))
+    }
+
+    @Test fun `a list of files has its turn among the saves and deletes before and after it`() {
+        val jobs = jobs()
+        val large = ByteArray(2_000_000)
+        for (name in listOf("a", "b", "c")) jobs.ask("file-write", mapOf("path" to "notes/$name", "bytes" to large), "save-$name")
+        jobs.ask("file-list", mapOf("folder" to "notes"), "first")
+        jobs.ask("file-delete", mapOf("path" to "notes/b"))
+        jobs.ask("file-write", mapOf("path" to "notes/d", "bytes" to HI), "save-d")
+        jobs.ask("file-list", mapOf("folder" to "notes"), "second")
+        val said = List(7) { next() }.toMap()
+        assertEquals(setOf("a", "b", "c"), (said["first"]!!["value"] as List<*>).toSet())
+        assertEquals(setOf("a", "c", "d"), (said["second"]!!["value"] as List<*>).toSet())
     }
 
     @Test fun `a job that runs over is told once, and holds nothing else up`() {

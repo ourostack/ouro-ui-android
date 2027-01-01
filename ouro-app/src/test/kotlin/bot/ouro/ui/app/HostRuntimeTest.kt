@@ -40,7 +40,10 @@ internal class TestDevice : HostDevice {
     fun pass(ms: Long) { ahead += ms }
     override fun now() = 1_800_000_000_000 + awake()
     override fun awake() = System.nanoTime() / 1_000_000 + ahead
-    override fun describe(): Json = mapOf("timeZone" to "UTC", "language" to language, "network" to "online", "textSize" to 1.0, "reducedMotion" to false)
+    override fun describe(): Json = mapOf(
+        "timeZone" to mapOf("name" to "UTC", "from" to 0L, "until" to 4_000_000_000_000L, "offsetSeconds" to 0L, "transitions" to emptyList<Any?>()),
+        "firstDayOfWeek" to 1L, "language" to language, "network" to "online", "textSize" to 1.0, "reducedMotion" to false,
+    )
     override fun watch(folder: File, changed: () -> Unit): Closeable {
         asWatchStarts()
         // What is there already makes no sound, as on a phone.
@@ -63,7 +66,7 @@ internal class TestDevice : HostDevice {
 }
 
 internal fun text(id: String, words: String): Json = mapOf("id" to id, "component" to "Text", "props" to mapOf("text" to words), "children" to emptyList<Any?>())
-internal fun reply(vararg fields: Pair<String, Any?>): Json = mapOf("v" to 2L) + fields
+internal fun reply(vararg fields: Pair<String, Any?>): Json = mapOf("v" to 3L) + fields
 
 /** A message's fields with its bytes back in them. The host sends one array at most: a start's seed, or an answer's. */
 internal fun opened(message: OuroPacket): Json {
@@ -1071,6 +1074,26 @@ class HostRuntimeTest {
         host.shows("three")
         Thread.sleep(100)
         assertEquals(3, heard("wake").size)
+    }
+
+    @Test fun `a brain woken in the back hears first what changed meanwhile`() {
+        val due = device.now() + 60_000
+        val host = host { m -> if (heard("wake").isEmpty()) reply("tree" to text("t", "open"), "wakeAt" to due) else reply("tree" to text("t", "open")) }
+        host.foreground()
+        host.shows("open")
+        host.background()
+        soon("told it is in the back") { heard("life").any { it["state"] == "background" } }
+        device.pass(8_000)
+        host.deviceChanged()
+        val other = storeIn(folder.root)
+        soon("lets go") { other.tryLock() }
+        other.unlock()
+        device.language = "fr"
+        device.pass(60_000)
+        // Nothing but the time has changed, which a host in the back looks at each minute. This has it look now.
+        host.deviceChanged()
+        soon("wakes") { heard("wake").isNotEmpty() }
+        assertEquals(listOf("device", "wake"), heard.map { it["type"] }.takeLast(2))
     }
 
     @Test fun `what comes once a host has closed is kept for the next`() = runBlocking {

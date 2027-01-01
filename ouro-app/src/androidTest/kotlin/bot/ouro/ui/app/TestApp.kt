@@ -17,7 +17,7 @@ import bot.ouro.ui.hx.composed.ComposedJson
 import bot.ouro.ui.hx.tokens.OuroThemeName
 import java.util.concurrent.CopyOnWriteArrayList
 
-internal fun reply(vararg fields: Pair<String, Any?>): Json = mapOf("v" to 2L) + fields
+internal fun reply(vararg fields: Pair<String, Any?>): Json = mapOf("v" to 3L) + fields
 internal fun node(id: String, component: String, props: Json, vararg children: Json): Json =
     mapOf("id" to id, "component" to component, "props" to props, "children" to children.toList())
 internal fun text(id: String, words: String) = node(id, "Text", mapOf("text" to words))
@@ -59,6 +59,18 @@ class AnswerActivity : ComponentActivity() {
                 it.finish()
             }
         }
+    }
+}
+
+/** An email app, which the test closes. */
+class MailActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        current = this
+    }
+
+    companion object {
+        @Volatile var current: MailActivity? = null
     }
 }
 

@@ -14,7 +14,7 @@ class ReadmeTest {
     private val catalog = OuroScreenRules.screenCatalog(walksParts.mapValues { it.value.shape })
 
     private suspend fun WalksBrain.hear(vararg message: Pair<String, Any?>): Map<*, *> {
-        val reply = ComposedJson.parse(reply(OuroPacket(ComposedJson.stringify(mapOf("v" to 2L, "now" to 1L, *message)))).json) as Map<*, *>
+        val reply = ComposedJson.parse(reply(OuroPacket(ComposedJson.stringify(mapOf("v" to 3L, "now" to 1L, *message)))).json) as Map<*, *>
         reply["tree"]?.let { assertEquals(emptyList<Any>(), OuroScreenRules.screenTreeProblems(catalog, it)) }
         return reply
     }

@@ -35,6 +35,9 @@ internal interface HostDevice {
     /** What `start` says about the phone. */
     fun describe(): Json
 
+    /** Asks the phone again for what it may have kept quiet about while the app was in the back. */
+    fun lookAgain() {}
+
     /** Tells [changed] whenever [folder] gets a file, from any process, until closed. */
     fun watch(folder: java.io.File, changed: () -> Unit): Closeable
 
@@ -146,6 +149,7 @@ internal class HostRuntime(
         if (closing) return@post
         backSince = null
         if (!opened) return@post openIfItCan()
+        device.lookAgain()
         refreshDevice()
         if (!decisions.inForeground) life("foreground")
     }
@@ -399,6 +403,8 @@ internal class HostRuntime(
                 lockAskedAt = null
                 backSince = if (windowUp) null else awake
                 if ((screen.value as? HostScreen.Fallback)?.reason == FallbackReason.StoreInUse) screen.value = HostScreen.Nothing
+                // A new brain's start says how the phone is at that moment, and a brain that waits hears what changed first.
+                refreshDevice()
                 val now = device.now()
                 step(HostInput.LockAcquired(now, readStore(), start(now, null)))
                 lookInInbox()
@@ -408,6 +414,8 @@ internal class HostRuntime(
             }
         }
         if (untilClock() <= 0) {
+            // In the back nothing says that the phone changed, and what a brain does when it wakes can depend on that.
+            if (decisions.wakeAt?.let { it <= device.now() } == true) refreshDevice()
             val now = device.now()
             // A process the system had frozen wasn't running, though the phone was awake.
             val ran = (awake - lastClock).coerceIn(0, MOST_BETWEEN_CLOCKS_MS)
