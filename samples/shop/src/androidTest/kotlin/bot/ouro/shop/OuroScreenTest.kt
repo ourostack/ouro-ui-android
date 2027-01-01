@@ -10,7 +10,9 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
@@ -30,6 +32,7 @@ import bot.ouro.ui.hx.composed.ComposedNode
 import bot.ouro.ui.hx.composed.OuroScreenRules
 import bot.ouro.ui.hx.composed.ScreenCatalog
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -213,6 +216,41 @@ class OuroScreenTest {
         await { accepted.contains("keep") }
 
         assertEquals(listOf("hold", "keep"), accepted.toList())
+    }
+
+    @Test
+    fun keys_pressed_while_slow_trees_arrive_are_all_kept_and_reach_the_app_before_a_tap() {
+        fun field(text: String, edit: String) = ComposedNode("to", "Screen.TextField", mapOf("label" to "To", "text" to text, "edit" to edit), emptyList())
+        val calls = CopyOnWriteArrayList<String>()
+        val tree = mutableStateOf(screenTree(field("", "4"), button("send", "Send")))
+        compose.setContent {
+            OuroTheme {
+                OuroScreen(catalog, tree.value, onEvent = {
+                    if (it.name == "change") {
+                        delay(600)
+                        tree.value = screenTree(field("${it.value["text"]}", "${it.value["edit"]}"), button("send", "Send"))
+                    }
+                    calls += "${it.name} ${it.value["text"]} ${it.value["edit"]}"
+                })
+            }
+        }
+        val box = compose.onNode(hasSetTextAction())
+        box.performTouchInput { click() }
+        box.assertIsFocused()
+        val keys = InstrumentationRegistry.getInstrumentation()
+        for (part in listOf("fresh", " lem", "on", " orzo", " tonight")) {
+            keys.sendStringSync(part)
+            compose.mainClock.advanceTimeBy(500)
+            compose.waitForIdle()
+        }
+        keys.sendStringSync("!")
+        compose.onNodeWithTag("screen.send").performTouchInput { click() }
+        await { calls.any { it.startsWith("press") } }
+
+        val words = "fresh lemon orzo tonight!"
+        box.assertTextContains(words)
+        assertEquals(listOf("change $words ${4 + words.length}", "press null null"), calls.takeLast(2))
+        assertTrue(calls.size > 2)
     }
 
     @Test

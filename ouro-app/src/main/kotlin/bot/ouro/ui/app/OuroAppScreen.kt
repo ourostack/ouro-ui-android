@@ -96,14 +96,14 @@ fun OuroAppScreen(
     val runtime by host.runtime.collectAsState()
     val screen = runtime?.screen?.collectAsState()?.value ?: HostScreen.Nothing
 
+    val state = remember(runtime) { OuroScreenState() }
     // First, so that the link the app was opened with is there before the brain starts.
-    Opened(app, activity, errand)
+    Opened(app, activity, errand, state)
     Watched(app, activity)
     LaunchedEffect(runtime == null) { if (runtime == null) host.startAgain(app.setup) }
     HoldLaunchScreen(screen)
-    Back(runtime, activity)
+    Back(runtime, activity, state)
 
-    val state = remember(runtime) { OuroScreenState() }
     var said by remember(runtime) { mutableStateOf("") }
     LaunchedEffect(runtime) {
         runtime?.signals?.collect { signal ->
@@ -150,11 +150,13 @@ fun OuroAppScreen(
 
 /** Gives the app what this activity was opened with, once: a phone that is turned and a return from Recents bring the same intent again. */
 @Composable
-private fun Opened(app: OuroApp, activity: ComponentActivity, errand: (Intent) -> Any?) {
+private fun Opened(app: OuroApp, activity: ComponentActivity, errand: (Intent) -> Any?, state: OuroScreenState) {
     var taken by rememberSaveable { mutableStateOf(false) }
     val currentErrand by rememberUpdatedState(errand)
+    val currentState by rememberUpdatedState(state)
     DisposableEffect(app.host, activity) {
         fun take(intent: Intent) {
+            currentState.sendTyped()
             val link = intent.dataString.takeIf { intent.action == Intent.ACTION_VIEW }
             val runtime = app.host.running(app.setup)
             if (link != null) return runtime.openLink(link)
@@ -203,11 +205,12 @@ private fun Watched(app: OuroApp, activity: ComponentActivity) {
 
 /** Back goes to the brain on a screen where it has a use for it. On any other it stays Android's, which can then show where it leads. */
 @Composable
-private fun Back(runtime: HostRuntime?, activity: ComponentActivity) {
+private fun Back(runtime: HostRuntime?, activity: ComponentActivity, state: OuroScreenState) {
     val takesBack = runtime?.brainHasBack?.collectAsState()?.value ?: false
-    val callback = remember(runtime, activity) {
+    val callback = remember(runtime, activity, state) {
         object : OnBackPressedCallback(false) {
             override fun handleOnBackPressed() {
+                state.sendTyped()
                 runtime?.back { activity.runOnUiThread(::leave) }
             }
 

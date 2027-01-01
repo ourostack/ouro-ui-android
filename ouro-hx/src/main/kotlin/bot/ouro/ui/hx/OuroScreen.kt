@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.RememberObserver
 import androidx.compose.runtime.SideEffect
@@ -19,6 +20,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
@@ -26,14 +28,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import bot.ouro.ui.actions.OuroPressOrigin
 import bot.ouro.ui.hx.composed.ComposedNode
 import bot.ouro.ui.hx.composed.OuroComposed
@@ -42,7 +50,13 @@ import bot.ouro.ui.hx.composed.ScreenCatalog
 import bot.ouro.ui.hx.composed.TreeProblem
 import bot.ouro.ui.hx.ouroTextStyle as TextStyle
 import java.util.IdentityHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** One thing a person did on a screen. */
 class OuroScreenEvent(
@@ -78,6 +92,16 @@ class OuroScreenState {
     /** Moves the focus to the button, or the part of your own that uses [OuroScreenPart.focus], with this id: once, as soon as it is on the screen. */
     fun focus(id: String) {
         focus = Focus(id)
+    }
+
+    internal val fields = mutableSetOf<ScreenFields>()
+
+    /**
+     * Sends the app what the person typed in a `Screen.TextField` and it doesn't have yet. The screen does this before its own
+     * events and when the app goes to the back. Call it before you tell the app of anything else, such as the system's back or a link.
+     */
+    fun sendTyped() {
+        fields.toList().forEach { it.sendAll() }
     }
 }
 
@@ -117,7 +141,7 @@ private class IncomingScreen(val catalog: ScreenCatalog, val raw: Any?, val prob
  *
  * [onEvent] gets each event that counts, one at a time: the next is checked only once this one has returned, so give the
  * new tree before returning. An event that no longer counts does nothing, except that its part is told ([OuroScreenPart.refused]).
- * Events still waiting when the whole screen leaves are dropped.
+ * Events still waiting when the whole screen leaves are dropped, except what the person typed, which [onEvent] still gets.
  */
 @Composable
 fun OuroScreen(
@@ -138,7 +162,7 @@ fun OuroScreen(
             var lastGood: IncomingScreen? = null
 
             /** The words last taken from each field. */
-            val lastWords = HashMap<String, Any?>()
+            val lastWords = HashMap<String, Pair<String?, Any?>>()
         }
     }
     SideEffect {
@@ -146,35 +170,66 @@ fun OuroScreen(
         if (incoming.problems.isEmpty() && before !== incoming) {
             held.lastGood = incoming
             // A field that comes back numbers its edits from the start again.
-            held.lastWords.keys.removeAll { OuroScreenRules.holds(incoming.raw, it) && !OuroScreenRules.holds(before?.raw, it) }
+            held.lastWords.entries.removeAll { (id, last) -> OuroScreenRules.componentOf(incoming.raw, id) == last.first && OuroScreenRules.componentOf(before?.raw, id) != last.first }
         }
     }
     val tellProblems by rememberUpdatedState(onProblems)
     LaunchedEffect(incoming.problems) { tellProblems(incoming.problems) }
 
     val answer by rememberUpdatedState(onEvent)
-    val waiting = remember { Channel<OuroScreenEvent>(Channel.UNLIMITED) }
-    LaunchedEffect(state) {
-        for (event in waiting) {
-            val shown = held.lastGood ?: continue
+    // Kept out of the channel: one that is stopped while it waits loses what it was just handed, and that could be what a person typed last.
+    val waiting = remember { ConcurrentLinkedQueue<OuroScreenEvent>() }
+    val more = remember { Channel<Unit>(Channel.CONFLATED) }
+    val told by rememberUpdatedState(state)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(Unit) {
+        /** Gives the app [event] if it counts, and says whether it did. */
+        suspend fun take(event: OuroScreenEvent): Boolean {
+            val shown = held.lastGood ?: return false
             // What a person typed in a field that has gone still counts, once, checked against the tree that held it.
             val typed = OuroScreenRules.typed(shown.catalog, event.message, event.drawn)
-            val gone = typed && !OuroScreenRules.holds(shown.raw, event.id)
-            val again = gone && held.lastWords[event.id] == event.value
-            if (!again && OuroScreenRules.screenEventProblems(shown.catalog, if (gone) event.drawn else shown.raw, event.message, event.drawn).isEmpty()) {
-                if (typed) held.lastWords[event.id] = event.value
-                answer(event)
-                // The tree the app gave as its answer is on the screen by the next frame.
-                withFrameNanos {}
-            } else {
-                state.refuse(event.id)
+            val field = OuroScreenRules.componentOf(event.drawn, event.id)
+            val gone = typed && OuroScreenRules.componentOf(shown.raw, event.id) != field
+            // It was sent again in case the app had lost it, and it hadn't.
+            if (typed && !gone && OuroScreenRules.answered(shown.raw, event.message)) return false
+            val again = gone && held.lastWords[event.id] == field to event.value
+            if (again || OuroScreenRules.screenEventProblems(shown.catalog, if (gone) event.drawn else shown.raw, event.message, event.drawn).isNotEmpty()) {
+                told.refuse(event.id)
+                return false
             }
+            if (typed) held.lastWords[event.id] = field to event.value
+            // The screen may leave while the app saves the words.
+            if (typed) withContext(NonCancellable) { answer(event) } else answer(event)
+            return true
+        }
+        try {
+            while (true) {
+                val event = waiting.poll()
+                if (event == null) {
+                    more.receive()
+                    continue
+                }
+                if (!take(event)) continue
+                // The tree the app gave as its answer is on the screen by the next frame. In the back there are no frames, and the rest can't wait for one.
+                do { val drawn = withTimeoutOrNull(FRAME_WAIT) { withFrameNanos {} } } while (drawn == null && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+            }
+        } catch (left: CancellationException) {
+            withContext(NonCancellable) {
+                while (true) {
+                    val event = waiting.poll() ?: break
+                    if (held.lastGood?.let { OuroScreenRules.typed(it.catalog, event.message, event.drawn) } == true) take(event)
+                }
+            }
+            throw left
         }
     }
 
     val shown = if (incoming.problems.isEmpty()) incoming else held.lastGood ?: return
-    OuroScreenDrawing(shown.raw!!, shown.parts, onEvent = { waiting.trySend(it) }, modifier, state, image, shown.catalog)
+    OuroScreenDrawing(shown.raw!!, shown.parts, onEvent = { waiting += it; more.trySend(Unit) }, modifier, state, image, shown.catalog)
 }
+
+/** How long a tree has to reach the screen before the app is asked whether it is still in front, in milliseconds. */
+private const val FRAME_WAIT = 250L
 
 /**
  * [OuroScreen] without its checks, for a host that makes them itself: [tree] has passed `screenTreeProblems`, and [onEvent]
@@ -196,11 +251,25 @@ fun OuroScreenDrawing(
     val last = remember { object { var root: ComposedNode? = null } }
     val root = remember(tree) { keeping(last.root, tree as? ComposedNode ?: ComposedNode.fromJson(tree)) }
     val tell by rememberUpdatedState(onEvent)
-    val context = remember(parts, state, image, catalog) { ScreenContext(tree, parts, state, image, catalog) { tell(it) } }
+    val fields = rememberSaveable(saver = ScreenFields.Saver) { ScreenFields() }
+    val context = remember(parts, state, image, catalog, fields) { ScreenContext(tree, parts, state, image, catalog, fields) { tell(it) } }
     SideEffect {
+        fields.tell = { tell(it) }
+        fields.show(root, tree)
         context.show(last.root, root, tree)
         last.root = root
     }
+    DisposableEffect(state, fields) {
+        state.fields += fields
+        onDispose { state.fields -= fields }
+    }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(fields, lifecycle) {
+        val stopping = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) fields.sendAll() }
+        lifecycle.addObserver(stopping)
+        onDispose { lifecycle.removeObserver(stopping) }
+    }
+    DisposableEffect(fields) { onDispose { fields.leaveAll() } }
     Box(modifier) { key(root.id) { ScreenNode(root, null, context) } }
 }
 
@@ -221,7 +290,8 @@ private class ScreenContext(
     val state: OuroScreenState,
     val image: OuroComposedImage,
     private val catalog: ScreenCatalog?,
-    val tell: (OuroScreenEvent) -> Unit,
+    val fields: ScreenFields,
+    private val tell: (OuroScreenEvent) -> Unit,
 ) {
     /** The app's own parts on the screen. */
     val showing = mutableSetOf<Showing>()
@@ -249,17 +319,21 @@ private class ScreenContext(
     fun exactFor(node: ComposedNode, within: ComposedNode?): ComposedNode? =
         within ?: node.takeIf { catalog == null || it.props["exact"] == true || catalog.components[it.component]?.raw?.get("exact") == true }
 
-    fun send(id: String, event: String, value: Map<String, Any?>?, origin: OuroPressOrigin?, drawn: Any = this.drawn) = tell(
-        OuroScreenEvent(
-            buildMap {
-                put("id", id)
-                put("event", event)
-                if (!value.isNullOrEmpty()) put("value", value)
-                if (origin != null) put("origin", origin.wire)
-            },
-            drawn,
-        ),
-    )
+    /** Tells the app what the person did, after what they typed. */
+    fun send(id: String, event: String, value: Map<String, Any?>?, origin: OuroPressOrigin?, drawn: Any = this.drawn) {
+        fields.sendAll()
+        tell(
+            OuroScreenEvent(
+                buildMap {
+                    put("id", id)
+                    put("event", event)
+                    if (!value.isNullOrEmpty()) put("value", value)
+                    if (origin != null) put("origin", origin.wire)
+                },
+                drawn,
+            ),
+        )
+    }
 }
 
 /**
@@ -304,6 +378,7 @@ private fun ScreenNode(node: ComposedNode, within: ComposedNode?, ctx: ScreenCon
             // A button of the app's own is named by the words in it, so the part decides how they are read.
             CompositionLocalProvider(LocalInRow provides false) { part.own() }
         }
+        node.component == "Screen.TextField" -> ScreenTextField(node, ctx)
         node.component == "Screen.Item" -> ScreenItem(node, exact, ctx)
         node.component == "Screen.ReactionRing" -> {
             val middle = node.children.firstOrNull { it.id == props["centre"] }
@@ -342,6 +417,51 @@ private fun ScreenNode(node: ComposedNode, within: ComposedNode?, ctx: ScreenCon
         )
         else -> ComposedPart(node, Modifier.testTag("screen.${node.id}").then(if (LocalInRow.current && node.component in SAYS) OwnStop else Modifier), ctx.image, children)
     }
+}
+
+/** `Screen.TextField`: shows typing at once, and tells the app of it after a pause. */
+@Composable
+private fun ScreenTextField(node: ComposedNode, ctx: ScreenContext) {
+    val props = node.props
+    val field = remember(ctx.fields) { ctx.fields.of(node) }
+    val typed = field.value
+    val shown = field.shownWith(node)
+    val type = named(props["type"], OuroTextFieldType.Text)
+    SideEffect {
+        // Not over what the keyboard has done since.
+        if (shown != typed && field.value == typed) field.show(shown)
+        field.secret = type == OuroTextFieldType.Password
+    }
+    val context = LocalContext.current
+    LaunchedEffect(field, field.edit, shown.composition == null) {
+        if (field.sent == field.edit) return@LaunchedEffect
+        delay(TYPING_PAUSE)
+        if (field.sent != field.edit && !field.isHalfComposed(context)) ctx.fields.send(field)
+    }
+    val focus = focusFor(node.id, ctx.state)
+    // The tree put it somewhere else, which draws it anew, while the person was typing in it.
+    val moved = remember { field.focused }
+    LaunchedEffect(Unit) { if (moved) runCatching { focus.requestFocus() } }
+    TextFieldControl(
+        label = props["label"] as String,
+        value = shown.text,
+        onValueChange = { field.type(TextFieldValue(it, TextRange(it.length))) },
+        modifier = Modifier.testTag("screen.${node.id}").focusRequester(focus).onFocusChanged { field.focus(it.hasFocus) },
+        description = (props["description"] as? String)?.ifEmpty { null },
+        error = (props["error"] as? String)?.ifEmpty { null },
+        placeholder = props["placeholder"] as? String,
+        type = type,
+        required = props["required"] == true,
+        hideLabel = props["hideLabel"] == true,
+        enabled = props["disabled"] != true,
+        onSubmit = { ctx.send(node.id, "submit", null, null) },
+        variant = named(props["variant"], OuroTextFieldVariant.Outline),
+        size = named(props["size"], OuroTextFieldSize.Md),
+        clearable = props["clearable"] == true,
+        spoken = props["@label"] as? String ?: props["label"] as String,
+        typed = shown,
+        onTyped = field::type,
+    )
 }
 
 /** Whether this is drawn inside a row, where words with no node of their own would be read as one. */
@@ -413,7 +533,7 @@ private fun undrawable(tree: Any?, parts: Map<String, ScreenPartRenderer>): List
     val problems = mutableListOf<TreeProblem>()
     fun look(node: ComposedNode, at: String) {
         val name = node.component
-        val drawn = name in parts || name in setOf("Screen.Button", "Screen.Item", "Screen.Reaction", "Screen.ReactionRing") || (name in OuroComposed.COMPONENTS && name !in OuroComposed.INPUT_COMPONENTS)
+        val drawn = name in parts || name in setOf("Screen.Button", "Screen.TextField", "Screen.Item", "Screen.Reaction", "Screen.ReactionRing") || (name in OuroComposed.COMPONENTS && name !in OuroComposed.INPUT_COMPONENTS)
         if (!drawn) problems += TreeProblem("$at/component", if (name.startsWith("App.")) "$name has no app part renderer." else "$name has no screen renderer.")
         node.children.forEachIndexed { i, child -> look(child, "$at/children/$i") }
     }

@@ -161,7 +161,7 @@ test("per-file pins do not permit missing or extra unpinned folder entries", asy
 test("update keeps the case files with their own tag at that release, then a plain update moves them", async (t) => {
   const f = fixture(t);
   const waits = Object.keys(f.record.files).filter((here) => here.endsWith(".cases.json"));
-  assert.deepEqual(waits.map((here) => here.split("/").pop()).sort(), ["accessible-names", "action-reports", "app-host", "reaction-ring.screens", "replay", "same-tree", "screens", "turn"].map((n) => `${n}.cases.json`));
+  assert.deepEqual(waits.map((here) => here.split("/").pop()).sort(), ["accessible-names", "action-reports", "app-host", "reaction-ring.screens", "replay", "same-tree", "screens", "text-field.screens", "turn"].map((n) => `${n}.cases.json`));
   const before = f.read().files;
   assert.equal(await f.run("update", NEXT, "--keep-cases"), 0);
   for (const here of waits) {

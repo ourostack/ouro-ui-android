@@ -90,7 +90,7 @@ internal class HostDecisions(private val screen: ScreenRules) {
     private var inUsePage = false
     private var keptInFlight: String? = null
     private val leaving = mutableListOf<Leaving>()
-    private val lastWords = HashMap<String, String>()
+    private val lastWords = HashMap<String, Pair<Any?, String>>()
 
     private val effects = mutableListOf<HostEffect>()
 
@@ -326,8 +326,9 @@ internal class HostDecisions(private val screen: ScreenRules) {
         val event = item.message - ENVELOPE_KEYS
         val id = event["id"] as String
         val value = HostMessages.obj(event["value"])
-        val words = if (event["event"] == "change" && value?.get("edit") is Number) ComposedJson.stringify(value) else null
-        val here = holds(now, id)
+        val words = if (event["event"] == "change" && value?.get("edit") is Number) componentOf(item.drawn, id) to ComposedJson.stringify(value) else null
+        // Another part that took the id over isn't the field.
+        val here = if (words == null) holds(now, id) else componentOf(now, id) == words.first
         // What a person typed in a field that has gone still counts, but once, checked against the tree that held it.
         if (!here && (words == null || words == lastWords[id])) return false
         if (screen.eventProblems(if (here) now else item.drawn, event, item.drawn).isNotEmpty()) return false
@@ -612,7 +613,7 @@ internal class HostDecisions(private val screen: ScreenRules) {
             val new = HostMessages.obj(parts["tree"])!!
             val before = tree
             // A field that comes back numbers its edits from the start again.
-            lastWords.keys.removeAll { id -> holds(new, id) && (before == null || !holds(before, id)) }
+            lastWords.entries.removeAll { (id, last) -> componentOf(new, id) == last.first && (before == null || componentOf(before, id) != last.first) }
             tree = new
             // While the page for `store-in-use` is up, the screen waits for the lock.
             if (!inUsePage) effects += HostEffect.Draw(new)
@@ -849,6 +850,9 @@ internal class HostDecisions(private val screen: ScreenRules) {
         fun takeoverIsDue(now: Long, askedAt: Long) = now < askedAt || atLeast(now, askedAt, TAKEOVER_TIMEOUT_MS)
 
         private fun texts(v: Any?): List<String> = (v as? List<*>).orEmpty().filterIsInstance<String>()
+
+        private fun componentOf(node: Json, id: String): Any? =
+            if (node["id"] == id) node["component"] else (node["children"] as? List<*>).orEmpty().firstNotNullOfOrNull { child -> HostMessages.obj(child)?.let { componentOf(it, id) } }
 
         private fun holds(node: Json, id: String): Boolean =
             node["id"] == id || (node["children"] as? List<*>).orEmpty().any { child -> HostMessages.obj(child)?.let { holds(it, id) } == true }
