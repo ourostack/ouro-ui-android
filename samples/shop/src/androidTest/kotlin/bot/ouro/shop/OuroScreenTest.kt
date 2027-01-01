@@ -8,17 +8,22 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.test.platform.app.InstrumentationRegistry
 import bot.ouro.ui.hx.OuroScreen
@@ -377,6 +382,105 @@ class OuroScreenTest {
         compose.onNodeWithTag("last-good-app-part").assertExists()
     }
 
+    @Test
+    fun otp_field_exposes_sms_autofill_and_accepts_a_full_code_as_one_change() {
+        val calls = CopyOnWriteArrayList<Map<String, Any?>>()
+        compose.setContent {
+            OuroTheme {
+                OuroScreen(catalog, screenTree(otp("12", "2")), onEvent = { calls += it.message })
+            }
+        }
+        val field = compose.onNodeWithTag("screen.code")
+        assertEquals(ContentType.SmsOtpCode, field.fetchSemanticsNode().config[SemanticsProperties.ContentType])
+
+        field.performTextInputSelection(TextRange(2, 2))
+        field.performTextInput("123456")
+        await { calls.size == 1 }
+
+        assertEquals("change", calls.single()["event"])
+        assertEquals(mapOf("text" to "123456", "edit" to 3L), calls.single()["value"])
+        field.performTextInput("7")
+        compose.waitForIdle()
+        assertEquals(1, calls.size)
+
+        field.performTextInputSelection(TextRange(5, 6))
+        field.performKeyInput { pressKey(Key.Backspace) }
+        await { calls.size == 2 }
+        assertEquals(mapOf("text" to "12345", "edit" to 4L), calls.last()["value"])
+    }
+
+    @Test
+    fun otp_field_accepts_the_app_clearing_a_rejected_code() {
+        val calls = CopyOnWriteArrayList<Map<String, Any?>>()
+        val tree = mutableStateOf(screenTree(otp()))
+        compose.setContent {
+            OuroTheme {
+                OuroScreen(catalog, tree.value, onEvent = {
+                    calls += it.message
+                    val value = it.value
+                    tree.value = screenTree(otp("", value["edit"].toString(), "That code is incorrect."))
+                })
+            }
+        }
+
+        compose.onNodeWithTag("screen.code").performTextInput("123456")
+        await { calls.size == 1 }
+        await { compose.onNodeWithTag("screen.code").fetchSemanticsNode().config[SemanticsProperties.EditableText].text.isEmpty() }
+        assertEquals("That code is incorrect.", compose.onNodeWithTag("screen.code").fetchSemanticsNode().config[SemanticsProperties.Error])
+    }
+
+    @Test
+    fun otp_paste_replaces_a_full_code_even_when_the_digits_overlap() {
+        val calls = CopyOnWriteArrayList<Map<String, Any?>>()
+        compose.setContent {
+            OuroTheme {
+                OuroScreen(catalog, screenTree(otp("123456", "2")), onEvent = { calls += it.message })
+            }
+        }
+
+        val field = compose.onNodeWithTag("screen.code")
+        field.performTextInputSelection(TextRange(0))
+        field.performTextInput("123 457")
+        await { calls.size == 1 }
+        assertEquals(mapOf("text" to "123457", "edit" to 3L), calls.single()["value"])
+    }
+
+    @Test
+    fun otp_partial_change_is_delivered_before_the_next_screen_event() {
+        val calls = CopyOnWriteArrayList<Map<String, Any?>>()
+        compose.setContent {
+            OuroTheme {
+                OuroScreen(catalog, screenTree(otp(), button("next", "Next")), onEvent = { calls += it.message })
+            }
+        }
+
+        compose.onNodeWithTag("screen.code").performTextInput("12")
+        compose.onNodeWithTag("screen.next").performTouchInput { click() }
+        await { calls.size == 2 }
+
+        assertEquals(listOf("change", "press"), calls.map { it["event"] })
+        assertEquals("12", (calls.first()["value"] as Map<*, *>)["text"])
+        assertEquals("next", calls.last()["id"])
+    }
+
+    @Test
+    fun otp_partial_change_is_delivered_when_the_field_leaves_the_screen() {
+        val calls = CopyOnWriteArrayList<Map<String, Any?>>()
+        val tree = mutableStateOf(screenTree(otp()))
+        compose.setContent {
+            OuroTheme {
+                OuroScreen(catalog, tree.value, onEvent = { calls += it.message })
+            }
+        }
+
+        compose.onNodeWithTag("screen.code").performTextInput("12")
+        compose.runOnIdle { tree.value = screenTree(button("next", "Next")) }
+        await { calls.size == 1 }
+
+        assertEquals("change", calls.single()["event"])
+        assertEquals(mapOf("text" to "12", "edit" to 1L), calls.single()["value"])
+    }
+
     private fun button(id: String, label: String, disabled: Boolean = false, exact: Boolean = false) =
         ComposedNode(
             id,
@@ -385,6 +489,19 @@ class OuroScreenTest {
                 put("label", label)
                 if (disabled) put("disabled", true)
                 if (exact) put("exact", true)
+            },
+            emptyList(),
+        )
+
+    private fun otp(text: String = "", edit: String = "0", error: String? = null) =
+        ComposedNode(
+            "code",
+            "Screen.OtpField",
+            buildMap {
+                put("label", "One-time code")
+                put("text", text)
+                put("edit", edit)
+                if (error != null) put("error", error)
             },
             emptyList(),
         )

@@ -32,6 +32,7 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.pressKey
@@ -216,7 +217,7 @@ internal class KeyboardChecks(private val rule: ComposeContentTestRule, private 
                 "badge" -> c.text("text")
                 "item", "card", "page-header", "confirm-dialog" -> c.text("title")
                 "dialog", "sheet" -> if (c.props.optBoolean("hideTitle")) null else c.text("title")
-                "button", "checkbox", "switch", "text-field", "field", "select" -> c.text("label")
+                "button", "checkbox", "switch", "text-field", "otp-field", "field", "select" -> c.text("label")
                 else -> null
             }
             val spoken = roots().flatMap { it.within() }.filter { n -> n.tag() !in setOf("before", "after", "opener") }.mapNotNull { n ->
@@ -316,6 +317,20 @@ internal class KeyboardChecks(private val rule: ComposeContentTestRule, private 
                 page { OuroTextField("Notes", text, { text = it }, minLines = 3) }
                 tabTo("Notes"); press(Key.Tab); out.expect("Tab moves on from several lines and writes nothing", at() == "after" && text == "one")
                 press(Key.Tab, shift = true); out.expect("Shift+Tab comes back", at() == "Notes" && text == "one")
+            }
+            "otp-field" -> {
+                var text by mutableStateOf("")
+                page { OuroOtpField("Code", text, { text = it }) }
+                out.expect("Tab focuses the input", tabTo("Code"))
+                val input = rule.onNode(SemanticsMatcher("Code input") { it.name() == "Code" })
+                input.performTextInput("12")
+                out.expect("digits enter the field", text == "12")
+                input.performTextInput("123 456")
+                out.expect("pasting a full code replaces the partial one", text == "123456")
+                press(Key.Backspace)
+                out.expect("Backspace corrects the code", text == "12345")
+                press(Key.Tab)
+                out.expect("the field is one stop", at() == "after")
             }
             "select" -> {
                 var value by mutableStateOf<String?>(null)

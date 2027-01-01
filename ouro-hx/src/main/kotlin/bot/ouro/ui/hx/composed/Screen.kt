@@ -15,6 +15,8 @@ object OuroScreenRules {
     private val builtins = setOf("constructor", "toString", "valueOf", "hasOwnProperty", "isPrototypeOf", "propertyIsEnumerable", "toLocaleString", "__proto__", "__defineGetter__", "__defineSetter__", "__lookupGetter__", "__lookupSetter__")
     private val localKinds = listOf("string", "strings", "children", "enum", "boolean", "level", "terms")
     private val origins = listOf("pointer", "keyboard", "assistive-technology")
+    private val otpCode = Regex("[0-9]{0,6}")
+    private val otpEdit = Regex("(0|[1-9][0-9]{0,14})")
 
     @Suppress("UNCHECKED_CAST")
     private fun obj(value: Any?): Map<String, Any?>? = value as? Map<String, Any?>
@@ -130,6 +132,30 @@ object OuroScreenRules {
         "events" to mapOf("press" to mapOf("description" to "A person pressed it.")),
     )
 
+    private val otpField: Map<String, Any?> = mapOf(
+        "description" to "A labelled field for the six-digit code in a text message or an email. Where the platform can offer the code as it arrives, it does. Edits are numbered as Screen.TextField's are.",
+        "namedBy" to "label",
+        "props" to linkedMapOf(
+            "label" to mapOf("description" to "What the code is, such as Six-digit code. It is the field's spoken name.", "required" to true, "type" to mapOf("kind" to "string")),
+            "text" to mapOf("description" to "The digits in the field. It takes them when Screen.TextField would take its text, so an app clears a wrong code by sending empty text with the edit that code had.", "type" to mapOf("kind" to "string")),
+            "edit" to mapOf("description" to "The number of the edit that text answers, as text, as in Screen.TextField.", "type" to mapOf("kind" to "string")),
+            "description" to mapOf("description" to "Supporting words under the label, read after the name.", "type" to mapOf("kind" to "string")),
+            "error" to mapOf("description" to "What is wrong, such as That code has expired. The field is invalid while it has one.", "type" to mapOf("kind" to "string")),
+            "required" to mapOf("description" to "The code must be filled; the label gets a marker and the name says required.", "type" to mapOf("kind" to "boolean", "default" to false)),
+            "hideLabel" to mapOf("description" to "Hides the label's words; the field keeps it as its name.", "type" to mapOf("kind" to "boolean", "default" to false)),
+            "disabled" to mapOf("description" to "The code can't be changed.", "type" to mapOf("kind" to "boolean", "default" to false)),
+        ),
+        "events" to mapOf(
+            "change" to mapOf(
+                "description" to "What the field says now. It is sent as Screen.TextField's is, and at once when the last digit is in, so an app can check a full code without a button. One sent again has the same edit: check it once.",
+                "value" to mapOf(
+                    "text" to mapOf("description" to "The digits in the field, as 0 to 9.", "type" to "string"),
+                    "edit" to mapOf("description" to "The number of the person's latest edit, which goes up with each one.", "type" to "number"),
+                ),
+            ),
+        ),
+    )
+
     private fun screenProp(kind: String, description: String, required: Boolean = false): Map<String, Any?> =
         mapOf("description" to description, "required" to required, "type" to if (kind == "boolean") mapOf("kind" to kind, "default" to false) else mapOf("kind" to kind))
 
@@ -199,6 +225,7 @@ object OuroScreenRules {
         val components = linkedMapOf<String, ScreenPart>()
         for ((name, component) in OuroComposed.COMPONENTS) if (name !in OuroComposed.INPUT_COMPONENTS) components[name] = ScreenPart(component, emptyMap())
         components["Screen.Button"] = part(button)
+        components["Screen.OtpField"] = part(otpField)
         components["Screen.Item"] = part(item)
         components["Screen.Reaction"] = part(reaction)
         components["Screen.ReactionRing"] = part(reactionRing)
@@ -286,6 +313,12 @@ object OuroScreenRules {
                 val names = field(f, "names") as? String
                 val list = if (names != null && names != "children") props[names] as? List<*> else null
                 if (list != null && list.toSet().size != list.size && problems.none { it.path == "$at/props/$names" }) problems += TreeProblem("$at/props/$names", "$names holds the same id twice. Fix: give each its own.")
+            }
+            if (component == "Screen.OtpField") {
+                val text = props["text"] as? String
+                if (text != null && !otpCode.matches(text)) problems += TreeProblem("$at/props/text", "text is ${json(text)}, which isn't a code. Fix: up to six digits, 0 to 9, or empty to clear it.")
+                val edit = props["edit"] as? String
+                if (edit != null && !otpEdit.matches(edit)) problems += TreeProblem("$at/props/edit", "edit is ${json(edit)}, which isn't the number of an edit. Fix: send back the one its last change had, in digits such as 4, or leave it out.")
             }
             visitChildren()
         }
@@ -387,6 +420,15 @@ object OuroScreenRules {
         for ((key, f) in fields) {
             val fault = fieldFault(obj(f)!!, n, value[key])
             if (fault != null) return no("/value/$key", "$key $fault")
+        }
+        if (component == "Screen.OtpField" && eventName == "change") {
+            val edit = value["edit"] as? Number
+            val number = edit?.toDouble()
+            if (number == null || !number.isFinite() || number < 0 || number >= 1_000_000_000_000_000.0 || number != number.toLong().toDouble()) {
+                return no("/value/edit", "edit is a whole number from 0, of up to 15 digits.")
+            }
+            val text = value["text"] as? String
+            if (text != null && !otpCode.matches(text)) return no("/value/text", "text is up to six digits, 0 to 9.")
         }
         return emptyList()
     }

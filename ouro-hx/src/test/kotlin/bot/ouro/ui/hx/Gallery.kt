@@ -151,6 +151,20 @@ fun Gallery(setting: Setting, only: String? = null, long: Boolean = false, reope
                         OuroTextField("Serves", value = "4", onValueChange = {}, Modifier.testTag("text-field-large"), size = OuroTextFieldSize.Lg)
                     }
                 }
+                if (only == null || only == "otp-field") {
+                    Column(Modifier.testTag("gallery-otp-field"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        OuroOtpField(
+                            if (long) LONG else "Six-digit code",
+                            value = "123456",
+                            onValueChange = {},
+                            description = if (long) LONG else "We texted it to (555) 010-0123.",
+                            error = if (long) LONG else "That code has expired.",
+                            testTag = "otp-field-case-with-error",
+                        )
+                        OuroOtpField("Sign-in code", value = "", onValueChange = {}, required = true)
+                        OuroOtpField("Code being checked", value = "123456", onValueChange = {}, enabled = false)
+                    }
+                }
                 // Pictured by itself: a preview, which the pictures of every theme and core's claims leave out.
                 if (only == "ring") {
                     Column(Modifier.testTag("gallery-ring"), verticalArrangement = Arrangement.spacedBy(24.dp)) {
@@ -428,6 +442,17 @@ private fun ScreenGalleryContent(long: Boolean) {
                 ComposedNode(
                     "recipe", "App.Recipe",
                     mapOf("title" to if (long) LONG else "Lemon orzo with peas", "description" to if (long) LONG else "Bright, quick and made in one pot."),
+                    emptyList(),
+                ),
+                ComposedNode(
+                    "otp-code", "Screen.OtpField",
+                    mapOf(
+                        "label" to "Six-digit code",
+                        "text" to "123456",
+                        "edit" to "6",
+                        "description" to if (long) LONG else "We texted it to (555) 010-0123.",
+                        "error" to "That code has expired.",
+                    ),
                     emptyList(),
                 ),
                 ComposedNode("words", "Text", mapOf("text" to if (long) LONG else "Serves four, and keeps for two days."), emptyList()),

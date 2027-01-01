@@ -225,6 +225,7 @@ private class ScreenContext(
 ) {
     /** The app's own parts on the screen. */
     val showing = mutableSetOf<Showing>()
+    private val deferred = linkedMapOf<String, OuroScreenEvent>()
 
     /** Puts [tree] on the screen. A part it no longer holds, or whose exact part it changes, keeps the tree that was there. */
     fun show(old: ComposedNode?, new: ComposedNode, tree: Any) {
@@ -249,7 +250,7 @@ private class ScreenContext(
     fun exactFor(node: ComposedNode, within: ComposedNode?): ComposedNode? =
         within ?: node.takeIf { catalog == null || it.props["exact"] == true || catalog.components[it.component]?.raw?.get("exact") == true }
 
-    fun send(id: String, event: String, value: Map<String, Any?>?, origin: OuroPressOrigin?, drawn: Any = this.drawn) = tell(
+    private fun message(id: String, event: String, value: Map<String, Any?>?, origin: OuroPressOrigin?, drawn: Any) =
         OuroScreenEvent(
             buildMap {
                 put("id", id)
@@ -258,8 +259,23 @@ private class ScreenContext(
                 if (origin != null) put("origin", origin.wire)
             },
             drawn,
-        ),
-    )
+        )
+
+    fun defer(id: String, event: String, value: Map<String, Any?>?, origin: OuroPressOrigin?, drawn: Any = this.drawn) {
+        deferred[id] = message(id, event, value, origin, drawn)
+    }
+
+    fun flushDeferred() {
+        val pending = deferred.values.toList()
+        deferred.clear()
+        pending.forEach(tell)
+    }
+
+    fun send(id: String, event: String, value: Map<String, Any?>?, origin: OuroPressOrigin?, drawn: Any = this.drawn) {
+        if (event == "change") deferred.remove(id)
+        flushDeferred()
+        tell(message(id, event, value, origin, drawn))
+    }
 }
 
 /**
@@ -340,6 +356,20 @@ private fun ScreenNode(node: ComposedNode, within: ComposedNode?, ctx: ScreenCon
             enabled = props["disabled"] != true,
             busy = props["busy"] == true,
         )
+        node.component == "Screen.OtpField" -> {
+            val showing = remember(node, exact, ctx) { Showing(node, exact, ctx) }
+            ScreenOtpField(
+                id = node.id,
+                props = props,
+                focus = focusFor(node.id, ctx.state),
+                onChange = { value, edit, immediate ->
+                    val change = mapOf("text" to value, "edit" to edit)
+                    if (immediate) ctx.send(node.id, "change", change, OuroPress.origin, showing.tree)
+                    else ctx.defer(node.id, "change", change, OuroPress.origin, showing.tree)
+                },
+                flushChanges = ctx::flushDeferred,
+            )
+        }
         else -> ComposedPart(node, Modifier.testTag("screen.${node.id}").then(if (LocalInRow.current && node.component in SAYS) OwnStop else Modifier), ctx.image, children)
     }
 }
@@ -413,7 +443,7 @@ private fun undrawable(tree: Any?, parts: Map<String, ScreenPartRenderer>): List
     val problems = mutableListOf<TreeProblem>()
     fun look(node: ComposedNode, at: String) {
         val name = node.component
-        val drawn = name in parts || name in setOf("Screen.Button", "Screen.Item", "Screen.Reaction", "Screen.ReactionRing") || (name in OuroComposed.COMPONENTS && name !in OuroComposed.INPUT_COMPONENTS)
+        val drawn = name in parts || name in setOf("Screen.Button", "Screen.Item", "Screen.Reaction", "Screen.ReactionRing", "Screen.OtpField") || (name in OuroComposed.COMPONENTS && name !in OuroComposed.INPUT_COMPONENTS)
         if (!drawn) problems += TreeProblem("$at/component", if (name.startsWith("App.")) "$name has no app part renderer." else "$name has no screen renderer.")
         node.children.forEachIndexed { i, child -> look(child, "$at/children/$i") }
     }
