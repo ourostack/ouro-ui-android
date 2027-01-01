@@ -267,7 +267,7 @@ The maintainer owns no Android phone or tablet. Everything in this repository is
 
 | Part | What it is |
 |---|---|
-| `ouro-hx` (`bot.ouro.ui:ouro-hx`) | `OuroTheme` from core's tokens (six themes, light and dark, increased contrast, reduce motion), `OuroButton`, `OuroBadge`, `OuroCard` and `OuroItem` (Apple's first set), and `OuroCheckbox`, `OuroTextField`, `OuroSwitch`, `OuroSelect`, `OuroField`, `OuroSeparator` and `OuroDescriptionList` and `OuroTabs`, `OuroTabBar` and `OuroSidebar`, `OuroPageHeader`, `OuroUpdateSurface`, `OuroItemGroup`, `OuroSwipeActions`, `OuroReorderable`, `OuroRing` (preview), `OuroConversationList`, `OuroMessage`, `OuroReactionBar`, `OuroMessageList`, `OuroComposer`, `OuroTable`, and the overlays `OuroDialog`, `OuroSheet` and `OuroConfirmDialog` (platform windows drawn from the theme, not Material's `AlertDialog` or `ModalBottomSheet`, so the kit stays free of Material; each has a pane title, a heading and the dismiss action). `OuroComposedSurface` draws an agent's card, as Ouro's composed tree or as A2UI messages (`OuroA2UI`, core's adapter ported). |
+| `ouro-hx` (`bot.ouro.ui:ouro-hx`) | `OuroTheme` from core's tokens (six themes, light and dark, increased contrast, reduce motion), `OuroButton`, `OuroBadge`, `OuroCard` and `OuroItem` (Apple's first set), and `OuroCheckbox`, `OuroTextField`, `OuroSwitch`, `OuroSelect`, `OuroField`, `OuroSeparator` and `OuroDescriptionList` and `OuroTabs`, `OuroTabBar` and `OuroSidebar`, `OuroPageHeader`, `OuroUpdateSurface`, `OuroItemGroup`, `OuroSwipeActions`, `OuroReorderable`, `OuroRing` (preview), `OuroConversationList`, `OuroMessage`, `OuroReactionBar`, `OuroMessageList`, `OuroComposer`, `OuroTable`, and the overlays `OuroDialog`, `OuroSheet` and `OuroConfirmDialog` (platform windows drawn from the theme, not Material's `AlertDialog` or `ModalBottomSheet`, so the kit stays free of Material; each has a pane title, a heading and the dismiss action). `OuroComposedSurface` draws an agent's card, as Ouro's composed tree or as A2UI messages (`OuroA2UI`, core's adapter ported). [`OuroReports`](#say-whether-what-somebody-did-worked) says whether what somebody did worked. |
 | `ouro-actions` (`bot.ouro.ui:ouro-actions`) | The runtime behind every action. A person's press and an agent's AppFunction call take one path. A person-only action refuses agents with core's typed refusal, and a consequential one asks the person first with a built-in confirmation (`OuroConfirm`), which an app can replace with its own `confirm`. |
 | `vendor/core/ouro-actions-android.mts` | Core's Android generator, vendored from its release by SHA-256: action declarations become `OuroActions.kt` (an AppFunction per action an agent may call, none for person-only) and `doors.json` (which door carries which action, and why not). |
 | `vendor/core/composed` | Core's composed-tree catalogs and conformance cases. The catalog comes from the release's dist and the cases from the tag's commit, each pinned by SHA-256 in `core-provenance.json`. `ouro-hx`'s ports of core's `composed.mts` and `a2ui.mts` (`bot.ouro.ui.hx.composed`) are tested against every case they hold. |
@@ -413,6 +413,60 @@ OuroActions.set.called = { call, error ->
 `origin` is core's: `pointer` (a finger, pen or mouse), `keyboard`, or `assistive-technology` (the accessibility click TalkBack, Switch Access and Voice Access use). It is null for an agent's call. An agent's refused call is told too, with the refusal. If your callback throws, the call's own result stands and the error goes to the log. Your handler never gets the origin, so every way of pressing does the same thing. Treat it as a hint, not proof: a program can inject touches and keys, and a service that taps the screen for the person looks like a pointer.
 
 `OuroButton(action, input)` passes the origin for you. When you call `action.press(input, origin)` yourself, read `OuroPress.origin` first in the callback, before you launch a coroutine. A composed card's `PersonPress` carries `origin`, and so does the A2UI action message, in `metadata.extensions.bot_ouroboros_action`.
+
+## Say whether what somebody did worked
+
+Your app can report what somebody did, whether it worked and how long they waited, in the same shape on Android, [web](https://ui.ouroboros.bot/docs/action-reports/) and Apple. This is in `ouro-hx`, in releases newer than 0.27.0. Name the few actions you want to know about, plug in one function where the app starts, and wrap each action:
+
+```kotlin
+enum class Did { RecipeSave, SignIn }
+
+// Once, in Application.onCreate:
+OuroReports.onActionReport { report -> counts.add(report) }
+
+// Around the action:
+OuroButton("Save", onPress = {
+    scope.launch { OuroReports.reportAction(Did.RecipeSave) { save(recipe) } }
+})
+```
+
+`report.toJson()` is then:
+
+```json
+{ "action": "recipe-save", "outcome": "worked", "ms": 412 }
+```
+
+When the app is trying two versions, pass `saw = OuroActionTry("save-words", "short")`, and the report carries both as `experiment` and `version`.
+
+**Nothing leaves an app that plugged nothing in.** Ouro UI calls no analytics service. Your function decides where a report goes: a service, your own server or a count on the phone. `onActionReport` returns a function that unplugs it.
+
+**What somebody typed stays out.** An action's name is a constant of an enum in your app, so Kotlin refuses a `String`. `RecipeSave` and `RECIPE_SAVE` both become `recipe-save`, and `add_recipe` stays as it is, so an action can have the same name on every platform. Experiments and versions are text, because a service often picks them: don't build one from what a person typed. Every name is lower-case words joined by `-` or `_`, starting with a letter, up to 40 characters, with no three digits together. Anything else is reported as `other`, and the log says so.
+
+**Say it worked only when you know it did:**
+
+| `outcome` | When |
+|---|---|
+| `worked` | Your function returned. |
+| `failed` | It threw, ran out of time (`withTimeout` or `withTimeoutOrNull`), or returned `false`, `null` or a failed `Result`. |
+| `cancelled` | Its coroutine was cancelled before it worked. It stays cancelled. |
+
+- **A web response that was refused still returns normally** in Retrofit, OkHttp and Ktor. Say how to read it: `reportAction(Did.RecipeSave, worked = { it.isSuccessful }) { api.save(recipe) }`.
+- **When `null` is a good answer,** as in a Firebase task that holds nothing, pass `worked = { true }`.
+- **Your function's result is in `answer`:** `val saved = OuroReports.reportAction(Did.RecipeSave) { save(recipe) }.answer`. Its error is thrown as it was.
+- **Your function's last line is its answer.** In `{ save(recipe); close() }` a `false` from `save` is lost, so put `save` last, or pass its answer on. An `if` with no `else` loses it too, so check before you call `reportAction`. To answer early, write `return@reportAction`: a plain `return` leaves without an answer and is reported as `failed`.
+- **Catch errors around `reportAction`.** One you catch inside it is reported as `worked`, unless your `catch` ends in `false`.
+- **Call it inside `launch`, as above.** When your function returns a coroutine it launched, as `viewModel.save(recipe)` often does, the report waits for it, but `launch` drops a `false`: only an error says it failed. Use `async` to keep the answer.
+- **Something saved on the phone to send later** hasn't reached anybody yet. Decide whether the action's name means saved or sent, and report that one.
+
+When the result arrives somewhere else, or your function isn't a suspending one, start the report in the press's callback and finish it where you learn the result. Only the first finish counts:
+
+```kotlin
+val finish = OuroReports.startActionReport(Did.SignIn)
+// later, where the answer arrives
+finish(if (answer.signedIn) OuroActionOutcome.Worked else OuroActionOutcome.Failed)
+```
+
+Use it for a sign-in or fingerprint sheet that somebody can close, and finish with `OuroActionOutcome.Cancelled` when they do.
 
 ## Show the app's update
 
