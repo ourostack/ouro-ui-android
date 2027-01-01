@@ -97,7 +97,8 @@ jobs:
       - name: Core's action report cases, one line per case
         if: ${{ !cancelled() }}
         shell: bash # with pipefail, so no lines at all is red
-        run: grep -hoE 'piece action-reports/[a-z0-9-]+: (pass|FAIL|missing).*' ouro-hx/build/test-results/*/TEST-bot.ouro.ui.hx.OuroReportsCasesTest.xml | tee -a "$GITHUB_STEP_SUMMARY"
+        run: |
+          grep -hoE 'piece action-reports/[a-z0-9-]+: (pass|FAIL|missing).*' ouro-hx/build/test-results/*/TEST-bot.ouro.ui.hx.OuroReportsCasesTest.xml | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Sample app and Maven files
         run: ./gradlew --no-daemon :samples:shop:assembleDebug publishAllPublicationsToBuildRepository
       - name: The Maven Central bundle builds, and every file in it verifies (a throwaway key; releases sign with the real one)
