@@ -84,7 +84,7 @@ fun OuroPageHeader(
             LevelWithTitle(
                 firstLine = lineHeight,
                 words = {
-                    BasicText(title, Modifier.fillMaxWidth().semantics { heading() }, style = TextStyle(color = titleColor, fontSize = fontSize, lineHeight = lineHeight, fontWeight = FontWeight.SemiBold))
+                    BasicText(title, Modifier.fillMaxWidth().semantics { heading() }, style = TextStyle(color = titleColor, fontSize = fontSize, lineHeight = lineHeight, fontWeight = FontWeight.SemiBold, fontFamily = currentHeadingFontFamily()))
                     if (description != null) BasicText(description, style = TextStyle(color = descriptionColor, fontSize = 16.sp, lineHeight = 24.sp))
                 },
                 content = content,

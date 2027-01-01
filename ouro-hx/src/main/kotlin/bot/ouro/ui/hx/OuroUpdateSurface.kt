@@ -158,7 +158,7 @@ private fun Surface(update: OuroUpdate, banner: Boolean, onDone: () -> Unit) {
             val news = state == OuroUpdateState.Installed || (!banner && (state == OuroUpdateState.UpdateAvailable || state == OuroUpdateState.ReadyToRelaunch))
             if (news && update.whatsNew != null) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    BasicText(if (update.version == null) "What's new" else "What's new in ${update.version}", Modifier.semantics { heading() }, style = small.copy(color = words, fontWeight = FontWeight.Medium))
+                    BasicText(if (update.version == null) "What's new" else "What's new in ${update.version}", Modifier.semantics { heading() }, style = small.copy(color = words, fontWeight = FontWeight.Medium, fontFamily = currentHeadingFontFamily()))
                     BasicText(update.whatsNew, style = small)
                 }
             }

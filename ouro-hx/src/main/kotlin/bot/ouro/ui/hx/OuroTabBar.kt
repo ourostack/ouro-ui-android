@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -124,7 +123,7 @@ private fun BarTab(
         animationSpec = if (look.reduceMotion) snap() else spring(OuroTokens.Spring.dampingRatio, OuroTokens.Spring.stiffness),
         label = "press",
     )
-    val shape = RoundedCornerShape(look.radius)
+    val shape = controlShape(look.controlRadius ?: look.radius)
     val color = if (selected) currentColor else labelColor
     Column(
         modifier

@@ -22,7 +22,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -301,7 +301,7 @@ private fun ConversationHeader(head: ConversationEntry.Head, index: Int, focus: 
         Modifier
             .fillMaxWidth()
             .heightIn(min = OuroMinTarget)
-            .then(if (focused) Modifier.border(2.dp, c.ring, RoundedCornerShape(look.radius)) else Modifier)
+            .then(if (focused) Modifier.border(2.dp, c.ring, controlShape(look.controlRadius ?: look.radius)) else Modifier)
             .conversationStop(focus, head.key)
             .focusable(interactionSource = interaction)
             .pointerInput(head.section.id, head.open, onToggle) { detectTapGestures(onTap = { toggle() }) }
@@ -319,7 +319,7 @@ private fun ConversationHeader(head: ConversationEntry.Head, index: Int, focus: 
         BasicText(
             head.section.title,
             Modifier.padding(horizontal = 16.dp, vertical = 8.dp).clearAndSetSemantics {},
-            style = TextStyle(color = color, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium),
+            style = TextStyle(color = color, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, fontFamily = currentHeadingFontFamily()),
         )
     }
 }
@@ -357,8 +357,8 @@ private fun ConversationRow(
             Modifier
                 .weight(1f)
                 .heightIn(min = if (comfortable) 72.dp else OuroMinTarget)
-                .background(fill)
-                .then(if (focused) Modifier.border(2.dp, c.ring, RoundedCornerShape(look.radius)) else Modifier)
+                .background(fill, if (look.controlRadius == null) RectangleShape else controlShape(look.controlRadius))
+                .then(if (focused) Modifier.border(2.dp, c.ring, controlShape(look.controlRadius ?: look.radius)) else Modifier)
                 .conversationStop(focus, "r:${chat.id}")
                 .focusable(interactionSource = interaction)
                 .pointerInput(chat.id, onSelect) { detectTapGestures(onPress = { pressed = true; tryAwaitRelease(); pressed = false }, onTap = { onSelect(chat.id) }) }
@@ -399,7 +399,7 @@ private fun ConversationRow(
         Box(
             Modifier
                 .size(OuroMinTarget)
-                .then(if (moreFocused) Modifier.border(2.dp, c.ring, RoundedCornerShape(look.radius)) else Modifier)
+                .then(if (moreFocused) Modifier.border(2.dp, c.ring, controlShape(look.controlRadius ?: look.radius)) else Modifier)
                 .conversationStop(focus, "m:${chat.id}")
                 .focusable(interactionSource = moreInteraction)
                 .pointerInput(chat.id, onMore) { detectTapGestures(onTap = { onMore(chat.id) }) }

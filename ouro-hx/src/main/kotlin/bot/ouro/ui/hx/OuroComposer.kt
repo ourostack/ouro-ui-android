@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -105,7 +104,7 @@ fun OuroComposer(
     val ring = OuroColor.push(c.ring, behind, line)
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val shape = RoundedCornerShape(look.radius + 8.dp)
+    val shape = controlShape(look.controlRadius ?: look.radius + 8.dp)
     val sendInteraction = remember { MutableInteractionSource() }
     val sendFocused by sendInteraction.collectIsFocusedAsState()
     val canSend = !disabled && !sending && sendDisabledReason == null

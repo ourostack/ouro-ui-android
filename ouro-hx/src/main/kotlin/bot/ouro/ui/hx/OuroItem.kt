@@ -87,7 +87,11 @@ fun OuroItem(
         }
     }
     val inOutline = place?.outlined == true
-    val shape = if (inOutline) RectangleShape else RoundedCornerShape(look.radius / 2)
+    val shape = when {
+        inOutline -> RectangleShape
+        onPress != null -> controlShape(look.controlRadius ?: look.radius / 2)
+        else -> RoundedCornerShape(look.radius / 2)
+    }
     val y = if (size == OuroDensity.Sm) 8.dp else 12.dp
     val x = {
         when {

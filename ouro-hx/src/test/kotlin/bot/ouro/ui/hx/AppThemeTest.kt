@@ -6,6 +6,7 @@ import androidx.compose.ui.unit.dp
 import bot.ouro.ui.hx.tokens.OuroThemeName
 import bot.ouro.ui.hx.tokens.OuroTokens
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -36,6 +37,45 @@ class AppThemeTest {
         assertEquals(listOf(brown, sand), seen.map { it.colors.primary }.distinct())
         assertEquals(listOf(9.dp), seen.map { it.radius }.distinct())
         assertEquals("what the app didn't change is its theme's", OuroTokens.coral.light.card, seen.first().colors.card)
+    }
+
+    @Test
+    fun heading_and_control_radius_follow_the_existing_theme_entry_points() {
+        val heading = listOf("Fraunces", "system-ui")
+        val seen = mutableListOf<OuroLook>()
+        rule.setContent {
+            OuroTheme(theme, dark = false, increasedContrast = false, reduceMotion = false, controlRadius = 9999.dp, heading = heading) {
+                seen += Ouro.look
+            }
+            OuroTheme(OuroThemeName.Coral, dark = true, increasedContrast = true, reduceMotion = true, controlRadius = 8.dp, heading = heading) {
+                seen += Ouro.look
+            }
+        }
+        rule.waitForIdle()
+        assertEquals(listOf(9999.dp, 8.dp), seen.map { it.controlRadius })
+        assertEquals(listOf(heading), seen.map { it.heading }.distinct())
+        assertEquals(listOf(false, true), seen.map { it.dark })
+        assertEquals(listOf(false, true), seen.map { it.increasedContrast })
+        assertEquals(listOf(false, true), seen.map { it.reduceMotion })
+    }
+
+    @Test
+    fun content_can_still_be_passed_positionally() {
+        val seen = mutableListOf<OuroThemeName>()
+        rule.setContent {
+            OuroTheme(OuroThemeName.Coral, false, false, false, { seen += Ouro.look.name })
+            OuroTheme(theme, false, false, false, { seen += Ouro.look.name })
+        }
+        rule.waitForIdle()
+        assertEquals(listOf(OuroThemeName.Coral, OuroThemeName.Coral), seen)
+    }
+
+    @Test
+    fun missing_overrides_leave_existing_theme_defaults_unchanged() {
+        val look = OuroLook.of(theme, dark = false)
+        assertEquals(9.dp, look.radius)
+        assertNull(look.controlRadius)
+        assertNull(look.heading)
     }
 
     @Test

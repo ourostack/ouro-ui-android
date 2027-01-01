@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -225,7 +224,7 @@ fun OuroSwipeActions(
                 .focusable(interactionSource = interaction)
                 .pressKeys { openMenu() }
                 .then(if (drawn) Modifier.pointerInput(Unit) { detectTapGestures(onPress = { pressed = true; tryAwaitRelease(); pressed = false }, onTap = { openMenu() }) } else Modifier)
-                .then(if (focused) Modifier.border(2.dp, c.ring, RoundedCornerShape(look.radius)) else Modifier)
+                .then(if (focused) Modifier.border(2.dp, c.ring, controlShape(look.controlRadius ?: look.radius)) else Modifier)
                 .semantics {
                     role = Role.Button
                     contentDescription = actionsLabel

@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActionScope
@@ -117,7 +116,7 @@ fun OuroTextField(
     val password = type == OuroTextFieldType.Password
     val singleLine = minLines <= 1
     val name = if (required) "$label, required" else label
-    val shape = RoundedCornerShape(look.radius)
+    val shape = controlShape(look.controlRadius ?: look.radius)
     val large = size == OuroTextFieldSize.Lg
     val plain = variant == OuroTextFieldVariant.Plain
     val spoken = listOfNotNull(error, description).joinToString(" ").ifEmpty { null }
