@@ -27,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -37,6 +38,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.onClick
@@ -50,6 +52,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -70,7 +73,7 @@ enum class OuroTextFieldSize { Md, Lg }
  * edge destructive and is read with the field as its state description, then the error and the [description]. [clearable] adds a Clear button while there is text, and [variant] and [size] set how it is drawn. [hideLabel] hides the
  * words but keeps the name. [keyboardType] overrides the type's keyboard, such as [KeyboardType.Number] for a number,
  * and [minLines] above 1 makes a longer answer over several lines, where Tab still moves focus on. Clear gives focus back
- * to the field.
+ * to the field. An email, a password and a phone number can be filled in by the person's password manager.
  */
 @Composable
 fun OuroTextField(
@@ -91,9 +94,36 @@ fun OuroTextField(
     variant: OuroTextFieldVariant = OuroTextFieldVariant.Outline,
     size: OuroTextFieldSize = OuroTextFieldSize.Md,
     clearable: Boolean = false,
+) = TextFieldControl(
+    label, value, onValueChange, modifier, description, error, placeholder, type, required, hideLabel, enabled, keyboardType, minLines, onSubmit, variant, size, clearable,
+)
+
+/** [OuroTextField] with [spoken] as its name when that isn't its label. Given [typed], it shows that in place of [value], and [onTyped] hears of the cursor and the half-composed word too. */
+@Composable
+internal fun TextFieldControl(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    description: String? = null,
+    error: String? = null,
+    placeholder: String? = null,
+    type: OuroTextFieldType = OuroTextFieldType.Text,
+    required: Boolean = false,
+    hideLabel: Boolean = false,
+    enabled: Boolean = true,
+    keyboardType: KeyboardType? = null,
+    minLines: Int = 1,
+    onSubmit: (() -> Unit)? = null,
+    variant: OuroTextFieldVariant = OuroTextFieldVariant.Outline,
+    size: OuroTextFieldSize = OuroTextFieldSize.Md,
+    clearable: Boolean = false,
+    spoken: String = label,
+    typed: TextFieldValue? = null,
+    onTyped: (TextFieldValue) -> Unit = {},
 ) {
     val look = Ouro.look
-    OuroNamed("OuroTextField", label)
+    OuroNamed("OuroTextField", spoken)
     val c = look.colors
     val behind = Ouro.surface
     val input = remember { FocusRequester() }
@@ -116,11 +146,11 @@ fun OuroTextField(
     var revealed by remember { mutableStateOf(false) }
     val password = type == OuroTextFieldType.Password
     val singleLine = minLines <= 1
-    val name = if (required) "$label, required" else label
+    val name = if (required) "$spoken, required" else spoken
     val shape = RoundedCornerShape(look.radius)
     val large = size == OuroTextFieldSize.Lg
     val plain = variant == OuroTextFieldVariant.Plain
-    val spoken = listOfNotNull(error, description).joinToString(" ").ifEmpty { null }
+    val notes = listOfNotNull(error, description).joinToString(" ").ifEmpty { null }
     Column(
         modifier
             .graphicsLayer { alpha = if (enabled) 1f else 0.5f }
@@ -135,7 +165,7 @@ fun OuroTextField(
                     "edge" to OuroColor.hex(edge),
                     "required" to required,
                     "hasError" to (error != null),
-                    "hasNotes" to (spoken != null),
+                    "hasNotes" to (notes != null),
                 )
             },
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -151,107 +181,117 @@ fun OuroTextField(
                 style = TextStyle(color = labelColor, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium),
             )
         }
-        BasicTextField(
-            value = value,
-            onValueChange = onValueChange,
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = if (large) 56.dp else OuroMinTarget)
-                .focusRequester(input)
-                .then(if (singleLine) Modifier else Modifier.tabMovesFocus(focus))
-                .semantics {
-                    contentDescription = name
-                    if (error != null) this.error(error)
-                    if (spoken != null) stateDescription = spoken
-                },
-            enabled = enabled,
-            textStyle = TextStyle(color = textColor, fontSize = if (large) 18.sp else 16.sp, lineHeight = if (large) 24.sp else 22.sp),
-            keyboardOptions = KeyboardOptions(
-                keyboardType = keyboardType ?: when (type) {
-                    OuroTextFieldType.Email -> KeyboardType.Email
-                    OuroTextFieldType.Password -> KeyboardType.Password
-                    OuroTextFieldType.Tel -> KeyboardType.Phone
-                    OuroTextFieldType.Url -> KeyboardType.Uri
-                    else -> KeyboardType.Text
-                },
-                imeAction = when {
-                    !singleLine -> ImeAction.Default
-                    type == OuroTextFieldType.Search -> ImeAction.Search
-                    else -> ImeAction.Done
-                },
-            ),
-            // Without onSubmit, Done keeps its own action: it hides the keyboard.
-            keyboardActions = KeyboardActions(
-                onDone = onSubmit?.let { submit ->
-                    fun KeyboardActionScope.() {
-                        submit()
-                        defaultKeyboardAction(ImeAction.Done)
-                    }
-                },
-                onSearch = onSubmit?.let { submit -> fun KeyboardActionScope.() { submit() } },
-            ),
-            singleLine = singleLine,
-            minLines = minLines,
-            visualTransformation = if (password && !revealed) PasswordVisualTransformation() else VisualTransformation.None,
-            interactionSource = interaction,
-            cursorBrush = SolidColor(textColor),
-            decorationBox = { inner ->
-                val lineColor = if (focused) ring else edge
-                val lineWidth = if (focused) 2.dp else 1.dp
-                val frame = if (plain) {
-                    Modifier.drawBehind {
-                        val y = this.size.height - lineWidth.toPx() / 2
-                        drawLine(lineColor, Offset(0f, y), Offset(this.size.width, y), lineWidth.toPx())
-                    }
-                } else {
-                    Modifier.background(behind, shape).border(lineWidth, lineColor, shape)
+        val field = Modifier
+            .fillMaxWidth()
+            .heightIn(min = if (large) 56.dp else OuroMinTarget)
+            .focusRequester(input)
+            .then(if (singleLine) Modifier else Modifier.tabMovesFocus(focus))
+            .semantics {
+                contentDescription = name
+                when (type) {
+                    OuroTextFieldType.Email -> contentType = ContentType.EmailAddress
+                    OuroTextFieldType.Password -> contentType = ContentType.Password
+                    OuroTextFieldType.Tel -> contentType = ContentType.PhoneNumber
+                    else -> Unit
                 }
-                Row(
-                    frame.padding(start = if (plain) 0.dp else 12.dp, end = if (password || clearable) 0.dp else 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(Modifier.weight(1f).padding(vertical = 12.dp)) {
-                        if (value.isEmpty() && placeholder != null) {
-                            BasicText(placeholder, Modifier.clearAndSetSemantics {}, style = TextStyle(color = descriptionColor, fontSize = 16.sp, lineHeight = 22.sp))
-                        }
-                        inner()
-                    }
-                    if (clearable && value.isNotEmpty() && enabled) {
-                        Box(
-                            Modifier
-                                .sizeIn(minWidth = OuroMinTarget, minHeight = OuroMinTarget)
-                                .clickable(role = Role.Button, onClick = clear)
-                                .clearAndSetSemantics {
-                                    contentDescription = "Clear"
-                                    role = Role.Button
-                                    onClick { clear(); true }
-                                }
-                                .padding(horizontal = 12.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            BasicText("Clear", style = TextStyle(color = descriptionColor, fontSize = 14.sp, fontWeight = FontWeight.Medium))
-                        }
-                    }
-                    if (password) {
-                        Box(
-                            Modifier
-                                .sizeIn(minWidth = OuroMinTarget, minHeight = OuroMinTarget)
-                                .clickable(enabled = enabled, role = Role.Button) { revealed = !revealed }
-                                .clearAndSetSemantics {
-                                    contentDescription = "Show password"
-                                    role = Role.Button
-                                    onClick { revealed = !revealed; true }
-                                    stateDescription = if (revealed) "Shown" else "Hidden"
-                                }
-                                .padding(horizontal = 12.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            BasicText(if (revealed) "Hide" else "Show", style = TextStyle(color = descriptionColor, fontSize = 14.sp, fontWeight = FontWeight.Medium))
-                        }
-                    }
-                }
+                if (error != null) this.error(error)
+                if (notes != null) stateDescription = notes
+            }
+        val textStyle = TextStyle(color = textColor, fontSize = if (large) 18.sp else 16.sp, lineHeight = if (large) 24.sp else 22.sp)
+        val options = KeyboardOptions(
+            keyboardType = keyboardType ?: when (type) {
+                OuroTextFieldType.Email -> KeyboardType.Email
+                OuroTextFieldType.Password -> KeyboardType.Password
+                OuroTextFieldType.Tel -> KeyboardType.Phone
+                OuroTextFieldType.Url -> KeyboardType.Uri
+                else -> KeyboardType.Text
+            },
+            imeAction = when {
+                !singleLine -> ImeAction.Default
+                type == OuroTextFieldType.Search -> ImeAction.Search
+                else -> ImeAction.Done
             },
         )
+        // Without onSubmit, Done keeps its own action: it hides the keyboard.
+        val actions = KeyboardActions(
+            onDone = onSubmit?.let { submit ->
+                fun KeyboardActionScope.() {
+                    submit()
+                    defaultKeyboardAction(ImeAction.Done)
+                }
+            },
+            onSearch = onSubmit?.let { submit -> fun KeyboardActionScope.() { submit() } },
+        )
+        val hidden = if (password && !revealed) PasswordVisualTransformation() else VisualTransformation.None
+        val decoration: @Composable (@Composable () -> Unit) -> Unit = { inner ->
+            val lineColor = if (focused) ring else edge
+            val lineWidth = if (focused) 2.dp else 1.dp
+            val frame = if (plain) {
+                Modifier.drawBehind {
+                    val y = this.size.height - lineWidth.toPx() / 2
+                    drawLine(lineColor, Offset(0f, y), Offset(this.size.width, y), lineWidth.toPx())
+                }
+            } else {
+                Modifier.background(behind, shape).border(lineWidth, lineColor, shape)
+            }
+            Row(
+                frame.padding(start = if (plain) 0.dp else 12.dp, end = if (password || clearable) 0.dp else 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.weight(1f).padding(vertical = 12.dp)) {
+                    if (value.isEmpty() && placeholder != null) {
+                        BasicText(placeholder, Modifier.clearAndSetSemantics {}, style = TextStyle(color = descriptionColor, fontSize = 16.sp, lineHeight = 22.sp))
+                    }
+                    inner()
+                }
+                if (clearable && value.isNotEmpty() && enabled) {
+                    Box(
+                        Modifier
+                            .sizeIn(minWidth = OuroMinTarget, minHeight = OuroMinTarget)
+                            .clickable(role = Role.Button, onClick = clear)
+                            .clearAndSetSemantics {
+                                contentDescription = "Clear"
+                                role = Role.Button
+                                onClick { clear(); true }
+                            }
+                            .padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        BasicText("Clear", style = TextStyle(color = descriptionColor, fontSize = 14.sp, fontWeight = FontWeight.Medium))
+                    }
+                }
+                if (password) {
+                    Box(
+                        Modifier
+                            .sizeIn(minWidth = OuroMinTarget, minHeight = OuroMinTarget)
+                            .clickable(enabled = enabled, role = Role.Button) { revealed = !revealed }
+                            .clearAndSetSemantics {
+                                contentDescription = "Show password"
+                                role = Role.Button
+                                onClick { revealed = !revealed; true }
+                                stateDescription = if (revealed) "Shown" else "Hidden"
+                            }
+                            .padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        BasicText(if (revealed) "Hide" else "Show", style = TextStyle(color = descriptionColor, fontSize = 14.sp, fontWeight = FontWeight.Medium))
+                    }
+                }
+            }
+        }
+        if (typed != null) {
+            BasicTextField(
+                typed, onTyped, field,
+                enabled = enabled, textStyle = textStyle, keyboardOptions = options, keyboardActions = actions, singleLine = singleLine, minLines = minLines,
+                visualTransformation = hidden, interactionSource = interaction, cursorBrush = SolidColor(textColor), decorationBox = decoration,
+            )
+        } else {
+            BasicTextField(
+                value, onValueChange, field,
+                enabled = enabled, textStyle = textStyle, keyboardOptions = options, keyboardActions = actions, singleLine = singleLine, minLines = minLines,
+                visualTransformation = hidden, interactionSource = interaction, cursorBrush = SolidColor(textColor), decorationBox = decoration,
+            )
+        }
         // The field itself says its error; the words under it are for the eye, so they aren't read twice.
         if (error != null) BasicText(error, Modifier.semantics { hideFromAccessibility() }, style = TextStyle(color = errorColor, fontSize = 14.sp, lineHeight = 20.sp))
         if (description != null) BasicText(description, Modifier.semantics { hideFromAccessibility() }, style = TextStyle(color = descriptionColor, fontSize = 14.sp, lineHeight = 20.sp))

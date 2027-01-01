@@ -400,6 +400,7 @@ fun Gallery(setting: Setting, only: String? = null, long: Boolean = false, reope
                 if (only == "screen") {
                     ScreenGalleryContent(long)
                 }
+                if (only == "screen-text-field") ScreenTextFieldGalleryContent(long)
             }
         }
     }
@@ -454,6 +455,26 @@ private fun ScreenGalleryContent(long: Boolean) {
         })
     }
     OuroScreen(catalog, tree, appParts, onEvent = {}, Modifier.testTag("gallery-screen").fillMaxWidth())
+}
+
+/** The words an app's own screen gives its fields, in every state a tree can put them in. */
+@Composable
+private fun ScreenTextFieldGalleryContent(long: Boolean) {
+    val catalog = remember { OuroScreenRules.screenCatalog() }
+    val tree = remember(long) {
+        fun field(id: String, vararg props: Pair<String, Any?>) = ComposedNode(id, "Screen.TextField", mapOf(*props), emptyList())
+        ComposedNode(
+            "invite", "Stack", mapOf("direction" to "vertical", "gap" to "medium"),
+            listOf(
+                field("name", "label" to if (long) LONG else "Name", "text" to if (long) LONG else "Maya", "edit" to "4", "required" to true),
+                field("to", "label" to "To", "text" to "555 0100", "type" to "email", "error" to if (long) LONG else "That's a phone number.", "description" to if (long) LONG else "We send the invitation here."),
+                field("note", "label" to "Note", "placeholder" to if (long) LONG else "Bring a lemon"),
+                field("find", "label" to "Find a recipe", "hideLabel" to true, "text" to "lemon", "type" to "search", "clearable" to true, "size" to "lg"),
+                field("code", "label" to "Table code", "text" to "Kitchen 4", "disabled" to true),
+            ),
+        )
+    }
+    OuroScreen(catalog, tree, onEvent = {}, modifier = Modifier.testTag("gallery-screen-text-field").fillMaxWidth())
 }
 
 /** A tree from core's own cases, as an agent composed it: fields, a write button and a consequential one, then every button kind. */

@@ -14,7 +14,7 @@ The plan is core's [native-kits decision](https://github.com/ourostack/ouro-ui-c
 
 ## Draw your app's own screens (preview)
 
-`OuroScreen` draws a whole screen from the tree your app's code sends, with the parts an agent's card has except its form fields, a button (`Screen.Button`), and parts of your own. The rules are core's [screen components](https://github.com/ourostack/ouro-ui-core/blob/main/docs/decisions/2026-12-29-screen-components.md). It is a preview: names and events can change in any release until an app has shipped with it on iPhone, Android and the web. An app that runs on `OuroApp`, below, doesn't call it: `OuroAppScreen` does.
+`OuroScreen` draws a whole screen from the tree your app's code sends, with the parts an agent's card has except its form fields, a button (`Screen.Button`), a text field (`Screen.TextField`), and parts of your own. The rules are core's [screen components](https://github.com/ourostack/ouro-ui-core/blob/main/docs/decisions/2026-12-29-screen-components.md). It is a preview: names and events can change in any release until an app has shipped with it on iPhone, Android and the web. An app that runs on `OuroApp`, below, doesn't call it: `OuroAppScreen` does.
 
 Declare your own parts, draw each one, and answer what the person does:
 
@@ -46,6 +46,14 @@ OuroScreen(
 - **An agent's card can't use these parts.** A catalog for agents that names one is refused.
 
 `Screen.Item` is a row in a list. Its `media` and `actions` name the children that go before and after the words, and every other child goes under them, in order. With `pressable` a press anywhere but on a control inside it sends the row's own `press`, and each control sends its own. An emoji `Text` with `mediaSize` `icon` fills the tile. The native control is `OuroItem`, whose `content` is what goes under the words.
+
+`Screen.TextField` shows what a person types at once, and sends `change` with the whole `text` and the number of the `edit` when they pause, when they leave, and before any other event. Keep both, and give them back in the field's `text` and `edit` (a string there):
+
+```kotlin
+"Screen.TextField" to mapOf("label" to "To", "text" to draft.text, "edit" to "${draft.edit}")
+```
+
+Your text shows only when its `edit` is the person's latest, so a tree that comes late never takes a letter away. To empty the field after `submit`, which Return sends, give `"text" to ""` with the same `edit`. Before you tell your app of something that isn't on the screen, such as the system's back or a link, call `sendTyped()` on the `OuroScreenState` you passed. `OuroAppScreen` does that for you. The native control is `OuroTextField`.
 
 `Screen.ReactionRing` lets a person react in two presses: open its button, then choose a `Screen.Reaction`.
 Give the ring a spoken `label` and its reactions a `label`, `emoji`, and optionally `mine` or `disabled`.

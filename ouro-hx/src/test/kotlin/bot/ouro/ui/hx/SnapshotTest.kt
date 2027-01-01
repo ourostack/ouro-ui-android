@@ -130,6 +130,19 @@ class SnapshotTest {
     }
 
     @Test
+    fun an_app_screens_fields_in_light_dark_contrast_and_large_text() {
+        var setting by mutableStateOf(LIGHT)
+        val wrong = mutableListOf<Throwable>()
+        rule.setContent { Gallery(setting, only = "screen-text-field", long = setting.fontScale >= 2f) }
+        for (s in listOf(LIGHT, DARK, CONTRAST, CONTRAST_DARK, TEXT_200)) {
+            setting = s
+            rule.waitForIdle()
+            runCatching { rule.onNodeWithTag("gallery-screen-text-field").captureRoboImage("src/test/snapshots/screen-text-field-${s.id}.png") }.onFailure { wrong += it }
+        }
+        failWith(wrong)
+    }
+
+    @Test
     fun every_theme() {
         var setting by mutableStateOf(LIGHT)
         val wrong = mutableListOf<Throwable>()
