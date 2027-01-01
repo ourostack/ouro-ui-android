@@ -30,6 +30,9 @@ dependencies {
     api(platform(libs.compose.bom))
     api(libs.compose.ui)
     api(libs.compose.foundation)
+    // Android's own pull to refresh, which Page uses, comes with Material.
+    implementation(libs.compose.material3)
+    implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.window)
     implementation(libs.kotlinx.coroutines.android)
     testImplementation(libs.junit)
@@ -61,7 +64,7 @@ publishing {
             afterEvaluate { from(components["release"]) }
             pom {
                 name.set("Ouro HX for Android")
-                description.set("Ouro UI's components in Jetpack Compose: Button, Badge, Card, PageHeader, UpdateSurface, Item, Checkbox, TextField, Separator, DescriptionList, Dialog, Sheet and ConfirmDialog, from ouro-ui-core's specs and tokens.")
+                description.set("Ouro UI's components in Jetpack Compose: Button, Badge, Card, Page, PageHeader, UpdateSurface, Item, Checkbox, TextField, Separator, DescriptionList, Dialog, Sheet and ConfirmDialog, from ouro-ui-core's specs and tokens.")
                 url.set("https://github.com/ourostack/ouro-ui-android")
                 licenses { license { name.set("MIT"); url.set("https://opensource.org/licenses/MIT") } }
                 // Maven Central requires the developers and scm blocks (RELEASING.md).

@@ -60,6 +60,9 @@ internal sealed interface HostSignal {
     data class Focus(val id: String) : HostSignal
     data class Say(val words: String) : HostSignal
     data class Refuse(val id: String, val event: String) : HostSignal
+
+    /** The brain has answered this event, and the screen it gave is up. */
+    data class Answered(val id: String, val event: String) : HostSignal
 }
 
 /**
@@ -546,10 +549,12 @@ internal class HostRuntime(
     }
 
     private fun replied(reply: Any?, generation: Int) {
-        pressOrigin = asked?.takeIf { it["type"] == "event" }?.get("origin") as? String
+        val event = asked?.takeIf { it["type"] == "event" }
+        pressOrigin = event?.get("origin") as? String
         asked = null
         step(HostInput.Reply(reply, generation, device.now()))
         pressOrigin = null
+        if (event != null) signals.tryEmit(HostSignal.Answered(event["id"] as String, event["event"] as String))
     }
 
     private fun perform(effect: HostEffect) {
