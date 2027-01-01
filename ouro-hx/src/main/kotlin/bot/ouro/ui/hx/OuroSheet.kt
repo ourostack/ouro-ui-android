@@ -46,6 +46,53 @@ fun OuroSheet(
     footer: (@Composable () -> Unit)? = null,
     content: (@Composable () -> Unit)? = null,
 ) {
+    OuroSheetWindow(
+        "sheet", open, onClose, title, modifier, hideTitle, description, closeLabel, closeOnOutsidePress, side, modal, footer, content,
+    )
+}
+
+@Composable
+internal fun OuroEmojiPickerSheet(
+    open: Boolean,
+    onClose: (OuroCloseReason) -> Unit,
+    title: String,
+    closeLabel: String,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    OuroSheetWindow(
+        panelKind = "emoji-picker",
+        open = open,
+        onClose = onClose,
+        title = title,
+        modifier = modifier,
+        hideTitle = true,
+        description = null,
+        closeLabel = closeLabel,
+        closeOnOutsidePress = null,
+        side = OuroSide.Bottom,
+        modal = true,
+        footer = null,
+        content = content,
+    )
+}
+
+@Composable
+private fun OuroSheetWindow(
+    panelKind: String,
+    open: Boolean,
+    onClose: (OuroCloseReason) -> Unit,
+    title: String,
+    modifier: Modifier,
+    hideTitle: Boolean,
+    description: String?,
+    closeLabel: String,
+    closeOnOutsidePress: Boolean?,
+    side: OuroSide,
+    modal: Boolean,
+    footer: (@Composable () -> Unit)?,
+    content: (@Composable () -> Unit)?,
+) {
     if (!open) return
     val outside = closeOnOutsidePress ?: modal
     val alignment = when (side) {
@@ -73,7 +120,7 @@ fun OuroSheet(
                     }
                     .dragToDismiss(side) { onClose(OuroCloseReason.Drag) }
                     .consumePresses(),
-                footer, content, scroll, onDismiss = { onClose(OuroCloseReason.Escape) },
+                footer, content, scroll, onDismiss = { onClose(OuroCloseReason.Escape) }, panelKind = panelKind,
             )
         }
     } else {
@@ -90,7 +137,7 @@ fun OuroSheet(
                     val sign = if (side == OuroSide.Bottom || side == OuroSide.Right) 1f else -1f
                     if (vertical) translationY = sign * away else translationX = sign * away
                 }.dragToDismiss(side) { onClose(OuroCloseReason.Drag) },
-                footer, content, rememberScrollState(), onDismiss = { onClose(OuroCloseReason.Escape) },
+                footer, content, rememberScrollState(), onDismiss = { onClose(OuroCloseReason.Escape) }, panelKind = panelKind,
             )
         }
     }
@@ -110,6 +157,7 @@ internal fun OuroSheetPanel(
     content: (@Composable () -> Unit)? = null,
     scroll: ScrollState? = null,
     onDismiss: () -> Unit = onClose,
+    panelKind: String = "sheet",
 ) {
     val look = Ouro.look
     val c = look.colors
@@ -124,7 +172,7 @@ internal fun OuroSheetPanel(
     val handle = side == OuroSide.Bottom
     val handleColor = c.mutedForeground.copy(alpha = 0.5f)
     OuroPanel(
-        "sheet",
+        panelKind,
         modifier.background(surface, shape).border(1.dp, c.border, shape)
             // The drag handle: a 36 dp bar, only a picture; the Close button is how a screen reader closes the sheet.
             .drawBehind {

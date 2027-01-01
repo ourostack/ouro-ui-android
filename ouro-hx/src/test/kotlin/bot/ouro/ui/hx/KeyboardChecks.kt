@@ -179,10 +179,12 @@ internal class KeyboardChecks(private val rule: ComposeContentTestRule, private 
         }
         else -> {
             val first = focused()
-            val forward = walk(null, first = first)
+            val ignorePicker = c.kind == "emoji-picker"
+            val forward = walk(null, first = first).filterNot { ignorePicker && it.tag() == "emoji-picker.native" }
             val forwardEnd = at()
             val forwardComplete = first != null && focused()?.id == first.id
             val back = listOfNotNull(first).let { f -> walk(null, shift = true, first = first).drop(1) + f }
+                .filterNot { ignorePicker && it.tag() == "emoji-picker.native" }
             Stops(forward, back, forwardEnd, at(), forwardComplete, first != null && focused()?.id == first.id)
         }
     }
@@ -216,10 +218,11 @@ internal class KeyboardChecks(private val rule: ComposeContentTestRule, private 
                 "badge" -> c.text("text")
                 "item", "card", "page-header", "confirm-dialog" -> c.text("title")
                 "dialog", "sheet" -> if (c.props.optBoolean("hideTitle")) null else c.text("title")
+                "emoji-picker" -> c.text("label")
                 "button", "checkbox", "switch", "text-field", "field", "select" -> c.text("label")
                 else -> null
             }
-            val spoken = roots().flatMap { it.within() }.filter { n -> n.tag() !in setOf("before", "after", "opener") }.mapNotNull { n ->
+            val spoken = roots().flatMap { it.within() }.filter { n -> n.tag() !in setOf("before", "after", "opener", "emoji-picker.native") }.mapNotNull { n ->
                 val control = n.config.contains(SemanticsActions.OnClick) || n.config.contains(SemanticsProperties.Focused) || n.config.contains(SemanticsProperties.ContentDescription)
                 n.config.getOrNull(SemanticsProperties.PaneTitle) ?: if (control) n.name() else null
             }
@@ -517,6 +520,22 @@ internal class KeyboardChecks(private val rule: ComposeContentTestRule, private 
                     openIt(); press(Key.Tab); press(Key.Tab); press(Key.Enter); out.did("beside the page: Close closes it", "CloseButton")
                 }
             }
+            "emoji-picker" -> {
+                var open by mutableStateOf(false)
+                page {
+                    OuroButton("Open it", { open = true })
+                    if (open) OuroEmojiPicker("Choose emoji", "Close", 0, onPick = { did += "pick"; open = false }, onClose = { did += "close"; open = false })
+                }
+                out.expect("Tab focuses its opener", tabTo("Open it"))
+                press(Key.Enter)
+                out.expect("the picker takes focus", !onPage() && focused()?.tag() == "emoji-picker.native")
+                press(Key.Tab)
+                out.expect("Tab reaches Close after the picker", at() == "Close")
+                press(Key.Enter)
+                out.expect("Enter on Close closes it", onPage() && did == listOf("close"))
+                tabTo("Open it"); press(Key.Enter); press(Key.Escape)
+                out.expect("Escape closes without choosing", onPage() && did == listOf("close", "close"))
+            }
             else -> error("no keyboard scenario for $kind. Fix: add one to KeyboardChecks.operable from its spec's accessibility.keyboard.")
         }
     }
@@ -563,6 +582,29 @@ internal class KeyboardChecks(private val rule: ComposeContentTestRule, private 
                     rule.runOnUiThread { from = null }; rule.waitForIdle()
                     out.lands("focus had moved out of it", "after")
                 }
+            }
+            "emoji-picker" -> {
+                var openers by mutableStateOf(listOf("One", "Two", "Three"))
+                var from by mutableStateOf<String?>(null)
+                show {
+                    Box(Modifier.fillMaxSize()) {
+                        Column {
+                            PageStop("before")
+                            Column { for (o in openers) key(o) { OuroButton(o, { from = o }) } }
+                            PageStop("after")
+                        }
+                        from?.let {
+                            OuroEmojiPicker(it, "Close", 0, onPick = { from = null }, onClose = { from = null })
+                        }
+                    }
+                }
+                fun start(o: String) {
+                    rule.runOnUiThread { openers = listOf("One", "Two", "Three") }
+                    tabTo(o); press(Key.Enter)
+                }
+                start("Two"); press(Key.Escape); out.lands("Escape", "Two")
+                start("Two"); press(Key.Tab); press(Key.Enter); out.lands("Close", "Two")
+                start("Two"); clickAt(window(), 4f, 100f); out.lands("a press outside", "Two")
             }
             "select" -> {
                 var value by mutableStateOf<String?>(null)

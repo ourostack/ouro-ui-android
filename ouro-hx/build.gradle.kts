@@ -31,6 +31,8 @@ dependencies {
     api(libs.compose.ui)
     api(libs.compose.foundation)
     implementation(libs.androidx.window)
+    implementation(libs.androidx.emoji.picker)
+    implementation(libs.androidx.recyclerview)
     implementation(libs.kotlinx.coroutines.android)
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)

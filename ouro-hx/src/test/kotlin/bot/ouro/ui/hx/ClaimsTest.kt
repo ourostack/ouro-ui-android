@@ -49,7 +49,7 @@ class ClaimsTest {
     val rule = createComposeRule()
 
     /** The components this kit ships. Core specs more; each joins here when its composable does, with a check per claim. */
-    private val kit = listOf("button", "badge", "card", "item", "checkbox", "text-field", "separator", "description-list", "dialog", "sheet", "confirm-dialog", "tabs", "tab-bar", "sidebar", "item-group", "swipe-actions", "reorderable", "conversation-list", "switch", "select", "field", "message", "reaction-bar", "message-list", "composer", "table", "page-header")
+    private val kit = listOf("button", "badge", "card", "item", "checkbox", "text-field", "separator", "description-list", "dialog", "sheet", "emoji-picker", "confirm-dialog", "tabs", "tab-bar", "sidebar", "item-group", "swipe-actions", "reorderable", "conversation-list", "switch", "select", "field", "message", "reaction-bar", "message-list", "composer", "table", "page-header")
 
     private class Result(val ok: Boolean?, val detail: String)
 
@@ -93,6 +93,7 @@ class ClaimsTest {
         "checkbox", "switch" -> n.within().filter { it.config.contains(SemanticsProperties.ToggleableState) }
         "text-field" -> n.within().filter { it.config.contains(SemanticsActions.SetText) || it.config.contains(SemanticsActions.OnClick) }
         "dialog", "sheet", "confirm-dialog" -> n.within().filter { it.config.getOrNull(SemanticsProperties.Role) == Role.Button && it.config.contains(SemanticsActions.OnClick) }
+        "emoji-picker" -> n.within().filter { it.tag() == "emoji-picker.close" }
         "tabs" -> n.within().filter { it.config.getOrNull(SemanticsProperties.Role) == Role.Tab }
         "tab-bar", "sidebar" -> n.within().filter { it.config.contains(SemanticsActions.OnClick) }
         "item-group" -> listOf(n)
@@ -173,6 +174,12 @@ class ClaimsTest {
             "dialog", "sheet" -> overlaySpoken(n) && n.within().any { b ->
                 b.config.getOrNull(SemanticsProperties.Role) == Role.Button && b.config.contains(SemanticsActions.OnClick) &&
                     b.config.contains(SemanticsProperties.Focused) && b.name() == "Close"
+            } && c.contains(SemanticsActions.Dismiss)
+            "emoji-picker" -> overlaySpoken(n) && controls(kind, n).let { buttons ->
+                buttons.size == 1 && buttons.single().let { b ->
+                    b.config.getOrNull(SemanticsProperties.Role) == Role.Button && b.config.contains(SemanticsActions.OnClick) &&
+                        b.config.contains(SemanticsProperties.Focused) && b.name().isNotBlank()
+                }
             } && c.contains(SemanticsActions.Dismiss)
             "confirm-dialog" -> overlaySpoken(n) && controls(kind, n).map { it.name() }.let { names -> names.size == 2 && names[0] == "Cancel" && names[1].isNotBlank() }
             // One group named by its label, of Tab nodes: each named by its words, clickable and focusable, one of them selected.

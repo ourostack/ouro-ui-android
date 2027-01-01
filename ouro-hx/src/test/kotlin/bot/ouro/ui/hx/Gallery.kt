@@ -217,6 +217,15 @@ fun Gallery(setting: Setting, only: String? = null, long: Boolean = false, reope
                         if (beside) OuroSheetPanel("Notes", false, null, "Close", { beside = false }, OuroSide.Right, Modifier.testTag("sheet-case-beside-page"), content = { GalleryText("Keep these next to the recipe.") })
                     }
                 }
+                if (only == "emoji-picker" || (only == null && overlays)) {
+                    OuroEmojiPicker(
+                        label = if (long) LONG else "Add a reaction",
+                        closeLabel = "Close",
+                        refused = reopen,
+                        onPick = {},
+                        onClose = {},
+                    )
+                }
                 if (only == "confirm-dialog" || (only == null && overlays)) {
                     Column(Modifier.testTag("gallery-confirm-dialog"), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         OuroConfirmPanel(if (long) LONG else "Delete recipe?", if (long) LONG else "This can't be undone.", "Delete", "Cancel", OuroTone.Destructive, false, {}, {}, Modifier.testTag("confirm-dialog-case-delete-recipe"))
