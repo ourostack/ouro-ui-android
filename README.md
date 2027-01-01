@@ -71,7 +71,7 @@ The later file-backed pictures in reactions are tracked in [#274](https://github
 
 `footer` keeps a page's main button at the bottom: list the ids of the children that go there, such as `footer: ["order"]`, and leave them among the page's children. Each is a `Screen.Button` or a `Text`. Everything else scrolls above them. The footer sits on the keyboard while someone types. Where it would take too much of a short window, such as a phone on its side with large text, it scrolls after the rest instead. `hideTitle` takes the bar away from a page that opens with its own level 1 `Heading`; a screen reader still says the page's `title`. A page with `hideTitle` can't have `fill` or be `refreshable`, because both need the bar.
 
-The native control is `OuroPage`. Its footer is the `footer` slot. It fills the window and keeps clear of the system bars by itself, so call `enableEdgeToEdge()` and put no padding or scrolling around it. Rows keep their place only on a page drawn from a tree, because that needs their ids. If you draw with `OuroScreenDrawing`, call `OuroScreenState.answer` or `refuse` for each event, or the spinner never stops.
+The native control is `OuroPage`. Its footer is the `footer` slot. It fills the window and keeps clear of the system bars by itself, so call `enableEdgeToEdge()` and put no padding or scrolling around it. When the keyboard comes up, the page gets shorter; for that it sets its window to `adjustResize`, unless your app chose another `windowSoftInputMode`. Rows keep their place only on a page drawn from a tree, because that needs their ids. If you draw with `OuroScreenDrawing`, call `OuroScreenState.answer` or `refuse` for each event, or the spinner never stops.
 
 ## Run your app's shared code (preview)
 

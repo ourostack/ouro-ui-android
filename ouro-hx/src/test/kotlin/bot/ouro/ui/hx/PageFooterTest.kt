@@ -1,6 +1,8 @@
 package bot.ouro.ui.hx
 
+import android.app.Activity
 import android.view.View
+import android.view.WindowManager
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -241,6 +243,16 @@ class PageFooterTest {
         rule.runOnUiThread { holder!!.config[SemanticsActions.ScrollBy].action!!(0f, 5000f) }
         rule.waitForIdle()
         assertEquals(193f, place("page.footer").bottom, 0f)
+    }
+
+    @Test
+    fun an_app_that_chose_what_its_keyboard_does_keeps_its_choice() {
+        rule.setContent {
+            view = LocalView.current
+            (view.context as Activity).window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
+            OuroTheme { OuroPage("Today") {} }
+        }
+        rule.runOnIdle { assertEquals(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING, (view.context as Activity).window.attributes.softInputMode) }
     }
 
     @Test

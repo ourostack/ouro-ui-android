@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.view.KeyEvent
 import android.view.View
+import android.view.WindowManager
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.animateScrollBy
@@ -40,6 +41,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -190,6 +192,7 @@ internal fun OuroPageDrawing(
     val move: suspend (Float, Boolean) -> Unit = remember(scroll) { { by, now -> if (now || still) scroll.scrollBy(by) else scroll.animateScrollBy(by) } }
     val keys = remember(scroll, density) { PageKeys(scroll, density, { refresh != null }, ask) { by, now -> scope.launch { move(by, now) } } }
     PageKeyboard(keys)
+    KeyboardShortensPage()
 
     val bare = hideTitle && own == null && onRefresh == null
     var top by remember { mutableIntStateOf(0) }
@@ -268,6 +271,23 @@ internal fun OuroPageDrawing(
             // Words that are there from the start aren't read out; ones that come are.
             LaunchedEffect(busy, refreshingLabel) { said = if (busy) refreshingLabel else "" }
             Box(Modifier.size(1.dp).semantics { liveRegion = LiveRegionMode.Polite; text = AnnotatedString(said) })
+        }
+    }
+}
+
+/**
+ * Has the keyboard make the page shorter and nothing else. Unless an app says what it wants, Android may also push the whole
+ * window up, which takes the bar off the top and leaves a gap above the keyboard. An app's own choice stands. It stays set
+ * afterwards, because the page that comes next may be up before this one goes.
+ */
+@Composable
+private fun KeyboardShortensPage() {
+    val window = activityOf(LocalContext.current)?.window ?: return
+    SideEffect {
+        val mode = window.attributes.softInputMode
+        if (mode and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST == WindowManager.LayoutParams.SOFT_INPUT_ADJUST_UNSPECIFIED) {
+            @Suppress("DEPRECATION")
+            window.setSoftInputMode(mode or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         }
     }
 }

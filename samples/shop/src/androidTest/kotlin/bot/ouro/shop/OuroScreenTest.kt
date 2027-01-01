@@ -176,6 +176,8 @@ class OuroScreenTest {
             fun keyboardHeight() = ViewCompat.getRootWindowInsets(view)?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0
             fun footer() = compose.onNodeWithTag("page.footer").fetchSemanticsNode().boundsInWindow
             val resting = footer()
+            fun title() = compose.onNodeWithTag("page.title").fetchSemanticsNode().boundsInWindow
+            val bar = title()
             assertEquals("the footer is at the bottom of the window", view.rootView.height.toFloat(), resting.bottom, 1f)
 
             val note = compose.onNode(hasSetTextAction())
@@ -184,6 +186,7 @@ class OuroScreenTest {
             // The keyboard slides up, so wait for the footer to come to rest on it.
             await { abs(footer().bottom - (view.rootView.height - keyboardHeight())) <= 1f && footer().bottom < resting.bottom - 200 * view.resources.displayMetrics.density }
             compose.waitForIdle()
+            assertEquals("the bar stays where it was", bar, title())
             note.assertIsFocused()
             val typed = note.fetchSemanticsNode()
             assertTrue("the whole field shows above the footer: ${typed.boundsInWindow} and ${footer()}", typed.boundsInWindow.bottom <= footer().top + 1f && typed.boundsInWindow.height >= typed.size.height - 1f)
