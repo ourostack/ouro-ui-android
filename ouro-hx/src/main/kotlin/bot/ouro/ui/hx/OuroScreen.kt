@@ -1,6 +1,9 @@
 package bot.ouro.ui.hx
 
 import android.view.accessibility.AccessibilityManager
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.FlowRow
@@ -24,23 +27,35 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -49,15 +64,19 @@ import bot.ouro.ui.hx.composed.ComposedNode
 import bot.ouro.ui.hx.composed.OuroComposed
 import bot.ouro.ui.hx.composed.OuroScreenRules
 import bot.ouro.ui.hx.composed.ScreenCatalog
+import bot.ouro.ui.hx.composed.ScreenPages
 import bot.ouro.ui.hx.composed.TreeProblem
 import bot.ouro.ui.hx.ouroTextStyle as TextStyle
+import bot.ouro.ui.hx.tokens.OuroTokens
 import java.util.IdentityHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -107,14 +126,14 @@ class OuroScreenState {
         focus = Focus(id)
     }
 
-    internal val fields = mutableSetOf<ScreenFields>()
+    internal val fields = mutableSetOf<CurrentFields>()
 
     /**
      * Sends the app what the person typed in a `Screen.TextField` and it doesn't have yet. The screen does this before its own
      * events and when the app goes to the back. Call it before you tell the app of anything else, such as the system's back or a link.
      */
     fun sendTyped() {
-        fields.toList().forEach { it.sendAll() }
+        fields.toList().forEach { it.now.sendAll() }
     }
 }
 
@@ -263,16 +282,30 @@ fun OuroScreenDrawing(
     image: OuroComposedImage = { url, description, m -> OuroRemoteImage(url, description, m) },
     catalog: ScreenCatalog? = null,
 ) {
-    val last = remember { object { var root: ComposedNode? = null } }
-    val root = remember(tree) { keeping(last.root, tree as? ComposedNode ?: ComposedNode.fromJson(tree)) }
+    val reduce = Ouro.look.reduceMotion
     val tell by rememberUpdatedState(onEvent)
-    val fields = rememberSaveable(saver = ScreenFields.Saver) { ScreenFields() }
-    val context = remember(parts, state, image, catalog, fields) { ScreenContext(tree, parts, state, image, catalog, fields) { tell(it) } }
+    val fields = rememberSaveable(saver = CurrentFields.Saver) { CurrentFields(ScreenFields()) }
+    val last = remember { object { var shown: ShownPages? = null } }
+    /** The fade that is over. */
+    var over by remember { mutableStateOf<ShownPages?>(null) }
+    val shown = remember(tree, reduce, over) {
+        // What was typed, and where the app asked for the focus, are read once and not followed.
+        Snapshot.withoutReadObservation { last.shown.next(last.shown === over, tree, reduce, fields.now, state.focus) }
+    }
+    val fading = shown.pages.size > 1
     SideEffect {
-        fields.tell = { tell(it) }
-        fields.show(root, tree)
-        context.show(last.root, root, tree)
-        last.root = root
+        val before = last.shown?.current
+        for (it in shown.pages) {
+            it.page.inUse = it === shown.current
+            it.page.fields.tell = { event -> tell(event) }
+        }
+        if (before != null && before.page !== shown.current.page) {
+            before.page.inUse = false
+            before.page.fields.standBack(shown.current.root)
+        }
+        fields.now = shown.current.page.fields
+        fields.now.show(shown.current.root, shown.current.tree)
+        last.shown = shown
     }
     DisposableEffect(state, fields) {
         state.fields += fields
@@ -280,12 +313,114 @@ fun OuroScreenDrawing(
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(fields, lifecycle) {
-        val stopping = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) fields.sendAll() }
+        val stopping = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) fields.now.sendAll() }
         lifecycle.addObserver(stopping)
         onDispose { lifecycle.removeObserver(stopping) }
     }
-    DisposableEffect(fields) { onDispose { fields.leaveAll() } }
-    Box(modifier) { key(root.id) { ScreenNode(root, null, context) } }
+    DisposableEffect(fields) { onDispose { fields.now.leaveAll() } }
+    LaunchedEffect(shown.rules) {
+        val at = shown.pages.indexOf(shown.current)
+        if (!fading) {
+            shown.current.page.alpha.snapTo(1f)
+            return@LaunchedEffect
+        }
+        coroutineScope {
+            for ((i, it) in shown.pages.withIndex()) if (i >= at) launch { it.page.alpha.animateTo(if (i == at) 1f else 0f, PageFade) }
+        }
+        over = last.shown
+    }
+    Box(if (fading) modifier.drawPages(shown.pages.map { it.page }) else modifier) {
+        for (it in shown.pages) key(it.page) {
+            val page = it.page
+            val inUse = it === shown.current
+            val context = remember(parts, state, image, catalog, page) { ScreenContext(it.tree, parts, state, image, catalog, page) { event -> tell(event) } }
+            SideEffect {
+                context.show(page.root, it.root, it.tree)
+                page.root = it.root
+            }
+            page.layer = rememberGraphicsLayer()
+            CompositionLocalProvider(LocalPageInUse provides (LocalPageInUse.current && inUse)) {
+                Box(
+                    Modifier
+                        // The page in use gets what is pressed, also while another one is drawn over it.
+                        .zIndex(if (fading && inUse) 1f else 0f)
+                        .then(if (fading) Modifier.graphicsLayer {}.drawWithContent { page.layer?.record { this@drawWithContent.drawContent() } } else Modifier)
+                        .then(if (inUse) Modifier else Modifier.standsBack(it.root.id))
+                        .then(if (fading || it.root.component == "Screen.Page") Modifier.pressedOnlyInUse(page) else Modifier),
+                ) { key(it.root.id) { ScreenNode(it.root, null, context, it.arrived) } }
+            }
+        }
+    }
+}
+
+/** One page for as long as it is drawn. Where pages don't fade, the next one takes its place in here. */
+private class DrawnPage(val fields: ScreenFields, alpha: Float) {
+    val alpha = Animatable(alpha)
+    var layer: GraphicsLayer? = null
+    var root: ComposedNode? = null
+
+    /** Whether a person can use it: not once another page takes its place. */
+    var inUse = true
+}
+
+/** What a page shows. Its title takes the focus once for each new [arrived]. */
+private class ShownPage(val page: DrawnPage, val root: ComposedNode, val tree: Any, val arrived: Any?)
+
+/** The [pages] that are drawn, from the back to the front, as core's [rules] say. */
+private class ShownPages(val rules: ScreenPages, val pages: List<ShownPage>, val current: ShownPage)
+
+/** What is drawn once [tree] is the newest, after this, whose fade is [over] or not. [typed] is what was typed before Android made the screen again, and [focus] is where the app asked for the focus. */
+private fun ShownPages?.next(over: Boolean, tree: Any, reduce: Boolean, typed: ScreenFields, focus: OuroScreenState.Focus?): ShownPages {
+    val new = tree as? ComposedNode ?: ComposedNode.fromJson(tree)
+    if (this == null) {
+        val first = ShownPage(DrawnPage(typed, 1f), new, tree, null)
+        return ShownPages(OuroScreenRules.screenPages(null, new, reduce), listOf(first), first)
+    }
+    val rules = OuroScreenRules.screenPages(if (over) ScreenPages(listOf(this.rules.current), this.rules.current) else this.rules, new, reduce)
+    val same = new.id == current.root.id
+    val there = if (same) current else pages.firstOrNull { it.root.id == new.id }
+    val page = there?.page ?: if (rules.pages.size == 1) current.page else DrawnPage(ScreenFields(), 0f)
+    val root = keeping(there?.root ?: page.root, new)
+    if (page !== current.page) page.fields.goOnFrom(current.page.fields, root)
+    val arrived = if (same) current.arrived else if (root.props["fadesIn"] == true && (focus == null || !root.holds(focus.id))) Any() else null
+    val now = ShownPage(page, root, tree, arrived)
+    return ShownPages(rules, rules.pages.map { id -> if (id == new.id) now else pages.first { it.root.id == id } }, now)
+}
+
+private fun ComposedNode.holds(id: String): Boolean = this.id == id || children.any { it.holds(id) }
+
+/** One time and one curve for every app. */
+private val PageFade = tween<Float>(OuroTokens.Duration.slow, easing = OuroTokens.Ease.out)
+
+/**
+ * Draws [pages] over one another in their own order, whichever of them gets the presses. The one at the back is always full, so
+ * that what is behind the pages never shows through.
+ */
+private fun Modifier.drawPages(pages: List<DrawnPage>) = drawWithContent {
+    // Each page draws into its layer here, and nothing on the screen.
+    drawContent()
+    for ((i, page) in pages.withIndex()) page.layer?.let {
+        it.alpha = if (i == 0) 1f else page.alpha.value
+        drawLayer(it)
+    }
+}
+
+/** A page that is only still drawn: a screen reader and the keyboard act as if it had gone. Its tag is for tests. */
+private fun Modifier.standsBack(id: String) = clearAndSetSemantics { testTag = "screen.fading.$id" }
+    .focusProperties {
+        canFocus = false
+        onEnter = { cancelFocusChange() }
+    }
+    .focusGroup()
+
+/** Takes every press from a [page] that isn't in use, also one under way, and keeps those on one that is from the pages behind it. */
+private fun Modifier.pressedOnlyInUse(page: DrawnPage) = pointerInput(page) {
+    awaitPointerEventScope {
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            if (!page.inUse) event.changes.forEach { it.consume() }
+        }
+    }
 }
 
 /** [new], in which each node that says what it said in [old] is that very node, so Compose skips it. */
@@ -305,9 +440,12 @@ private class ScreenContext(
     val state: OuroScreenState,
     val image: OuroComposedImage,
     private val catalog: ScreenCatalog?,
-    val fields: ScreenFields,
+    private val page: DrawnPage,
     private val tell: (OuroScreenEvent) -> Unit,
 ) {
+    val fields: ScreenFields get() = page.fields
+    val inUse: Boolean get() = page.inUse
+
     /** The app's own parts on the screen. */
     val showing = mutableSetOf<Showing>()
 
@@ -334,20 +472,17 @@ private class ScreenContext(
     fun exactFor(node: ComposedNode, within: ComposedNode?): ComposedNode? =
         within ?: node.takeIf { catalog == null || it.props["exact"] == true || catalog.components[it.component]?.raw?.get("exact") == true }
 
-    /** Tells the app what the person did, after what they typed. */
+    /** Tells the app what the person did, after what they typed. From a page that another has taken the place of, only what they typed counts. */
     fun send(id: String, event: String, value: Map<String, Any?>?, origin: OuroPressOrigin?, drawn: Any = this.drawn) {
+        val message = buildMap<String, Any?> {
+            put("id", id)
+            put("event", event)
+            if (!value.isNullOrEmpty()) put("value", value)
+            if (origin != null) put("origin", origin.wire)
+        }
+        if (!page.inUse && !(if (catalog == null) event == "change" && value?.get("edit") is Number else OuroScreenRules.typed(catalog, message, drawn))) return
         fields.sendAll()
-        tell(
-            OuroScreenEvent(
-                buildMap {
-                    put("id", id)
-                    put("event", event)
-                    if (!value.isNullOrEmpty()) put("value", value)
-                    if (origin != null) put("origin", origin.wire)
-                },
-                drawn,
-            ),
-        )
+        tell(OuroScreenEvent(message, drawn))
     }
 }
 
@@ -376,7 +511,7 @@ private class Showing(val node: ComposedNode, val exact: ComposedNode?, private 
 }
 
 @Composable
-private fun ScreenNode(node: ComposedNode, within: ComposedNode?, ctx: ScreenContext) {
+private fun ScreenNode(node: ComposedNode, within: ComposedNode?, ctx: ScreenContext, arrived: Any? = null) {
     val props = node.props
     // When it changes, everything in it is drawn again, so that a press from before keeps the tree it was made on.
     val exact = ctx.exactFor(node, within)
@@ -399,7 +534,7 @@ private fun ScreenNode(node: ComposedNode, within: ComposedNode?, ctx: ScreenCon
                 if (LocalPageRows.current != null) Box(if (node.children.isEmpty()) Modifier.pageRow(node.id) else Modifier, propagateMinConstraints = true) { part.own() } else part.own()
             }
         }
-        node.component == "Screen.Page" -> ScreenPage(node, ctx, children)
+        node.component == "Screen.Page" -> ScreenPage(node, ctx, arrived, children)
         node.component == "Screen.TextField" -> ScreenTextField(node, ctx)
         node.component == "Screen.Item" -> ScreenItem(node, exact, ctx)
         node.component == "Screen.ReactionRing" -> {
@@ -476,7 +611,7 @@ private fun ScreenTextField(node: ComposedNode, ctx: ScreenContext) {
     TextFieldControl(
         label = props["label"] as String,
         value = shown.text,
-        onValueChange = { field.type(TextFieldValue(it, TextRange(it.length))) },
+        onValueChange = { if (ctx.inUse) field.type(TextFieldValue(it, TextRange(it.length))) },
         modifier = Modifier.pageRow(node.id).testTag("screen.${node.id}").focusRequester(focus).onFocusChanged { field.focus(it.hasFocus) },
         description = (props["description"] as? String)?.ifEmpty { null },
         error = (props["error"] as? String)?.ifEmpty { null },
@@ -491,7 +626,7 @@ private fun ScreenTextField(node: ComposedNode, ctx: ScreenContext) {
         clearable = props["clearable"] == true,
         spoken = props["@label"] as? String ?: props["label"] as String,
         typed = shown,
-        onTyped = field::type,
+        onTyped = { if (ctx.inUse) field.type(it) },
     )
 }
 
@@ -502,7 +637,7 @@ private val OwnStop = Modifier.semantics(mergeDescendants = true) {}
 
 /** `Screen.Page`. Its spinner turns until the app has answered, whatever the answer was. */
 @Composable
-private fun ScreenPage(node: ComposedNode, ctx: ScreenContext, children: @Composable () -> Unit) {
+private fun ScreenPage(node: ComposedNode, ctx: ScreenContext, arrived: Any?, children: @Composable () -> Unit) {
     val props = node.props
     OuroPageDrawing(
         props["title"] as String,
@@ -519,6 +654,7 @@ private fun ScreenPage(node: ComposedNode, ctx: ScreenContext, children: @Compos
         refreshing = props["refreshing"] == true,
         refreshLabel = props["refreshLabel"] as? String ?: "Refresh",
         refreshingLabel = props["refreshingLabel"] as? String ?: "Refreshing",
+        arrived = arrived,
         content = children,
     )
 }
@@ -569,7 +705,8 @@ private fun ScreenItemMedia(node: ComposedNode, size: OuroMediaSize, image: Ouro
 @Composable
 private fun focusFor(id: String, state: OuroScreenState): FocusRequester {
     val requester = remember { FocusRequester() }
-    val asked by remember(id, state) { derivedStateOf { state.focus?.takeIf { it.id == id } } }
+    val inUse = LocalPageInUse.current
+    val asked by remember(id, state, inUse) { derivedStateOf { state.focus?.takeIf { inUse && it.id == id } } }
     val mode = LocalInputModeManager.current
     val context = LocalContext.current
     LaunchedEffect(asked) {

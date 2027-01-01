@@ -150,6 +150,8 @@ fun OuroReactionRing(
     val trigger = remember { FocusRequester() }
     val pageInputMode = LocalInputModeManager.current
     val enabled by rememberUpdatedState(!disabled)
+    // Its reactions are in a window of their own, which would stay over the page that takes this one's place.
+    val inUse by rememberUpdatedState(LocalPageInUse.current)
     val lifetime = remember { object { var mounted = true } }
     DisposableEffect(Unit) { onDispose { lifetime.mounted = false } }
     fun close() {
@@ -158,7 +160,7 @@ fun OuroReactionRing(
             onClose()
         }
     }
-    LaunchedEffect(disabled) { if (disabled) close() }
+    LaunchedEffect(disabled, inUse) { if (disabled || !inUse) close() }
     RingButton(
         label, false, !disabled,
         modifier.focusRequester(trigger).onGloballyPositioned { anchor = it.boundsInWindow() }
@@ -166,12 +168,14 @@ fun OuroReactionRing(
                 expand { if (!disabled && !expanded) { expanded = true; onOpen() }; !disabled }
             }),
     ) { if (!disabled && !expanded) { expanded = true; onOpen() } }
-    if (expanded && !disabled && anchor.width > 0 && anchor.height > 0) {
+    if (expanded && !disabled && inUse && anchor.width > 0 && anchor.height > 0) {
         val view = LocalView.current
         DisposableEffect(Unit) {
             val place = OuroFocusPlace.of(view)
             onDispose {
                 view.post {
+                    // The new page has the focus.
+                    if (lifetime.mounted && !inUse) return@post
                     if (enabled && lifetime.mounted) {
                         pageInputMode.requestInputMode(InputMode.Keyboard)
                         trigger.requestFocus()
