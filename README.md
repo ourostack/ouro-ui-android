@@ -75,7 +75,7 @@ Add it, make the app once in your `Application`, and show it. This one counts wa
 
 ```kotlin
 // build.gradle.kts. This one line is enough: it brings ouro-hx with it.
-dependencies { implementation("bot.ouro.ui:ouro-app:0.28.2") }
+dependencies { implementation("bot.ouro.ui:ouro-app:0.29.0") }
 ```
 
 ```kotlin
@@ -312,12 +312,12 @@ dependencyResolutionManagement {
     }
 }
 // build.gradle.kts
-dependencies { implementation("bot.ouro.ui:ouro-hx:0.28.2") }
+dependencies { implementation("bot.ouro.ui:ouro-hx:0.29.0") }
 ```
 
 Each file on Maven Central carries a signature from the release key in [docs/signing-key.asc](docs/signing-key.asc) (fingerprint `1FAE E44D 0235 4B8B 7AC2  72B7 1801 CC31 80C7 0262`).
 
-From v0.5.0 on, [the release workflow](.github/workflows/release.yml) gives each file it attaches a GitHub build attestation, so you can check that a library was built from its tag: `gh attestation verify ouro-hx-0.28.2.aar --repo ourostack/ouro-ui-android`.
+From v0.5.0 on, [the release workflow](.github/workflows/release.yml) gives each file it attaches a GitHub build attestation, so you can check that a library was built from its tag: `gh attestation verify ouro-hx-0.29.0.aar --repo ourostack/ouro-ui-android`.
 
 ```kotlin
 OuroTheme(OuroThemeName.Pearl, dark = isSystemInDarkTheme()) {
