@@ -357,7 +357,10 @@ internal class PageRows : RemeasurementModifier {
         val (top) = placeOf(was.row) ?: return
         // A page that got shorter may have been scrolled up to its new end already.
         val off = was.scrolled + top - was.top - scroll.value
-        if (off != 0 && scroll.dispatchRawDelta(off.toFloat()) != 0f) page?.forceRemeasure()
+        if (off == 0 || scroll.dispatchRawDelta(off.toFloat()) == 0f) return
+        page?.forceRemeasure()
+        // That noted the row again, and a note left here would undo the next scroll.
+        before = null
     }
 
     private fun placeOf(row: PageRow): Pair<Int, Int>? {

@@ -4,9 +4,13 @@ import android.app.Activity
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.View
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -220,6 +224,39 @@ class OuroPageTest {
         tree = made(listOf("x", "y") + (1..60), true)
         rule.waitForIdle()
         assertEquals(before, top("r40"), 1f)
+    }
+
+    @Test
+    fun a_page_scrolls_on_after_new_rows_when_a_part_on_it_looks_up_its_own_place() {
+        val own = OuroScreenRules.screenCatalog(
+            mapOf("App.Banner" to mapOf("description" to "A banner that follows its place.", "namedBy" to "label", "props" to mapOf(
+                "label" to mapOf("description" to "Its name.", "type" to mapOf("kind" to "string"), "required" to true),
+            ))),
+        )
+        val parts = mapOf<String, ScreenPartRenderer>("App.Banner" to {
+            Box(Modifier.layout { measurable, constraints ->
+                val placed = measurable.measure(constraints)
+                layout(placed.width, 40) {
+                    coordinates?.positionInRoot()
+                    placed.place(0, 0)
+                }
+            })
+        })
+        fun made(ids: Iterable<Any>) = page(rows(ids) + node("banner", "App.Banner", mapOf("label" to "Banner")))
+        var tree by mutableStateOf<Any?>(made(1..60))
+        rule.setContent {
+            view = LocalView.current
+            activity = LocalContext.current as Activity
+            OuroTheme { OuroScreen(own, tree, parts, onEvent = {}) }
+        }
+        rule.onNodeWithTag("screen.r30").performScrollTo()
+        rule.waitForIdle()
+        val before = top("r30")
+        tree = made(listOf("x", "y") + (1..60))
+        rule.waitForIdle()
+        assertEquals(before, top("r30"), 1f)
+        assertTrue(key(KeyEvent.KEYCODE_PAGE_DOWN))
+        assertTrue(top("r30") < before - 400)
     }
 
     @Test
