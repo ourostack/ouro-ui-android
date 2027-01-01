@@ -18,7 +18,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -62,6 +62,7 @@ class ScreenTextFieldTest {
     private val box: SemanticsNodeInteraction get() = rule.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("screen.to")))
     private fun says(words: String) = assertEquals(words, box.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
     private fun rest() {
+        rule.waitForIdle()
         rule.mainClock.advanceTimeBy(TYPING_PAUSE + 100)
         rule.waitForIdle()
     }
@@ -202,6 +203,23 @@ class ScreenTextFieldTest {
         rule.runOnIdle { input!!.setComposingText("lemon", 1) }
         rest()
         assertEquals(listOf("to: lemon 1"), heard)
+        // The keyboard is still on that word.
+        rule.runOnIdle { input!!.setComposingText("lemons", 1) }
+        rest()
+        assertEquals(listOf("to: lemon 1", "to: lemons 2"), heard)
+    }
+
+    @Test
+    fun a_half_composed_word_ends_when_the_tree_moves_its_field() {
+        draw()
+        box.performClick()
+        rule.runOnIdle { input!!.setComposingText("にほん", 1) }
+        rule.runOnIdle { tree = page(node("more", "Stack", emptyMap(), field())) }
+        rest()
+        says("にほん")
+        assertEquals(listOf("to: にほん 1"), heard)
+        rule.runOnIdle { tree = page(node("more", "Stack", emptyMap(), field("日本", 1))) }
+        says("日本")
     }
 
     @Test
@@ -222,6 +240,18 @@ class ScreenTextFieldTest {
         rule.runOnIdle { tree = page(node("to", "Screen.Button", mapOf("label" to "To"))) }
         rest()
         assertEquals(listOf("to: milk 1"), heard)
+    }
+
+    @Test
+    fun the_last_words_are_heard_when_a_quiet_screen_leaves() {
+        var up by mutableStateOf(true)
+        tree = page(field(), field(id = "note"))
+        rule.setContent { OuroTheme { if (up) OuroScreen(catalog, tree, onEvent = ::note) } }
+        box.performTextInput("milk")
+        rule.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("screen.note"))).performTextInput("2")
+        rule.runOnIdle { up = false }
+        rule.waitForIdle()
+        assertEquals(listOf("to: milk 1", "note: 2 1"), heard)
     }
 
     @Test

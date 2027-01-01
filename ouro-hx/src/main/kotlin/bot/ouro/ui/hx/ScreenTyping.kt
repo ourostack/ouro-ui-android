@@ -115,10 +115,9 @@ internal class ScreenFields {
         drawn = tree
     }
 
-    /** Sends what a field says, whether or not the app was sent it before. */
+    /** Sends what a field says, whether or not the app was sent it before. The keyboard keeps the word it is on: ending that starts the keyboard again. */
     fun send(field: ScreenTyping) {
         val tree = drawn ?: return
-        field.finishWord()
         field.sent = field.edit
         tell(OuroScreenEvent(mapOf("id" to field.id, "event" to "change", "value" to mapOf("text" to field.value.text, "edit" to field.edit)), tree))
     }
@@ -134,6 +133,7 @@ internal class ScreenFields {
 
     private fun leave(key: String, field: ScreenTyping) {
         fields.remove(key)
+        field.finishWord()
         if (field.sent != field.edit) send(field)
     }
 

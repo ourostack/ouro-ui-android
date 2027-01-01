@@ -81,6 +81,19 @@ class HostCasesTest {
         assertNotNull(with(expect + ("state" to mapOf("lock" to "nobody"))))
     }
 
+    /** Core's case takes the field away. Here another part takes over its id, which is the same to the person who typed. */
+    @Test
+    fun lastWordsCountWhenAnotherPartTakesTheFieldsId() {
+        val case = cases.first { it["id"] == "last-words-when-the-field-comes-back" }
+        val host = HostDecisions(rules)
+        val steps = (case["steps"] as List<*>).map { obj(obj(it)["input"]) }
+        steps.take(4).forEach { host.step(input(it)) }
+        val note = mapOf("id" to "words", "component" to "Screen.Button", "props" to mapOf("label" to "Note"), "children" to emptyList<Any?>())
+        val sent = host.step(input(steps[4] + ("reply" to mapOf("v" to 2L, "tree" to note)))).map(::visible).last()
+        assertEquals("send", sent["type"])
+        assertEquals(mapOf("text" to "milk", "edit" to 1L), obj(sent["message"])["value"])
+    }
+
     @Test
     fun largeNumbersAreComparedExactly() {
         assertFalse(same(9007199254740992L, 9007199254740993L))

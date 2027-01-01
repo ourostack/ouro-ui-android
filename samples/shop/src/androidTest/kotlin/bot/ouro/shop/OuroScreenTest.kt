@@ -240,7 +240,8 @@ class OuroScreenTest {
         val keys = InstrumentationRegistry.getInstrumentation()
         for (part in listOf("fresh", " lem", "on", " orzo", " tonight")) {
             keys.sendStringSync(part)
-            Thread.sleep(500)
+            compose.mainClock.advanceTimeBy(500)
+            compose.waitForIdle()
         }
         keys.sendStringSync("!")
         compose.onNodeWithTag("screen.send").performTouchInput { click() }

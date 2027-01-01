@@ -50,6 +50,7 @@ import bot.ouro.ui.hx.composed.ScreenCatalog
 import bot.ouro.ui.hx.composed.TreeProblem
 import bot.ouro.ui.hx.ouroTextStyle as TextStyle
 import java.util.IdentityHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
@@ -169,14 +170,16 @@ fun OuroScreen(
         if (incoming.problems.isEmpty() && before !== incoming) {
             held.lastGood = incoming
             // A field that comes back numbers its edits from the start again.
-            held.lastWords.keys.removeAll { OuroScreenRules.holds(incoming.raw, it) && !OuroScreenRules.holds(before?.raw, it) }
+            held.lastWords.keys.removeAll { OuroScreenRules.holds(incoming.raw, it) && OuroScreenRules.componentOf(incoming.raw, it) != OuroScreenRules.componentOf(before?.raw, it) }
         }
     }
     val tellProblems by rememberUpdatedState(onProblems)
     LaunchedEffect(incoming.problems) { tellProblems(incoming.problems) }
 
     val answer by rememberUpdatedState(onEvent)
-    val waiting = remember { Channel<OuroScreenEvent>(Channel.UNLIMITED) }
+    // Kept out of the channel: one that is stopped while it waits loses what it was just handed, and that could be what a person typed last.
+    val waiting = remember { ConcurrentLinkedQueue<OuroScreenEvent>() }
+    val more = remember { Channel<Unit>(Channel.CONFLATED) }
     val told by rememberUpdatedState(state)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(Unit) {
@@ -199,14 +202,20 @@ fun OuroScreen(
             return true
         }
         try {
-            for (event in waiting) if (take(event)) {
+            while (true) {
+                val event = waiting.poll()
+                if (event == null) {
+                    more.receive()
+                    continue
+                }
+                if (!take(event)) continue
                 // The tree the app gave as its answer is on the screen by the next frame. In the back there are no frames, and the rest can't wait for one.
                 do { val drawn = withTimeoutOrNull(FRAME_WAIT) { withFrameNanos {} } } while (drawn == null && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
             }
         } catch (left: CancellationException) {
             withContext(NonCancellable) {
                 while (true) {
-                    val event = waiting.tryReceive().getOrNull() ?: break
+                    val event = waiting.poll() ?: break
                     if (held.lastGood?.let { OuroScreenRules.typed(it.catalog, event.message, event.drawn) } == true) take(event)
                 }
             }
@@ -215,7 +224,7 @@ fun OuroScreen(
     }
 
     val shown = if (incoming.problems.isEmpty()) incoming else held.lastGood ?: return
-    OuroScreenDrawing(shown.raw!!, shown.parts, onEvent = { waiting.trySend(it) }, modifier, state, image, shown.catalog)
+    OuroScreenDrawing(shown.raw!!, shown.parts, onEvent = { waiting += it; more.trySend(Unit) }, modifier, state, image, shown.catalog)
 }
 
 /** How long a tree has to reach the screen before the app is asked whether it is still in front, in milliseconds. */
@@ -414,10 +423,12 @@ private fun ScreenNode(node: ComposedNode, within: ComposedNode?, ctx: ScreenCon
 private fun ScreenTextField(node: ComposedNode, ctx: ScreenContext) {
     val props = node.props
     val field = remember(ctx.fields) { ctx.fields.of(node) }
+    val typed = field.value
     val shown = field.shownWith(node)
     val type = named(props["type"], OuroTextFieldType.Text)
     SideEffect {
-        field.show(shown)
+        // Not over what the keyboard has done since.
+        if (shown != typed && field.value == typed) field.show(shown)
         field.secret = type == OuroTextFieldType.Password
     }
     val context = LocalContext.current
