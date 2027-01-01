@@ -54,11 +54,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.layout.AlignmentLine
-import androidx.compose.ui.layout.HorizontalAlignmentLine
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.Remeasurement
+import androidx.compose.ui.layout.RemeasurementModifier
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -215,7 +216,7 @@ internal fun OuroPageDrawing(
                 .imePadding()
                 .pullToRefresh(isRefreshing = busy, state = pull, enabled = onRefresh != null, onRefresh = { ask(OuroPressOrigin.Pointer) }),
         ) {
-            val rows = remember { PageRows().also { lastPageRows = it } }
+            val rows = remember { PageRows() }
             val safe = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
             var taken by remember { mutableStateOf(WindowInsets(0, 0, 0, 0)) }
             val sides = if (layout == OuroPageLayout.Edge) safe.exclude(taken) else null
@@ -225,7 +226,8 @@ internal fun OuroPageDrawing(
                     .testTag("page.scroll")
                     .fillMaxSize()
                     .onConsumedWindowInsetsChanged { taken = it }
-                    .keepsItsPlace(rows, scroll)
+                    .then(rows)
+                    .onGloballyPositioned { rows.settle(scroll) }
                     .verticalScroll(scroll)
                     .watchesRows(rows, scroll, content)
                     .windowInsetsPadding(safe)
@@ -321,44 +323,50 @@ private fun PageKeyboard(keys: PageKeys) {
 
 // ---- Keeping the row someone is reading where it is
 
-/** Where a row is in the page. Each has a line of its own, so that the page can ask where it is going before anything is drawn. */
+/** Where a row is in the page. */
 internal class PageRow {
     var at: LayoutCoordinates? = null
-    val line = HorizontalAlignmentLine { a, b -> minOf(a, b) }
 }
 
-/** The row being read: its line, where it was, and how far the page was scrolled. */
-internal class Reading(val line: HorizontalAlignmentLine, val top: Int, val scrolled: Int)
+/** The [row] being read: where its top was, and how far the page was scrolled. */
+internal class Reading(val row: PageRow, val top: Int, val scrolled: Int)
 
-/** The rows of a page by their ids, and where to scroll to so that the one being read stays where it is. */
-internal class PageRows {
+/** The rows of a page by their ids, and the one being read, which stays where it is when what is above it changes. */
+internal class PageRows : RemeasurementModifier {
     private val rows = HashMap<String, PageRow>()
+    private var page: Remeasurement? = null
     var content: LayoutCoordinates? = null
     var measuredFor: Any? = null
-    var target: Int? = null
-
-    /** What was read before this round of measuring, which can measure more than once and may have moved rows by the second time. */
     var before: Reading? = null
-    val log = StringBuilder()
+
+    override fun onRemeasurementAvailable(remeasurement: Remeasurement) { page = remeasurement }
 
     fun add(id: String, row: PageRow) { rows[id] = row }
-    fun nameOf(line: HorizontalAlignmentLine) = rows.entries.firstOrNull { it.value.line === line }?.key
     fun remove(id: String, row: PageRow) { if (rows[id] === row) rows.remove(id) }
 
     /** The topmost row that shows under the bar and is still on the page, and where it was. */
-    fun reading(scrolled: Int): Reading? {
+    fun reading(scrolled: Int): Reading? = rows.values.mapNotNull { row ->
+        val (top, height) = placeOf(row) ?: return@mapNotNull null
+        if (top + height > scrolled) Reading(row, top, scrolled) else null
+    }.minByOrNull { it.top }
+
+    /** Once everything is placed and before it is drawn: scrolls as far as the row being read moved, and lays the page out again. */
+    fun settle(scroll: ScrollState) {
+        val was = before ?: return
+        before = null
+        val (top) = placeOf(was.row) ?: return
+        // A page that got shorter may have been scrolled up to its new end already.
+        val off = was.scrolled + top - was.top - scroll.value
+        if (off != 0 && scroll.dispatchRawDelta(off.toFloat()) != 0f) page?.forceRemeasure()
+    }
+
+    private fun placeOf(row: PageRow): Pair<Int, Int>? {
         val page = content?.takeIf { it.isAttached } ?: return null
-        val root = page.findRootCoordinates()
-        return rows.values.mapNotNull { row ->
-            // What a part draws in a dialog is in another window, and has no place on the page.
-            val at = row.at?.takeIf { it.isAttached && it.findRootCoordinates() === root } ?: return@mapNotNull null
-            val top = page.localPositionOf(at, Offset.Zero).y
-            if (top + at.size.height > scrolled) row.line to top else null
-        }.minByOrNull { it.second }?.let { (line, top) -> Reading(line, top.roundToInt(), scrolled) }
+        // What a part draws in a dialog is in another window, and has no place on the page.
+        val at = row.at?.takeIf { it.isAttached && it.findRootCoordinates() === page.findRootCoordinates() } ?: return null
+        return page.localPositionOf(at, Offset.Zero).y.roundToInt() to at.size.height
     }
 }
-
-internal var lastPageRows: PageRows? = null
 
 /** The rows of the page this is in, or null outside one. */
 internal val LocalPageRows = staticCompositionLocalOf<PageRows?> { null }
@@ -377,37 +385,15 @@ internal fun Modifier.pageRow(id: String): Modifier {
         rows.add(id, row)
         onDispose { rows.remove(id, row) }
     }
-    return onPlaced { row.at = it }.layout { measurable, constraints ->
-        val placed = measurable.measure(constraints)
-        layout(placed.width, placed.height, mapOf(row.line to 0)) { placed.place(0, 0) }
-    }
+    return onPlaced { row.at = it }
 }
 
-/** Inside the scrolling: what was read and where it goes. It holds [content], so that new content is always measured, also when its rows only changed places. */
+/** Notes what is being read before new content moves it. It holds [content], so that new content is always measured, also when its rows only changed places. */
 private fun Modifier.watchesRows(rows: PageRows, scroll: ScrollState, content: Any): Modifier = layout { measurable, constraints ->
     rows.measuredFor = content
     val scrolled = Snapshot.withoutReadObservation { scroll.value }
     // Someone at the very top stays there, and sees what's new.
-    val reading = rows.before ?: (if (scrolled > 0) rows.reading(scrolled) else null)?.also { rows.before = it }
+    if (rows.before == null && scrolled > 0) rows.before = rows.reading(scrolled)
     val placed = measurable.measure(constraints)
-    val top = reading?.let { placed[it.line] } ?: AlignmentLine.Unspecified
-    rows.target = if (reading == null || top == AlignmentLine.Unspecified) null else reading.scrolled + top - reading.top
-    rows.log.append("measure scrolled=$scrolled before=${reading?.scrolled}/${reading?.top} row=${reading?.let { rows.nameOf(it.line) }} top=$top target=${rows.target}\n")
     layout(placed.width, placed.height) { placed.place(0, 0) }
 }.onPlaced { rows.content = it }
-
-/** Around the scrolling, which knows its new length by now and hasn't placed anything yet: the page follows the row in the same frame. */
-private fun Modifier.keepsItsPlace(rows: PageRows, scroll: ScrollState): Modifier = layout { measurable, constraints ->
-    val placed = measurable.measure(constraints)
-    rows.target?.let { target ->
-        // A page that got shorter may have been scrolled up to its new end already.
-        Snapshot.withoutReadObservation { if (target != scroll.value) scroll.dispatchRawDelta((target - scroll.value).toFloat()) }
-        rows.log.append("went to ${scroll.value} for $target, max ${scroll.maxValue}\n")
-        rows.target = null
-    }
-    layout(placed.width, placed.height) {
-        placed.place(0, 0)
-        rows.before = null
-        rows.log.append("placed\n")
-    }
-}

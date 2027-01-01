@@ -164,14 +164,14 @@ class OuroPageTest {
         rule.mainClock.autoAdvance = false
         tree = page(rows(listOf("x", "y", "z") + (1..60)), "layout" to "edge")
         rule.mainClock.advanceTimeUntil { rule.onAllNodes(hasTestTag("screen.rz")).fetchSemanticsNodes().isNotEmpty() }
-        assertEquals(lastPageRows!!.log.toString(), before, top("r40"), 1f)
+        assertEquals(before, top("r40"), 1f)
         rule.mainClock.autoAdvance = true
         rule.waitForIdle()
-        assertEquals(lastPageRows!!.log.toString(), before, top("r40"), 1f)
+        assertEquals(before, top("r40"), 1f)
         // The topmost one that shows has gone with some above it, and the rest stay.
         tree = page(rows((1..15) + (30..60)), "layout" to "edge")
         rule.waitForIdle()
-        assertEquals(lastPageRows!!.log.toString(), before, top("r40"), 1f)
+        assertEquals(before, top("r40"), 1f)
     }
 
     @Test
@@ -184,7 +184,7 @@ class OuroPageTest {
         val before = top("r40")
         tree = made(listOf("x", "y") + (1..58))
         rule.waitForIdle()
-        assertEquals(lastPageRows!!.log.toString(), before, top("r40"), 1f)
+        assertEquals(before, top("r40"), 1f)
     }
 
     @Test
@@ -196,7 +196,7 @@ class OuroPageTest {
         val before = top("r55")
         tree = page(rows(11..60))
         rule.waitForIdle()
-        assertEquals(lastPageRows!!.log.toString(), before, top("r55"), 1f)
+        assertEquals(before, top("r55"), 1f)
     }
 
     @Test
@@ -219,7 +219,7 @@ class OuroPageTest {
         rule.onNodeWithTag("screen.rsaid").assertExists()
         tree = made(listOf("x", "y") + (1..60), true)
         rule.waitForIdle()
-        assertEquals(lastPageRows!!.log.toString(), before, top("r40"), 1f)
+        assertEquals(before, top("r40"), 1f)
     }
 
     @Test
