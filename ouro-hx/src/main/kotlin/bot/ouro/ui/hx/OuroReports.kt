@@ -82,8 +82,7 @@ object OuroReports {
      * Runs an action and reports it. Your function's result is in `answer`, and its error is thrown on.
      *
      * - **Worked:** [run] returned.
-     * - **Failed:** it threw, ran out of time, or returned `false`, `null` or a failed [Result]. Any `return` out of the
-     *   function around it is failed too, because [run] never answered: write `return@reportAction` to answer early.
+     * - **Failed:** it threw, ran out of time, or returned `false`, `null` or a failed [Result].
      * - **Cancelled:** its coroutine was cancelled before it worked.
      *
      * When your answer says no in another way, as a refused web response does, pass [worked].
@@ -94,24 +93,20 @@ object OuroReports {
      * Call it once the action really starts, after any check that turns a second press away. Use [startActionReport]
      * instead when the result arrives somewhere else in your code.
      */
-    suspend inline fun <Answer> reportAction(
+    suspend fun <Answer> reportAction(
         name: Enum<*>,
         saw: OuroActionTry? = null,
-        noinline worked: ((Answer) -> Boolean)? = null,
-        run: () -> Answer,
+        worked: ((Answer) -> Boolean)? = null,
+        run: suspend () -> Answer,
     ): OuroReported<Answer> {
         val finish = startActionReport(name, saw)
-        var ended = false
         val answer = try {
-            run().also { ended = true }
+            run()
         } catch (error: Throwable) {
-            ended = true
             finish(outcomeOf(error, currentCoroutineContext()))
             throw error
-        } finally {
-            if (!ended) finish(OuroActionOutcome.Failed)
         }
-        settle(answer, worked, currentCoroutineContext(), finish)
+        settle(answer, currentCoroutineContext(), finish, worked?.let { { it(answer) } })
         return OuroReported(answer)
     }
 
@@ -134,25 +129,17 @@ object OuroReports {
         }
     }
 
-    @PublishedApi
-    internal fun <Answer> settle(
-        answer: Answer,
-        worked: ((Answer) -> Boolean)?,
-        context: CoroutineContext,
-        finish: (OuroActionOutcome) -> Unit,
-    ) = settleOn(answer, context, finish, worked?.let { { it(answer) } })
-
     /** Judges what [said] holds, after waiting for it when it is a [Job]. */
     @OptIn(ExperimentalCoroutinesApi::class)
-    private fun settleOn(said: Any?, context: CoroutineContext, finish: (OuroActionOutcome) -> Unit, worked: (() -> Boolean)?) {
+    private fun settle(said: Any?, context: CoroutineContext, finish: (OuroActionOutcome) -> Unit, worked: (() -> Boolean)?) {
         when {
-            said is OuroReported<*> -> settleOn(said.answer, context, finish, worked)
-            said is Result<*> && said.isSuccess -> settleOn(said.getOrNull(), context, finish, worked)
+            said is OuroReported<*> -> settle(said.answer, context, finish, worked)
+            said is Result<*> && said.isSuccess -> settle(said.getOrNull(), context, finish, worked)
             said is Job -> said.invokeOnCompletion { error ->
                 // An ended job's own context would read as cancelled, however it ended.
                 when {
                     error != null -> finish(outcomeOf(error, EmptyCoroutineContext))
-                    said is Deferred<*> -> settleOn(said.getCompleted(), EmptyCoroutineContext, finish, worked)
+                    said is Deferred<*> -> settle(said.getCompleted(), EmptyCoroutineContext, finish, worked)
                     else -> finish(outcomeIn(said, EmptyCoroutineContext, worked))
                 }
             }
@@ -175,8 +162,7 @@ object OuroReports {
      * How an action that didn't work ended. An app often wraps the error it got, or answers `false` for it, so the
      * errors underneath and what stopped the coroutine count too.
      */
-    @PublishedApi
-    internal fun outcomeOf(error: Throwable?, context: CoroutineContext): OuroActionOutcome {
+    private fun outcomeOf(error: Throwable?, context: CoroutineContext): OuroActionOutcome {
         val stop = runCatching { context.ensureActive() }.exceptionOrNull()
         val errors = listOfNotNull(error, stop).flatMap { first -> generateSequence(first) { it.cause }.take(MAX_CAUSES) }
         return when {

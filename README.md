@@ -453,7 +453,7 @@ When the app is trying two versions, pass `saw = OuroActionTry("save-words", "sh
 - **A web response that was refused still returns normally** in Retrofit, OkHttp and Ktor. Say how to read it: `reportAction(Did.RecipeSave, worked = { it.isSuccessful }) { api.save(recipe) }`.
 - **When `null` is a good answer,** as in a Firebase task that holds nothing, pass `worked = { true }`.
 - **Your function's result is in `answer`:** `val saved = OuroReports.reportAction(Did.RecipeSave) { save(recipe) }.answer`. Its error is thrown as it was.
-- **Your function's last line is its answer.** In `{ save(recipe); close() }` a `false` from `save` is lost, so put `save` last, or pass its answer on. An `if` with no `else` loses it too, so check before you call `reportAction`. To answer early, write `return@reportAction`: a plain `return` leaves without an answer and is reported as `failed`.
+- **Your function's last line is its answer.** In `{ save(recipe); close() }` a `false` from `save` is lost, so put `save` last, or pass its answer on. An `if` with no `else` loses it too, so check before you call `reportAction`. To answer early, write `return@reportAction`.
 - **Catch errors around `reportAction`.** One you catch inside it is reported as `worked`, unless your `catch` ends in `false`.
 - **Call it inside `launch`, as above.** When your function returns a coroutine it launched, as `viewModel.save(recipe)` often does, the report waits for it, but `launch` drops a `false`: only an error says it failed. Use `async` to keep the answer.
 - **Something saved on the phone to send later** hasn't reached anybody yet. Decide whether the action's name means saved or sent, and report that one.

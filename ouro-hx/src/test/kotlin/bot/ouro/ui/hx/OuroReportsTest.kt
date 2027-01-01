@@ -123,15 +123,6 @@ class OuroReportsTest {
     }
 
     @Test
-    fun leaving_without_an_answer_is_not_worked() = runTest {
-        suspend fun save(recipe: String?) {
-            OuroReports.reportAction(Did.RecipeSave) { recipe ?: return }
-        }
-        save(null)
-        assertEquals(listOf("failed"), outcomes)
-    }
-
-    @Test
     fun a_cancelled_coroutine_is_cancelled_and_stays_cancelled() = runTest {
         var wentOn = false
         val plain = launch {
