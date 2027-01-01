@@ -160,7 +160,7 @@ internal fun OuroPageDrawing(
     refreshingLabel: String,
     hideTitle: Boolean,
     footer: (@Composable () -> Unit)?,
-    arrived: Any?,
+    arrived: PageArrival?,
     headed: String?,
     content: @Composable () -> Unit,
 ) {
@@ -258,8 +258,13 @@ internal fun OuroPageDrawing(
                 .imePadding()
                 .pullToRefresh(isRefreshing = busy, state = pull, enabled = onRefresh != null, onRefresh = { ask(OuroPressOrigin.Pointer) }),
         ) {
-            // The page itself, while it has the focus. It comes before what the page holds, and is over it, or a screen reader would take it as covered.
-            if (bare && headed == null) Box(Modifier.align(Alignment.TopEnd).zIndex(1f).size(1.dp).focusOnArrival(arrived, name))
+            // The page's name, where a title would be for a screen reader. It is over what the page holds, or it would count as covered.
+            if (bare && headed == null && arrived != null) Box(
+                Modifier.align(Alignment.TopEnd).zIndex(1f).size(1.dp).focusOnArrival(arrived).semantics {
+                    contentDescription = name
+                    traversalIndex = -1f
+                },
+            )
             val rows = remember { PageRows() }
             val safe = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
             var taken by remember { mutableStateOf(WindowInsets(0, 0, 0, 0)) }
@@ -319,16 +324,26 @@ private fun KeyboardShortensPage() {
 /** Whether a person can use the page this is in: false on one that is only still drawn because another fades in over it. */
 internal val LocalPageInUse = compositionLocalOf { true }
 
-/** Takes the focus for each new [arrived]. It can have the focus only from then until it loses it, so it is never a stop for Tab. With a [name] it is a part of its own for a screen reader until then, and the first. */
+/** One time that a page comes in by fading. Something on it takes the focus for that once, whatever a later tree does to it. */
+internal class PageArrival {
+    var asked = false
+    var had = false
+    var over by mutableStateOf(false)
+}
+
+/** Takes the focus for [arrived], unless something has. It can have the focus only from then until it loses it, so it is never a stop for Tab. */
 @Composable
-internal fun Modifier.focusOnArrival(arrived: Any?, name: String? = null): Modifier {
+internal fun Modifier.focusOnArrival(arrived: PageArrival?): Modifier {
     val requester = remember { FocusRequester() }
-    var left by remember { mutableStateOf<Any?>(null) }
-    val had = remember(arrived) { booleanArrayOf(false) }
-    LaunchedEffect(arrived) { if (arrived != null) requester.requestFocus() }
-    if (arrived == null || left === arrived) return this
-    return focusRequester(requester).onFocusChanged { if (it.isFocused) had[0] = true else if (had[0]) left = arrived }.focusable()
-        .then(if (name == null) Modifier else Modifier.semantics { contentDescription = name; traversalIndex = -1f })
+    LaunchedEffect(arrived) {
+        if (arrived != null && !arrived.asked) {
+            arrived.asked = true
+            requester.requestFocus()
+        }
+    }
+    DisposableEffect(arrived) { onDispose { if (arrived?.asked == true) arrived.over = true } }
+    if (arrived == null || arrived.over) return this
+    return focusRequester(requester).onFocusChanged { if (it.isFocused) arrived.had = true else if (arrived.had) arrived.over = true }.focusable()
 }
 
 /** The clock and the other status symbols in black when [dark] and white otherwise, for as long as this is on the screen. */

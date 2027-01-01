@@ -246,6 +246,18 @@ class PageFooterTest {
     }
 
     @Test
+    fun the_keyboard_only_makes_a_page_shorter_when_the_app_chose_nothing() {
+        rule.setContent {
+            view = LocalView.current
+            OuroTheme { OuroPage("Today") {} }
+        }
+        rule.runOnIdle {
+            val mode = (view.context as Activity).window.attributes.softInputMode
+            assertEquals(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE, mode and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST)
+        }
+    }
+
+    @Test
     fun an_app_that_chose_what_its_keyboard_does_keeps_its_choice() {
         rule.setContent {
             view = LocalView.current

@@ -372,7 +372,7 @@ private class DrawnPage(val fields: ScreenFields, alpha: Float) {
 }
 
 /** What a page shows. Its title takes the focus once for each new [arrived]. */
-private class ShownPage(val page: DrawnPage, val root: ComposedNode, val tree: Any, val arrived: Any?)
+private class ShownPage(val page: DrawnPage, val root: ComposedNode, val tree: Any, val arrived: PageArrival?)
 
 /** The [pages] that are drawn, from the back to the front, as core's [rules] say. */
 private class ShownPages(val rules: ScreenPages, val pages: List<ShownPage>, val current: ShownPage)
@@ -390,7 +390,7 @@ private fun ShownPages?.next(over: Boolean, tree: Any, reduce: Boolean, typed: S
     val page = there?.page ?: if (rules.pages.size == 1) current.page else DrawnPage(ScreenFields(), 0f)
     val root = keeping(there?.root ?: page.root, new)
     if (page !== current.page) page.fields.goOnFrom(current.page.fields, root)
-    val arrived = if (same) current.arrived else if (root.props["fadesIn"] == true && (focus == null || !root.holds(focus.id))) Any() else null
+    val arrived = if (same) current.arrived else if (root.props["fadesIn"] == true && (focus == null || !root.holds(focus.id))) PageArrival() else null
     val now = ShownPage(page, root, tree, arrived)
     return ShownPages(rules, rules.pages.map { id -> if (id == new.id) now else pages.first { it.root.id == id } }, now)
 }
@@ -519,7 +519,7 @@ private class Showing(val node: ComposedNode, val exact: ComposedNode?, private 
 }
 
 @Composable
-private fun ScreenNode(node: ComposedNode, within: ComposedNode?, ctx: ScreenContext, arrived: Any? = null) {
+private fun ScreenNode(node: ComposedNode, within: ComposedNode?, ctx: ScreenContext, arrived: PageArrival? = null) {
     val props = node.props
     // When it changes, everything in it is drawn again, so that a press from before keeps the tree it was made on.
     val exact = ctx.exactFor(node, within)
@@ -645,22 +645,22 @@ private val SAYS = setOf("Text", "Heading", "Badge", "Image")
 private val OwnStop = Modifier.semantics(mergeDescendants = true) {}
 
 /** That the heading [id] takes the focus for [arrived], on a page with no bar. */
-private class PageArrival(val id: String, val arrived: Any)
-private val LocalArrival = compositionLocalOf<PageArrival?> { null }
+private class HeadingArrival(val id: String, val arrived: PageArrival)
+private val LocalArrival = compositionLocalOf<HeadingArrival?> { null }
 
 private fun ComposedNode.levelOne(): ComposedNode? =
     if (component == "Heading" && (props["level"] as? Number)?.toDouble() == 1.0) this else children.firstNotNullOfOrNull { it.levelOne() }
 
 /** `Screen.Page`. Its spinner turns until the app has answered, whatever the answer was. */
 @Composable
-private fun ScreenPage(node: ComposedNode, exact: ComposedNode?, ctx: ScreenContext, arrived: Any?) {
+private fun ScreenPage(node: ComposedNode, exact: ComposedNode?, ctx: ScreenContext, arrived: PageArrival?) {
     val props = node.props
     val below = (props["footer"] as? List<*>).orEmpty()
     val footer = below.mapNotNull { id -> node.children.firstOrNull { it.id == id } }
     val kids: @Composable (List<ComposedNode>) -> Unit = { nodes -> for (child in nodes) key(child.id) { ScreenNode(child, exact, ctx) } }
     // Only as the page comes: a heading that a later tree brings doesn't take the focus.
     val heading = remember(arrived) { if (arrived != null && props["hideTitle"] == true) node.levelOne() else null }
-    val arrival = remember(arrived) { if (arrived != null && heading != null) PageArrival(heading.id, arrived) else null }
+    val arrival = remember(arrived) { if (arrived != null && heading != null) HeadingArrival(heading.id, arrived) else null }
     OuroPageDrawing(
         props["title"] as String,
         spoken = props["@label"] as? String,
@@ -679,7 +679,7 @@ private fun ScreenPage(node: ComposedNode, exact: ComposedNode?, ctx: ScreenCont
         hideTitle = props["hideTitle"] == true,
         footer = if (footer.isEmpty()) null else ({ kids(footer) }),
         arrived = arrived,
-        headed = heading?.let { it.props["@label"] as? String ?: it.props["text"] as String },
+        headed = heading?.takeIf { node.holds(it.id) }?.props?.get("text") as? String,
         content = { CompositionLocalProvider(LocalArrival provides arrival) { kids(node.children.filter { it.id !in below }) } },
     )
 }

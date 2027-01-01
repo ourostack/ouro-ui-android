@@ -415,7 +415,7 @@ class ScreenFadesTest {
     }
 
     @Test
-    fun a_page_with_no_bar_is_named_once_and_is_no_stop_after_that() {
+    fun a_page_with_no_bar_is_named_once_and_keeps_its_name_without_being_a_stop_for_tab() {
         InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
         val told = screenReader()
         show(join)
@@ -426,7 +426,23 @@ class ScreenFadesTest {
         rule.onRoot().performKeyInput { pressKey(Key.Tab, pressDurationMillis = 0) }
         frames(64)
         rule.onNodeWithTag("screen.yes").assertIsFocused()
-        rule.onNode(hasContentDescription("One more thing")).assertDoesNotExist()
+        rule.onNode(hasContentDescription("One more thing")).assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Focused))
+    }
+
+    @Test
+    fun a_later_tree_never_takes_the_focus_from_who_is_typing() {
+        val heading = node("h", "Heading", mapOf("text" to "Who are you?", "level" to 1))
+        val field = node("nick", "Screen.TextField", mapOf("label" to "Name"))
+        fun page(bar: Boolean, vararg children: Any?) = node("two", "Screen.Page", mapOf("title" to "Name", "fadesIn" to true, "hideTitle" to !bar), *children)
+        show(join)
+        go(page(false, heading, field), 1500)
+        rule.onNodeWithTag("screen.h").assertIsFocused()
+        type("nick", "Kip")
+        frames(64)
+        for (next in listOf(page(false, field), page(false, heading, field), page(true, field), page(false, field))) {
+            go(next, 200)
+            rule.onNode(hasSetTextAction()).assertIsFocused()
+        }
     }
 
     @Test
