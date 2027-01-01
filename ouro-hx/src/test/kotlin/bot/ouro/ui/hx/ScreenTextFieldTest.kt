@@ -24,6 +24,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.text.TextRange
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -131,6 +133,17 @@ class ScreenTextFieldTest {
         box.performTextInput("s")
         rest()
         assertEquals(listOf("press go", "to: milks 5"), heard)
+    }
+
+    @Test
+    fun a_long_text_shows_its_start_until_the_person_goes_into_the_field() {
+        fun cursor() = box.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange]
+        draw()
+        rule.runOnIdle { tree = page(field("a long address")) }
+        says("a long address")
+        assertEquals(TextRange.Zero, cursor())
+        box.requestFocus()
+        assertEquals(TextRange(14), cursor())
     }
 
     @Test

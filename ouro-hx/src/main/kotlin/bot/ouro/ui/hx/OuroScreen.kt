@@ -434,7 +434,7 @@ private fun ScreenTextField(node: ComposedNode, ctx: ScreenContext) {
         label = props["label"] as String,
         value = shown.text,
         onValueChange = { field.type(TextFieldValue(it, TextRange(it.length))) },
-        modifier = Modifier.testTag("screen.${node.id}").focusRequester(focus).onFocusChanged { field.focused = it.hasFocus },
+        modifier = Modifier.testTag("screen.${node.id}").focusRequester(focus).onFocusChanged { field.focus(it.hasFocus) },
         description = (props["description"] as? String)?.ifEmpty { null },
         error = (props["error"] as? String)?.ifEmpty { null },
         placeholder = props["placeholder"] as? String,

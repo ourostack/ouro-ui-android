@@ -18,7 +18,7 @@ internal const val TYPING_PAUSE = 400L
 
 /** What a person typed in one field, kept for as long as the tree has that field, wherever the tree puts it. */
 internal class ScreenTyping(val id: String, val component: String, text: String, edit: Long, sent: Long = edit) {
-    var value by mutableStateOf(TextFieldValue(text, TextRange(text.length)))
+    var value by mutableStateOf(TextFieldValue(text))
         private set
 
     /** The number of the person's latest edit. */
@@ -34,6 +34,16 @@ internal class ScreenTyping(val id: String, val component: String, text: String,
     /** Words its keyboard must not learn, which are never written down either. */
     var secret = false
     var focused = false
+        private set
+    private var entered = false
+
+    /** A long text shows its start until the person goes into the field, which puts the cursor at the end unless they tap somewhere else. */
+    fun focus(now: Boolean) {
+        focused = now
+        if (!now || entered) return
+        entered = true
+        value = value.copy(selection = TextRange(value.text.length))
+    }
 
     fun type(new: TextFieldValue) {
         if (new.text != value.text) edit += 1
@@ -44,7 +54,7 @@ internal class ScreenTyping(val id: String, val component: String, text: String,
     fun shownWith(node: ComposedNode): TextFieldValue {
         val text = node.text
         if (value.composition != null || node.edit != edit || text == value.text) return value
-        val kept = if (value.selection.end == value.text.length) TextRange(text.length) else TextRange(value.selection.start.coerceAtMost(text.length), value.selection.end.coerceAtMost(text.length))
+        val kept = if (!entered) TextRange.Zero else if (value.selection.end == value.text.length) TextRange(text.length) else TextRange(value.selection.start.coerceAtMost(text.length), value.selection.end.coerceAtMost(text.length))
         return TextFieldValue(text, kept)
     }
 
