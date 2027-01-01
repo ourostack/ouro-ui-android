@@ -2,6 +2,7 @@
 // show, such as a turned phone, back, one of the system's own screens, a second process and the Keystore.
 package bot.ouro.ui.app
 
+import android.app.ActivityManager
 import android.app.Instrumentation
 import android.content.ComponentName
 import android.content.Context
@@ -345,6 +346,7 @@ class OuroAppTest {
     // ---- Sending something
 
     private val answers = AtomicInteger()
+    @Volatile private var outcome: Any? = null
 
     /** An app whose one button asks for [kind], and whose screen counts the answers. */
     private fun sends(kind: String, input: Json) {
@@ -353,7 +355,7 @@ class OuroAppTest {
             when (m["type"]) {
                 "start" -> reply("tree" to button("send", "Send"))
                 "event" -> reply("jobs" to listOf(job("send-${++asked}", kind, input)))
-                "answer" -> HostMessages.obj(m["result"])!!.let { answers.incrementAndGet(); reply("tree" to button("send", "$asked ${it["value"] ?: it["error"]}")) }
+                "answer" -> HostMessages.obj(m["result"])!!.let { outcome = it["value"] ?: it["error"]; answers.incrementAndGet(); reply("tree" to button("send", "$asked ${it["value"] ?: it["error"]}")) }
                 else -> reply()
             }
         }
@@ -390,6 +392,41 @@ class OuroAppTest {
             }
         }
         assertEquals(emptyList<OuroAppProblem>(), problems)
+    }
+
+    private fun withTheSheetUp(what: (TestActivity) -> Unit) {
+        sends("share", mapOf("text" to "Have a look"))
+        open().use { window ->
+            lateinit var activity: TestActivity
+            window.onActivity { activity = it }
+            see("Send").click()
+            soon("the sheet covers the app") { activity.lifecycle.currentState != Lifecycle.State.RESUMED }
+            Thread.sleep(1_000)
+            what(activity)
+            soon("the job ends") { answers.get() == 1 }
+            assertEquals("unknown", outcome)
+        }
+        assertEquals(emptyList<OuroAppProblem>(), problems)
+    }
+
+    @Test fun a_share_whose_window_is_closed_may_have_been_sent() {
+        try {
+            withTheSheetUp { it.runOnUiThread(it::finish) }
+        } finally {
+            // The sheet outlives it.
+            phone.pressBack()
+        }
+    }
+
+    @Test fun a_share_ends_when_the_person_is_in_another_window_of_the_app() {
+        try {
+            withTheSheetUp {
+                context.startActivity(TestActivity.intent(context).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK))
+            }
+        } finally {
+            // The scenario closes only its own.
+            context.getSystemService(ActivityManager::class.java).appTasks.forEach { it.finishAndRemoveTask() }
+        }
     }
 
     @Test fun an_app_picked_from_the_share_sheet_gets_the_words_and_the_job_ends_when_the_person_comes_back() = withAnEmailApp {

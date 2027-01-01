@@ -17,14 +17,17 @@ import bot.ouro.ui.hx.composed.ComposedJson
 import java.io.File
 import java.net.URLEncoder
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -212,10 +215,14 @@ internal class StoreHost private constructor(private val context: Context, priva
 
     fun windowGone(id: String, comesBack: Boolean) = open.update { if (comesBack) it + (id to null) else it - id }
 
-    /** Called on the main thread. */
-    suspend fun <I, O> ask(contract: ActivityResultContract<I, O>, input: I): O {
+    /** The window to ask the person from. */
+    private fun front(): String {
         val inFront = open.value.filterValues { it?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == true }.keys
-        val from = newest?.takeIf { it in inFront } ?: inFront.lastOrNull() ?: throw OuroJobFailed(OuroJobFailure.Refused)
+        return newest?.takeIf { it in inFront } ?: inFront.lastOrNull() ?: throw OuroJobFailed(OuroJobFailure.Refused)
+    }
+
+    /** Called on the main thread. */
+    suspend fun <I, O> ask(contract: ActivityResultContract<I, O>, input: I, from: String = front()): O {
         val key = "bot.ouro.ui.app.${UUID.randomUUID()}"
         val answer = CompletableDeferred<O>()
         var asked = false
@@ -246,16 +253,40 @@ internal class StoreHost private constructor(private val context: Context, priva
      * there: it gives the same empty answer for a page they closed and for one they sent from. Called on the main thread.
      */
     private suspend fun show(page: Intent) {
+        val from = front()
         val wasGone = try {
-            ask(SystemPage(main), page)
+            coroutineScope {
+                val answer = async { ask(SystemPage(main), page, from) }
+                // Android keeps the answer until the window that asked is back. The person can be in another of this app's by then.
+                val elsewhere = launch {
+                    while (!isInFrontWithout(from)) delay(250)
+                    answer.cancel()
+                }
+                try {
+                    answer.await()
+                } catch (_: CancellationException) {
+                    ensureActive()
+                    true
+                } finally {
+                    elsewhere.cancel()
+                }
+            }
         } catch (_: ActivityNotFoundException) {
             throw JobFailed("unsupported")
+        } catch (failure: OuroJobFailed) {
+            // The window that asked was closed. The person may have sent it before that.
+            if (failure.reason != OuroJobFailure.Cancelled) throw failure
+            true
         }
         if (wasGone) return
         // An app that opens in a task of its own is answered for at once, while its page is still to come.
         withTimeoutOrNull(OPENING_MS) { while (isInFront()) delay(50) }
         while (open.value.isNotEmpty() && !isInFront()) delay(250)
     }
+
+    /** Whether the person is in a window of this app while [asker] is out of sight. Beside it, its page could still be up. */
+    private fun isInFrontWithout(asker: String) =
+        open.value[asker]?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) != true && isInFront()
 
     private fun isInFront() = open.value.values.any { it?.lifecycle?.currentState == Lifecycle.State.RESUMED }
 

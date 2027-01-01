@@ -1076,6 +1076,26 @@ class HostRuntimeTest {
         assertEquals(3, heard("wake").size)
     }
 
+    @Test fun `a brain woken in the back hears first what changed meanwhile`() {
+        val due = device.now() + 60_000
+        val host = host { m -> if (heard("wake").isEmpty()) reply("tree" to text("t", "open"), "wakeAt" to due) else reply("tree" to text("t", "open")) }
+        host.foreground()
+        host.shows("open")
+        host.background()
+        soon("told it is in the back") { heard("life").any { it["state"] == "background" } }
+        device.pass(8_000)
+        host.deviceChanged()
+        val other = storeIn(folder.root)
+        soon("lets go") { other.tryLock() }
+        other.unlock()
+        device.language = "fr"
+        device.pass(60_000)
+        // Nothing but the time has changed, which a host in the back looks at each minute. This has it look now.
+        host.deviceChanged()
+        soon("wakes") { heard("wake").isNotEmpty() }
+        assertEquals(listOf("device", "wake"), heard.map { it["type"] }.takeLast(2))
+    }
+
     @Test fun `what comes once a host has closed is kept for the next`() = runBlocking {
         val host = host { reply() }
         host.close()

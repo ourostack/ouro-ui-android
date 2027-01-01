@@ -414,6 +414,8 @@ internal class HostRuntime(
             }
         }
         if (untilClock() <= 0) {
+            // In the back nothing says that the phone changed, and what a brain does when it wakes can depend on that.
+            if (decisions.wakeAt?.let { it <= device.now() } == true) refreshDevice()
             val now = device.now()
             // A process the system had frozen wasn't running, though the phone was awake.
             val ran = (awake - lastClock).coerceIn(0, MOST_BETWEEN_CLOCKS_MS)
