@@ -32,6 +32,8 @@ dependencies {
     api(libs.compose.foundation)
     // Android's own pull to refresh, which Page uses, comes with Material.
     implementation(libs.compose.material3)
+    // The idea board picks a picture with Android's own photo picker.
+    implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.window)
     implementation(libs.kotlinx.coroutines.android)

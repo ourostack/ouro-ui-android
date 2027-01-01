@@ -311,9 +311,7 @@ class OuroIdeas(
     }
 
     /** Runs [work] so that it outlives the screen it was pressed on. */
-    internal fun launch(work: suspend OuroIdeas.() -> Unit) {
-        scope.launch { work() }
-    }
+    internal fun launch(work: suspend OuroIdeas.() -> Unit): Job = scope.launch { work() }
 
     // ---- What the screens show
 
@@ -989,6 +987,6 @@ private suspend fun <T> asked(call: suspend () -> T): T = try {
     throw IOException("The call was cut off.", e)
 }
 
-private fun Exception.unlessCancelled() {
+internal fun Exception.unlessCancelled() {
     if (this is CancellationException) throw this
 }
