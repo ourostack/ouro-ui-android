@@ -44,6 +44,9 @@ internal class HostStore(
     private val syncFolder: (File) -> Unit = {},
 ) {
     private val files = File(data, "files")
+
+    /** Each file's path, under the same name as the file. That name is a hash, which doesn't give the path back. */
+    private val paths = File(data, "paths")
     private val settings = File(data, "settings")
     private val keys = File(control, "keys")
     private val making = File(control, "making")
@@ -59,7 +62,7 @@ internal class HostStore(
     private var lock: FileLock? = null
 
     init {
-        for (folder in listOf(files, settings, keys, making, arriving, inbox)) folder.mkdirs()
+        for (folder in listOf(files, paths, settings, keys, making, arriving, inbox)) folder.mkdirs()
     }
 
     // ---- The lock
@@ -124,17 +127,31 @@ internal class HostStore(
 
     // ---- Files, settings and keys
 
-    fun readFile(path: String): ByteArray = readWhole(fileAt(path))
+    fun readFile(path: String): ByteArray = readWhole(fileAt(path)).also {
+        // A version from before files could be listed kept no path. A phone with no room for it can still read the file.
+        synchronized(this) { if (lock != null) runCatching { keepPath(path) } }
+    }
 
-    fun writeFile(path: String, bytes: ByteArray, save: Save) = write(fileAt(path), bytes, save)
+    fun writeFile(path: String, bytes: ByteArray, save: Save) = write(fileAt(path), bytes, save) { keepPath(path) }
 
-    fun deleteFile(path: String, save: Save) {
-        val file = fileAt(path)
-        land(save) {
-            if (!file.exists()) throw JobFailed("missing")
-            if (!file.delete()) throw JobFailed("refused")
-            syncFolder(files)
-        }
+    fun deleteFile(path: String, save: Save) = delete(fileAt(path), save) { File(paths, nameFor(path)).delete() }
+
+    /** The path is there before its file is, so a process that ends between the two leaves no file without one. */
+    private fun keepPath(path: String) {
+        val kept = File(paths, nameFor(path))
+        if (!kept.exists()) move(prepare(making, path.toByteArray(), sync = true), kept)
+    }
+
+    /** The name of every file straight inside [folder]. It is all of them or a failure, never a part. */
+    @Synchronized
+    fun listFiles(folder: String): List<String> {
+        val saved = files.list() ?: throw IOException("the files can't be listed")
+        val start = if (folder.isEmpty() || folder.endsWith('/')) folder else "$folder/"
+        return saved.map { name ->
+            val kept = File(paths, name)
+            if (!kept.exists()) throw JobFailed("unsupported")
+            kept.readText().also { if (nameFor(it) != name) throw JobFailed("damaged") }
+        }.filter { it.startsWith(start) }.map { it.removePrefix(start) }.filter { it.isNotEmpty() && '/' !in it }
     }
 
     fun readSetting(key: String): Any? {
@@ -147,24 +164,36 @@ internal class HostStore(
     fun writeSetting(key: String, value: Any?, save: Save) =
         write(File(settings, "${nameFor(key)}.json"), ComposedJson.stringify(mapOf("key" to key, "value" to value)).toByteArray(), save)
 
+    fun deleteSetting(key: String, save: Save) = delete(File(settings, "${nameFor(key)}.json"), save)
+
     fun readKey(key: String): ByteArray = vault.open(key, readWhole(File(keys, nameFor(key))))
 
     fun writeKey(key: String, bytes: ByteArray, save: Save) = write(File(keys, nameFor(key)), vault.seal(key, bytes), save)
+
+    fun deleteKey(key: String, save: Save) = delete(File(keys, nameFor(key)), save)
 
     private fun readWhole(file: File): ByteArray {
         if (!file.exists()) throw JobFailed("missing")
         return file.readBytes()
     }
 
-    private fun write(target: File, bytes: ByteArray, save: Save) {
+    private fun write(target: File, bytes: ByteArray, save: Save, before: () -> Unit = {}) {
         val made = prepare(making, bytes, sync = true)
         try {
             land(save) {
+                before()
                 move(made, target)
             }
         } finally {
             made.delete()
         }
+    }
+
+    private fun delete(target: File, save: Save, after: () -> Unit = {}) = land(save) {
+        if (!target.exists()) throw JobFailed("missing")
+        if (!target.delete()) throw JobFailed("refused")
+        syncFolder(target.parentFile!!)
+        after()
     }
 
     /** A save's last step, and the only one that changes the store. */

@@ -53,7 +53,7 @@ class HostCasesTest {
     @Test
     fun bytesAreRefusedWhereNoFieldHoldsThem() {
         fun answered(value: Any?, kind: String? = null) = HostMessages.messageProblems(
-            mapOf("v" to 2L, "now" to 1L, "type" to "answer", "id" to "a", "result" to mapOf("ok" to true, "value" to value)),
+            mapOf("v" to 3L, "now" to 1L, "type" to "answer", "id" to "a", "result" to mapOf("ok" to true, "value" to value)),
             kind?.let { mapOf("id" to "a", "kind" to it) },
         )
         val some = byteArrayOf(1)
@@ -61,9 +61,9 @@ class HostCasesTest {
         assertEquals(emptyList<String>(), answered(mapOf("body" to some)))
         assertTrue(answered(mapOf("other" to some)).isNotEmpty())
         for (kind in listOf("App.photo", "action", "setting-read")) assertTrue(kind, answered(some, kind).isNotEmpty())
-        assertTrue(HostMessages.replyProblems(mapOf("v" to 2L, "say" to some)).isNotEmpty())
-        assertTrue(HostMessages.replyProblems(mapOf("v" to 2L, "jobs" to listOf(mapOf("id" to "a", "kind" to "App.photo", "input" to some)))).isNotEmpty())
-        fun event(value: Json) = HostMessages.messageProblems(mapOf("v" to 2L, "now" to 1L, "type" to "event", "id" to "a", "event" to "change", "value" to value))
+        assertTrue(HostMessages.replyProblems(mapOf("v" to 3L, "say" to some)).isNotEmpty())
+        assertTrue(HostMessages.replyProblems(mapOf("v" to 3L, "jobs" to listOf(mapOf("id" to "a", "kind" to "App.photo", "input" to some)))).isNotEmpty())
+        fun event(value: Json) = HostMessages.messageProblems(mapOf("v" to 3L, "now" to 1L, "type" to "event", "id" to "a", "event" to "change", "value" to value))
         for (edit in listOf(emptyMap(), mapOf("edit" to 1L))) {
             for (value in listOf(some, mapOf("in" to some), listOf(some))) assertTrue("$edit $value", event(edit + ("value" to value)).isNotEmpty())
             for (value in listOf("words", mapOf("in" to 1L), listOf(true))) assertEquals(emptyList<String>(), event(edit + ("value" to value)))
@@ -89,10 +89,10 @@ class HostCasesTest {
         val steps = (case["steps"] as List<*>).map { obj(obj(it)["input"]) }
         steps.take(4).forEach { host.step(input(it)) }
         val note = mapOf("id" to "words", "component" to "Screen.Button", "props" to mapOf("label" to "Note"), "children" to emptyList<Any?>())
-        val sent = host.step(input(steps[4] + ("reply" to mapOf("v" to 2L, "tree" to note)))).map(::visible).last()
+        val sent = host.step(input(steps[4] + ("reply" to mapOf("v" to 3L, "tree" to note)))).map(::visible).last()
         assertEquals("send", sent["type"])
         assertEquals(mapOf("text" to "milk", "edit" to 1L), obj(sent["message"])["value"])
-        assertEquals("once", listOf("refuse-event"), (host.step(input(steps[3])) + host.step(input(steps[4] + ("reply" to mapOf("v" to 2L))))).map { visible(it)["type"] })
+        assertEquals("once", listOf("refuse-event"), (host.step(input(steps[3])) + host.step(input(steps[4] + ("reply" to mapOf("v" to 3L))))).map { visible(it)["type"] })
     }
 
     @Test

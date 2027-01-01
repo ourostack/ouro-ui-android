@@ -11,11 +11,13 @@ internal typealias Json = Map<String, Any?>
 
 private const val MAX_SAFE = 9_007_199_254_740_991L
 private const val MAX_LEVELS = 100
+private val HTTPS_LINK = Regex("""https://[^\s/?#]+\S*""")
 
 internal object HostMessages {
-    const val VERSION = 2L
+    const val VERSION = 3L
     val JOB_ERRORS = listOf("missing", "damaged", "locked", "offline", "refused", "timed-out", "cancelled", "unsupported")
     private val STORE_ERRORS = JOB_ERRORS - "offline"
+    private val SEND_ERRORS = listOf("refused", "timed-out", "cancelled", "unsupported")
 
     /** The failures each kind may answer with. An app's own kinds may answer with any. */
     val ERRORS_BY_KIND: Map<String, List<String>> = mapOf(
@@ -23,12 +25,17 @@ internal object HostMessages {
         "file-read" to STORE_ERRORS,
         "file-write" to STORE_ERRORS,
         "file-delete" to STORE_ERRORS - "damaged",
+        "file-list" to STORE_ERRORS - "missing",
         "setting-read" to STORE_ERRORS,
         "setting-write" to STORE_ERRORS,
+        "setting-delete" to STORE_ERRORS - "damaged",
         "key-read" to STORE_ERRORS,
         "key-write" to STORE_ERRORS,
+        "key-delete" to STORE_ERRORS - "damaged",
         "random" to listOf("refused", "timed-out", "cancelled", "unsupported"),
         "action" to JOB_ERRORS,
+        "share" to SEND_ERRORS,
+        "compose" to SEND_ERRORS,
     )
 
     /** The field of a job's input that holds bytes. Any other number a job holds is only a number. */
@@ -69,7 +76,10 @@ internal object HostMessages {
     }
 
     /** The jobs that change the store. */
-    val STORE_JOBS = setOf("file-write", "file-delete", "setting-write", "key-write")
+    val STORE_JOBS = setOf("file-write", "file-delete", "setting-write", "setting-delete", "key-write", "key-delete")
+
+    /** The jobs that put a page of the system's over the app. One runs at a time, and only while the app's own screen is in front. */
+    val FRONT_JOBS = setOf("share", "compose")
 
     /** Problems in a message to the brain. With [job], an answer is checked against the job it answers too. */
     fun messageProblems(value: Any?, job: Json? = null): List<String> {
@@ -225,10 +235,34 @@ private val answerValue: Check = { v, at, p ->
 }
 
 private val network = oneOf(listOf("online", "offline"))
-private val device = shape(mapOf("timeZone" to text, "language" to text, "network" to network, "textSize" to positive, "reducedMotion" to bool))
+private val offset = check("expected whole offset seconds within a day") { v -> HostMessages.whole(v)?.let { it in -86_399L..86_399L } == true }
+private val timeZoneFields = shape(
+    mapOf("name" to text, "from" to time, "until" to time, "offsetSeconds" to offset, "transitions" to array(shape(mapOf("at" to time, "offsetSeconds" to offset)))),
+)
+private val timeZone: Check = { v, at, p ->
+    timeZoneFields(v, at, p)
+    val zone = HostMessages.obj(v)
+    val from = HostMessages.whole(zone?.get("from"))
+    val until = HostMessages.whole(zone?.get("until"))
+    if (from != null && until != null) {
+        if (from >= until) p.add(at, "from must be before until")
+        var previous = from
+        (zone?.get("transitions") as? List<*>)?.forEachIndexed { i, x ->
+            val moment = HostMessages.whole(HostMessages.obj(x)?.get("at")) ?: return@forEachIndexed
+            if (moment <= previous || moment >= until) p.add("$at.transitions[$i].at", "must be ordered strictly inside the interval")
+            previous = moment
+        }
+    }
+}
+private val firstDayOfWeek = check("expected a weekday from 1 to 7") { v -> HostMessages.whole(v)?.let { it in 1..7 } == true }
+private val device = shape(
+    mapOf("timeZone" to timeZone, "firstDayOfWeek" to firstDayOfWeek, "language" to text, "network" to network, "textSize" to positive, "reducedMotion" to bool),
+    mapOf("foldedShut" to bool),
+)
 private val ENVELOPE: Map<String, Check> = mapOf("v" to version, "now" to time)
 private val CHANGES: Map<Any?, Check> = mapOf(
-    "link" to text, "push" to json, "timeZone" to text, "language" to text, "network" to network, "textSize" to positive, "reducedMotion" to bool,
+    "link" to text, "push" to json, "timeZone" to timeZone, "firstDayOfWeek" to firstDayOfWeek, "language" to text,
+    "network" to network, "textSize" to positive, "reducedMotion" to bool, "foldedShut" to bool,
 )
 private val result: Check = { v, at, p ->
     when (HostMessages.obj(v)?.get("ok")) {
@@ -251,29 +285,52 @@ private val request: Check = { v, at, p ->
     val o = HostMessages.obj(v)
     if (o?.get("retryable") == true && !o.containsKey("idempotencyKey")) p.add("$at.idempotencyKey", "required for a retryable request")
 }
+private val httpsLink = check("expected a whole https address") { it is String && HTTPS_LINK.matches(it) }
+private val shareFields = shape(emptyMap(), mapOf("text" to text, "url" to httpsLink, "subject" to text))
+private val share: Check = { v, at, p ->
+    shareFields(v, at, p)
+    val o = HostMessages.obj(v)
+    if (o != null && !o.containsKey("text") && !o.containsKey("url")) p.add(at, "expected text, url or both")
+}
 private val INPUTS: Map<Any?, Check> = mapOf(
     "request" to request,
     "file-read" to shape(mapOf("path" to text)),
     "file-write" to shape(mapOf("path" to text, "bytes" to bytes)),
     "file-delete" to shape(mapOf("path" to text)),
+    "file-list" to shape(mapOf("folder" to string)),
     "setting-read" to shape(mapOf("key" to text)),
     "setting-write" to shape(mapOf("key" to text, "value" to json)),
+    "setting-delete" to shape(mapOf("key" to text)),
     "key-read" to shape(mapOf("key" to text)),
     "key-write" to shape(mapOf("key" to text, "bytes" to bytes)),
+    "key-delete" to shape(mapOf("key" to text)),
     "random" to shape(mapOf("count" to count)),
     "action" to shape(mapOf("name" to text, "input" to json)),
+    "share" to share,
+    "compose" to shape(mapOf("text" to text), mapOf("to" to text, "subject" to text)),
 )
+private val fileName = check("expected a file's name, without its folder") { it is String && it.isNotEmpty() && '/' !in it }
+private val fileNames: Check = { v, at, p ->
+    array(fileName)(v, at, p)
+    if (v is List<*> && v.toSet().size != v.size) p.add(at, "duplicate name")
+}
+private val sendOutcome = oneOf(listOf("sent", "closed", "unknown"))
 private val RESULTS: Map<String, Check> = mapOf(
     "request" to shape(mapOf("status" to status, "headers" to headers, "body" to bytes)),
     "file-read" to bytes,
     "file-write" to nothing,
     "file-delete" to nothing,
+    "file-list" to fileNames,
     "setting-read" to json,
     "setting-write" to nothing,
+    "setting-delete" to nothing,
     "key-read" to bytes,
     "key-write" to nothing,
+    "key-delete" to nothing,
     "random" to bytes,
     "action" to json,
+    "share" to sendOutcome,
+    "compose" to sendOutcome,
 )
 private val jobShape: Check = { v, at, p ->
     val input = INPUTS[HostMessages.obj(v)?.get("kind")] ?: json

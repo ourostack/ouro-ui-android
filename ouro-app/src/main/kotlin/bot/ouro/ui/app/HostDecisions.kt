@@ -23,6 +23,7 @@ internal class HostDecisions(private val screen: ScreenRules) {
     private class OpenJob(val job: Json, val generation: Int, var state: JobState, val holdsLock: Boolean) {
         val id get() = job["id"] as String
         val isSave get() = job["kind"] in HostMessages.STORE_JOBS
+        val opensPage get() = job["kind"] in HostMessages.FRONT_JOBS
         val finishes get() = job["finish"] == true
         val runs get() = state == JobState.Running || state == JobState.Finishing
     }
@@ -600,7 +601,7 @@ internal class HostDecisions(private val screen: ScreenRules) {
 
         if (closing) {
             // Nobody is left to hear an answer.
-            for (item in jobs) if (item.state == JobState.Running && !item.finishes && !item.isSave) cancel(item, null)
+            for (item in jobs) if (item.state == JobState.Running && (!item.finishes || item.opensPage) && !item.isSave) cancel(item, null)
             emptyQueue()
         }
     }
@@ -633,6 +634,7 @@ internal class HostDecisions(private val screen: ScreenRules) {
         jobs += item
         val refusal = when {
             kind !in HostMessages.ERRORS_BY_KIND && !(kind.startsWith("App.") && kind in capabilities) -> "unsupported"
+            item.opensPage && (!inForeground || inUsePage || jobs.any { it.state == JobState.Running && it.opensPage }) -> "refused"
             isSave && lock != LockState.Held -> "locked"
             closing && !item.finishes && !isSave -> "cancelled"
             else -> null

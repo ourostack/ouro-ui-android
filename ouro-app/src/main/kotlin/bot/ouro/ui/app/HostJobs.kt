@@ -18,7 +18,7 @@ internal fun interface Requests {
     fun send(input: Json, stopWith: (() -> Unit) -> Unit): Json
 }
 
-/** One of an app's own jobs. It counts [asking] up while it waits for the person, and down again after. */
+/** One of an app's own jobs, or one of core's that only an app with a window can do. It counts [asking] up while it waits for the person, and down again after. */
 internal fun interface AppJob {
     suspend fun run(input: Any?, asking: MutableStateFlow<Int>): Any?
 }
@@ -27,7 +27,7 @@ internal fun interface AppJob {
  * Does the jobs a brain asks for, each inside its own time limit. Only the host's loop calls [start], [cancel] and [ended].
  *
  * Jobs on the same file, setting or key run one after another in the order they were asked for, so the last save wins and
- * a read sees the save before it. A job's time runs from its own turn.
+ * a read sees the save before it. A list of files has its turn among the jobs on every file. A job's time runs from its own turn.
  */
 internal class HostJobs(
     private val scope: CoroutineScope,
@@ -57,7 +57,7 @@ internal class HostJobs(
     private val running = HashMap<Pair<Int, String>, Running>()
 
     /** What the next job on each file, setting or key waits for. */
-    private val turns = HashMap<Any, List<CompletableDeferred<Unit>>>()
+    private val turns = HashMap<Turn, List<CompletableDeferred<Unit>>>()
 
     /** What a brain may ask of this app. */
     val capabilities: List<String> = (LIMITS.keys - (if (action == null) setOf("action") else emptySet())).toList() + appJobs.keys
@@ -68,7 +68,7 @@ internal class HostJobs(
         val kind = job["kind"] as String
         val turn = turnOf(kind, job["input"])
         val item = Running(Save(), origin)
-        val before = turn?.let { turns[it] }.orEmpty().filter { !it.isCompleted }
+        val before = turn?.let(::before).orEmpty().filter { !it.isCompleted }
         running[generation to id] = item
         val work = scope.launch(work) {
             before.forEach { it.await() }
@@ -127,7 +127,7 @@ internal class HostJobs(
         val reason = when {
             failure is JobFailed -> failure.reason
             kind in appJobs -> "refused"
-            else -> HostStore.reasonFor(failure, reading = kind.endsWith("-read"))
+            else -> HostStore.reasonFor(failure, reading = kind.endsWith("-read") || kind == "file-list")
         }
         mapOf("ok" to false, "error" to reason)
     }
@@ -145,10 +145,13 @@ internal class HostJobs(
             "file-read" -> store.readFile(text("path"))
             "file-write" -> nothing { store.writeFile(text("path"), bytes(), item.save) }
             "file-delete" -> nothing { store.deleteFile(text("path"), item.save) }
+            "file-list" -> store.listFiles(text("folder"))
             "setting-read" -> store.readSetting(text("key"))
             "setting-write" -> nothing { store.writeSetting(text("key"), fields["value"], item.save) }
+            "setting-delete" -> nothing { store.deleteSetting(text("key"), item.save) }
             "key-read" -> store.readKey(text("key"))
             "key-write" -> nothing { store.writeKey(text("key"), bytes(), item.save) }
+            "key-delete" -> nothing { store.deleteKey(text("key"), item.save) }
             "random" -> {
                 val count = HostMessages.whole(fields["count"])!!
                 if (count > MOST_RANDOM_BYTES) throw JobFailed("refused")
@@ -161,15 +164,25 @@ internal class HostJobs(
 
     private inline fun nothing(save: () -> Unit): Any? { save(); return null }
 
-    private fun turnOf(kind: String, input: Any?): Any? {
+    /** One file, setting or key, or with no [name] all the files. */
+    private data class Turn(val of: String, val name: Any?)
+
+    private fun turnOf(kind: String, input: Any?): Turn? {
         val fields = HostMessages.obj(input) ?: return null
         return when {
-            kind.startsWith("file-") -> "file" to fields["path"]
-            kind.startsWith("setting-") -> "setting" to fields["key"]
-            kind.startsWith("key-") -> "key" to fields["key"]
+            kind == "file-list" -> ALL_FILES
+            kind.startsWith("file-") -> Turn("file", fields["path"])
+            kind.startsWith("setting-") -> Turn("setting", fields["key"])
+            kind.startsWith("key-") -> Turn("key", fields["key"])
             else -> null
         }
     }
+
+    private fun before(turn: Turn) = when {
+        turn == ALL_FILES -> turns.filterKeys { it.of == "file" }.values.flatten()
+        turn.of == "file" -> turns[turn].orEmpty() + turns[ALL_FILES].orEmpty()
+        else -> turns[turn].orEmpty()
+    }.distinct()
 
     companion object {
         /** In milliseconds. The web kit's numbers, so an app sees the same limits on both. */
@@ -178,13 +191,17 @@ internal class HostJobs(
             "file-read" to 10_000L,
             "file-write" to 30_000L,
             "file-delete" to 10_000L,
+            "file-list" to 10_000L,
             "setting-read" to 10_000L,
             "setting-write" to 10_000L,
+            "setting-delete" to 10_000L,
             "key-read" to 10_000L,
             "key-write" to 10_000L,
+            "key-delete" to 10_000L,
             "random" to 10_000L,
             "action" to 30_000L,
         )
+        private val ALL_FILES = Turn("file", null)
         private const val APP_JOB_LIMIT = 30_000L
         private const val MOST_RANDOM_BYTES = 1_048_576L
     }

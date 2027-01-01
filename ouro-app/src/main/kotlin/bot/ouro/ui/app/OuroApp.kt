@@ -1,12 +1,16 @@
 package bot.ouro.ui.app
 
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContract
+import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 import bot.ouro.ui.actions.OuroPressOrigin
 import bot.ouro.ui.hx.ScreenPartRenderer
 import bot.ouro.ui.hx.composed.ComposedJson
@@ -20,6 +24,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -28,6 +33,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * A preview: an app whose rules are shared code. It runs the [brain], gives it what happens, does its jobs and keeps its
@@ -235,13 +241,59 @@ internal class StoreHost private constructor(private val context: Context, priva
         }
     }
 
+    /**
+     * Opens one of the system's pages over the app, and ends once it has gone. Android says nothing of what the person did
+     * there: it gives the same empty answer for a page they closed and for one they sent from. Called on the main thread.
+     */
+    private suspend fun show(page: Intent) {
+        val wasGone = try {
+            ask(SystemPage(main), page)
+        } catch (_: ActivityNotFoundException) {
+            throw JobFailed("unsupported")
+        }
+        if (wasGone) return
+        // An app that opens in a task of its own is answered for at once, while its page is still to come.
+        withTimeoutOrNull(OPENING_MS) { while (isInFront()) delay(50) }
+        while (open.value.isNotEmpty() && !isInFront()) delay(250)
+    }
+
+    private fun isInFront() = open.value.values.any { it?.lifecycle?.currentState == Lifecycle.State.RESUMED }
+
+    /** Gives back whether the window that asked had left the front before its answer came. */
+    private class SystemPage(private val main: Handler) : ActivityResultContract<Intent, Boolean>() {
+        private var wasGone = false
+
+        override fun createIntent(context: Context, input: Intent): Intent {
+            (context as LifecycleOwner).lifecycle.addObserver(object : DefaultLifecycleObserver {
+                override fun onPause(owner: LifecycleOwner) {
+                    owner.lifecycle.removeObserver(this)
+                    // Android also pauses a window for as long as it hands it an early answer. That one is over before this runs.
+                    main.post { wasGone = true }
+                }
+            })
+            return input
+        }
+
+        override fun parseResult(resultCode: Int, intent: Intent?) = wasGone
+    }
+
+    private fun sends(page: (Json) -> Intent) = AppJob { input, asking ->
+        asking.update { it + 1 }
+        try {
+            named { withContext(Dispatchers.Main) { show(page(HostMessages.obj(input)!!)) } }
+        } finally {
+            asking.update { it - 1 }
+        }
+        "unknown"
+    }
+
     private data class Window(val activity: ComponentActivity?)
 
     private fun make(setup: OuroApp.Setup): HostRuntime {
         val files = openStore(context, store)
         val jobs = setup.jobs.mapValues { (_, run) ->
             AppJob { input, asking -> named { plain(OuroAppJobScope(this, asking).run(input)) } }
-        }
+        } + mapOf("share" to sends(SendPages::share), "compose" to sends(SendPages::compose))
         val action = setup.actions?.let { run ->
             val act: suspend (String, Any?, String?) -> Any? = { id, input, origin -> named { plain(run(id, input, OuroPressOrigin.of(origin))) } }
             act
@@ -270,6 +322,9 @@ internal class StoreHost private constructor(private val context: Context, priva
 
     companion object {
         private const val TURNING_MS = 700L
+
+        /** Longer than another app takes to come over this one. */
+        private const val OPENING_MS = 2_000L
         private val hosts = HashMap<String, StoreHost>()
 
         fun of(context: Context, store: String): StoreHost = synchronized(hosts) {

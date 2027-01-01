@@ -2,8 +2,11 @@
 // show, such as a turned phone, back, one of the system's own screens, a second process and the Keystore.
 package bot.ouro.ui.app
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.MailTo
 import android.net.Uri
 import android.os.Process
 import androidx.activity.result.contract.ActivityResultContract
@@ -335,6 +338,94 @@ class OuroAppTest {
             val why = runBlocking { withTimeout(10_000) { ended.await() } }
             assertEquals(OuroJobFailure.Cancelled, (why as? OuroJobFailed)?.reason)
             AnswerActivity.answer("too late")
+        }
+    }
+
+    // ---- Sending something
+
+    private val answers = AtomicInteger()
+
+    /** An app whose one button asks for [kind], and whose screen counts the answers. */
+    private fun sends(kind: String, input: Json) {
+        var asked = 0
+        app { m ->
+            when (m["type"]) {
+                "start" -> reply("tree" to button("send", "Send"))
+                "event" -> reply("jobs" to listOf(job("send-${++asked}", kind, input)))
+                "answer" -> HostMessages.obj(m["result"])!!.let { answers.incrementAndGet(); reply("tree" to button("send", "$asked ${it["value"] ?: it["error"]}")) }
+                else -> reply()
+            }
+        }
+    }
+
+    private fun with(sender: Class<out SendingActivity>, what: () -> Unit) {
+        val name = ComponentName(context, sender)
+        fun turn(state: Int) = context.packageManager.setComponentEnabledSetting(name, state, PackageManager.DONT_KILL_APP)
+        SendingActivity.current = null
+        turn(PackageManager.COMPONENT_ENABLED_STATE_ENABLED)
+        try {
+            what()
+        } finally {
+            turn(PackageManager.COMPONENT_ENABLED_STATE_DISABLED)
+        }
+    }
+
+    @Test fun a_share_sheet_opens_and_once_it_is_closed_so_can_the_next() {
+        sends("share", mapOf("text" to "Have a look", "url" to "https://example.com/a?b=c"))
+        open().use { window ->
+            lateinit var activity: TestActivity
+            window.onActivity { activity = it }
+            fun covered() = activity.lifecycle.currentState != Lifecycle.State.RESUMED
+            var button = "Send"
+            for (time in 1..2) {
+                see(button).click()
+                soon("sheet $time opens", ::covered)
+                // The sheet itself, or back would be this app's.
+                Thread.sleep(2_000)
+                phone.pressBack()
+                button = "$time unknown"
+                see(button)
+                assertFalse(covered())
+            }
+        }
+        assertEquals(emptyList<OuroAppProblem>(), problems)
+    }
+
+    @Test fun a_text_opens_written_and_ends_when_the_person_comes_back() = with(TextsActivity::class.java) {
+        sends("compose", mapOf("to" to "+44 20 7946 0000", "text" to "See you at 5 & bring?"))
+        open().use {
+            see("Send").click()
+            soon("the texts open") { SendingActivity.current != null }
+            val page = SendingActivity.current!!
+            assertEquals("+44 20 7946 0000", page.intent.data!!.schemeSpecificPart)
+            assertEquals("See you at 5 & bring?", page.intent.getStringExtra("sms_body"))
+            page.runOnUiThread(page::finish)
+            see("1 unknown")
+        }
+        assertEquals(emptyList<OuroAppProblem>(), problems)
+    }
+
+    @Test fun an_email_in_a_task_of_its_own_ends_when_the_person_comes_back_and_not_before() = with(MailActivity::class.java) {
+        sends("compose", mapOf("to" to "a@example.com", "subject" to "Hi & bye", "text" to "One\nTwo"))
+        open().use {
+            see("Send").click()
+            soon("the email opens") { SendingActivity.current != null }
+            val page = SendingActivity.current!!
+            val email = MailTo.parse(page.intent.dataString!!)
+            assertEquals(listOf("a@example.com", "Hi & bye", "One\r\nTwo"), listOf(email.to, email.subject, email.body))
+            Thread.sleep(3_000)
+            assertEquals("the brain has no answer yet", 0, answers.get())
+            page.runOnUiThread(page::finish)
+            see("1 unknown")
+        }
+        assertEquals(emptyList<OuroAppProblem>(), problems)
+    }
+
+    @Test fun with_no_app_to_send_with_a_text_or_email_is_unsupported() {
+        sends("compose", mapOf("to" to "a@example.com", "text" to "Hi"))
+        open().use {
+            see("Send").click()
+            see("1 unsupported")
         }
     }
 
