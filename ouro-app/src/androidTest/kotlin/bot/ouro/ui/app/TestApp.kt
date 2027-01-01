@@ -62,20 +62,17 @@ class AnswerActivity : ComponentActivity() {
     }
 }
 
-/** An app a person sends with, which the test closes. */
-abstract class SendingActivity : ComponentActivity() {
+/** An email app, which the test closes. */
+class MailActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         current = this
     }
 
     companion object {
-        @Volatile var current: SendingActivity? = null
+        @Volatile var current: MailActivity? = null
     }
 }
-
-class TextsActivity : SendingActivity()
-class MailActivity : SendingActivity()
 
 /** A second process of this app, with an [OuroApp] of its own on the same store. The test asks it things from the first. */
 class OtherProcess : ContentProvider() {

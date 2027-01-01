@@ -2,11 +2,11 @@
 // show, such as a turned phone, back, one of the system's own screens, a second process and the Keystore.
 package bot.ouro.ui.app
 
+import android.app.Instrumentation
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.MailTo
 import android.net.Uri
 import android.os.Process
 import androidx.activity.result.contract.ActivityResultContract
@@ -16,6 +16,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.core.net.MailTo
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -358,10 +359,10 @@ class OuroAppTest {
         }
     }
 
-    private fun with(sender: Class<out SendingActivity>, what: () -> Unit) {
-        val name = ComponentName(context, sender)
+    private fun withAnEmailApp(what: () -> Unit) {
+        val name = ComponentName(context, MailActivity::class.java)
         fun turn(state: Int) = context.packageManager.setComponentEnabledSetting(name, state, PackageManager.DONT_KILL_APP)
-        SendingActivity.current = null
+        MailActivity.current = null
         turn(PackageManager.COMPONENT_ENABLED_STATE_ENABLED)
         try {
             what()
@@ -391,26 +392,40 @@ class OuroAppTest {
         assertEquals(emptyList<OuroAppProblem>(), problems)
     }
 
-    @Test fun a_text_opens_written_and_ends_when_the_person_comes_back() = with(TextsActivity::class.java) {
-        sends("compose", mapOf("to" to "+44 20 7946 0000", "text" to "See you at 5 & bring?"))
-        open().use {
-            see("Send").click()
-            soon("the texts open") { SendingActivity.current != null }
-            val page = SendingActivity.current!!
-            assertEquals("+44 20 7946 0000", page.intent.data!!.schemeSpecificPart)
-            assertEquals("See you at 5 & bring?", page.intent.getStringExtra("sms_body"))
-            page.runOnUiThread(page::finish)
-            see("1 unknown")
+    @Test fun a_text_goes_written_to_the_phones_texting_app_and_ends_when_the_person_comes_back() {
+        val opened = CompletableDeferred<Intent>()
+        // It only looks: the phone's own texting app opens.
+        val looks = object : Instrumentation.ActivityMonitor() {
+            override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? {
+                if (intent.action == Intent.ACTION_SENDTO) opened.complete(intent)
+                return null
+            }
+        }
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.addMonitor(looks)
+        try {
+            sends("compose", mapOf("to" to "+44 20 7946 0000", "text" to "See you at 5 & bring?"))
+            open().use {
+                see("Send").click()
+                val page = runBlocking { withTimeout(20_000) { opened.await() } }
+                assertEquals("+44 20 7946 0000", page.data!!.schemeSpecificPart)
+                assertEquals("See you at 5 & bring?", page.getStringExtra("sms_body"))
+                // A test image's texting app can close itself.
+                if (phone.wait(Until.hasObject(By.text("1 unknown")), 5_000) != true) phone.pressBack()
+                see("1 unknown")
+            }
+        } finally {
+            instrumentation.removeMonitor(looks)
         }
         assertEquals(emptyList<OuroAppProblem>(), problems)
     }
 
-    @Test fun an_email_in_a_task_of_its_own_ends_when_the_person_comes_back_and_not_before() = with(MailActivity::class.java) {
+    @Test fun an_email_in_a_task_of_its_own_ends_when_the_person_comes_back_and_not_before() = withAnEmailApp {
         sends("compose", mapOf("to" to "a@example.com", "subject" to "Hi & bye", "text" to "One\nTwo"))
         open().use {
             see("Send").click()
-            soon("the email opens") { SendingActivity.current != null }
-            val page = SendingActivity.current!!
+            soon("the email opens") { MailActivity.current != null }
+            val page = MailActivity.current!!
             val email = MailTo.parse(page.intent.dataString!!)
             assertEquals(listOf("a@example.com", "Hi & bye", "One\r\nTwo"), listOf(email.to, email.subject, email.body))
             Thread.sleep(3_000)

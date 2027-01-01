@@ -10,19 +10,7 @@
             android:name="bot.ouro.ui.app.AnswerActivity"
             android:exported="false"
             android:theme="@android:style/Theme.Material.NoActionBar" />
-        <!-- Apps a person sends with. A test turns one on, so that the others find none. -->
-        <activity
-            android:name="bot.ouro.ui.app.TextsActivity"
-            android:enabled="false"
-            android:exported="true"
-            android:theme="@android:style/Theme.Material.NoActionBar">
-            <intent-filter>
-                <action android:name="android.intent.action.SENDTO" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:scheme="smsto" />
-            </intent-filter>
-        </activity>
-        <!-- In a task of its own, as many are, so Android answers for it before it shows. -->
+        <!-- An email app, which one test turns on so that the others find none. It is in a task of its own, as many are, so Android answers for it before it shows. -->
         <activity
             android:name="bot.ouro.ui.app.MailActivity"
             android:enabled="false"
