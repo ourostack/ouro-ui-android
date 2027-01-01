@@ -1,5 +1,6 @@
 package bot.ouro.shop
 
+import android.view.KeyEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.input.InputMode
@@ -20,6 +21,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.test.platform.app.InstrumentationRegistry
@@ -125,6 +127,28 @@ class OuroScreenTest {
         assertTrue(pollAccessibilityAction("React", AccessibilityNodeInfo.ACTION_DISMISS).performAction(AccessibilityNodeInfo.ACTION_DISMISS))
         compose.onNodeWithTag("reaction-ring.window").assertDoesNotExist()
         assertEquals(3, calls.size)
+    }
+
+    @Test
+    fun a_page_is_refreshed_once_by_a_pull_a_key_and_an_accessibility_action() {
+        val calls = CopyOnWriteArrayList<Map<String, Any?>>()
+        val page = ComposedNode("today", "Screen.Page", mapOf("title" to "Today", "refreshable" to true, "refreshLabel" to "Look for new ones"), listOf(ComposedNode("maya", "Screen.Item", mapOf("title" to "Maya"), emptyList())))
+        compose.setContent { OuroTheme { OuroScreen(catalog, page, onEvent = { calls += it.message }) } }
+
+        compose.onNodeWithTag("page.scroll").performTouchInput { swipeDown(startY = 20f, endY = height * 0.8f) }
+        await { calls.size == 1 }
+        compose.onNodeWithText("Refreshing").assertDoesNotExist()
+
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_F5)
+        await { calls.size == 2 }
+        compose.onNodeWithText("Refreshing").assertDoesNotExist()
+
+        val title = pollAccessibilityAction("Today", AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS)
+        val refresh = title.actionList.single { it.label?.toString() == "Look for new ones" }
+        assertTrue(title.performAction(refresh.id))
+        await { calls.size == 3 }
+
+        assertEquals(listOf("pointer", "keyboard", "assistive-technology").map { mapOf("id" to "today", "event" to "refresh", "origin" to it) }, calls.toList())
     }
 
     @Test

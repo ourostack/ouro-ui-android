@@ -23,6 +23,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.IntrinsicMeasurable
 import androidx.compose.ui.layout.IntrinsicMeasureScope
@@ -87,11 +90,13 @@ fun OuroItem(
         }
     }
     val inOutline = place?.outlined == true
+    // On a page whose rows run from side to side, a plain row's colour reaches the window's edges, and its words don't.
+    val sides = if (variant == OuroFrame.Plain && !inOutline) LocalPageColumn.current?.sides else null
     val shape = if (inOutline) RectangleShape else RoundedCornerShape(look.radius / 2)
     val y = if (size == OuroDensity.Sm) 8.dp else 12.dp
     val x = {
         when {
-            variant == OuroFrame.Outline || inOutline -> 16.dp
+            variant == OuroFrame.Outline || inOutline || sides != null -> 16.dp
             pressable || (place != null && place.pressable.intValue > 0) -> OuroPressInset
             else -> 0.dp
         }
@@ -104,7 +109,10 @@ fun OuroItem(
         "description" to OuroColor.hex(descriptionColor),
         "surface" to OuroColor.hex(surface),
     )
-    val frame = Modifier
+    val frame = if (sides != null) Modifier.drawBehind {
+        val left = sides.getLeft(this, layoutDirection).toFloat()
+        drawRect(surface, Offset(-left, 0f), Size(this.size.width + left + sides.getRight(this, layoutDirection), this.size.height))
+    } else Modifier
         .clip(shape)
         .background(surface, shape)
         .then(if (variant == OuroFrame.Outline && !inOutline) Modifier.border(1.dp, c.border, shape) else Modifier)
@@ -145,7 +153,7 @@ fun OuroItem(
             }
         },
         content = {
-            if (content != null) CompositionLocalProvider(LocalOuroContentColor provides titleColor) {
+            if (content != null) CompositionLocalProvider(LocalOuroContentColor provides titleColor, LocalPageColumn provides null) {
                 Column(Modifier.ownNode(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
             }
         },

@@ -114,6 +114,22 @@ class SnapshotTest {
     }
 
     @Test
+    @Config(qualifiers = "w411dp-h891dp-xxhdpi")
+    fun a_page_with_and_without_a_colour_of_its_own() {
+        var setting by mutableStateOf(LIGHT)
+        var fill by mutableStateOf<String?>(null)
+        val wrong = mutableListOf<Throwable>()
+        rule.setContent { Box(Modifier.testTag("page-gallery")) { PageGallery(setting, fill) } }
+        for ((name, color) in listOf("page" to null, "page-fill" to "#6b3f1d")) for (s in listOf(LIGHT, DARK, CONTRAST, CONTRAST_DARK, TEXT_200, NO_ANIMATIONS)) {
+            fill = color
+            setting = s
+            rule.waitForIdle()
+            runCatching { rule.onNodeWithTag("page-gallery").captureRoboImage("src/test/snapshots/$name-${s.id}.png") }.onFailure { wrong += it }
+        }
+        failWith(wrong)
+    }
+
+    @Test
     fun an_app_screens_fields_in_light_dark_contrast_and_large_text() {
         var setting by mutableStateOf(LIGHT)
         val wrong = mutableListOf<Throwable>()

@@ -14,6 +14,7 @@ data class ScreenCatalog(val components: Map<String, ScreenPart>, val screen: In
 object OuroScreenRules {
     private val builtins = setOf("constructor", "toString", "valueOf", "hasOwnProperty", "isPrototypeOf", "propertyIsEnumerable", "toLocaleString", "__proto__", "__defineGetter__", "__defineSetter__", "__lookupGetter__", "__lookupSetter__")
     private val localKinds = listOf("string", "strings", "children", "enum", "boolean", "level", "terms")
+    private val hex = Regex("#[0-9a-fA-F]{6}")
     private val origins = listOf("pointer", "keyboard", "assistive-technology")
 
     @Suppress("UNCHECKED_CAST")
@@ -57,7 +58,7 @@ object OuroScreenRules {
             out += localProblems(value, at)
             val spec = obj(value) ?: continue
             val props = obj(spec["props"]) ?: continue
-            unknown(spec, listOf("description", "props", "events", "namedBy", "covers", "exact", "slots", "showsOnly", "contentOnly", "alsoSpoken"), at)
+            unknown(spec, listOf("description", "props", "events", "namedBy", "covers", "exact", "slots", "showsOnly", "contentOnly", "colors", "alsoSpoken"), at)
             fun kindOf(key: Any?): Any? = if (key is String) field(field(props[key], "type"), "kind") else null
             for (key in listOf("disabled", "exact")) {
                 val type = obj(field(props[key], "type"))
@@ -75,7 +76,9 @@ object OuroScreenRules {
                 val known = only is String && (only in listOf("Screen.Button", "Screen.TextField", "Screen.Item", "Screen.Reaction", "Screen.ReactionRing") || all.containsKey(only))
                 if (!known || kindOf("children") != "children") out += "$at: contentOnly is the name of a screen part, one of core's or the app's own, such as Screen.Button, and it has a children prop."
             }
-            if (spec.containsKey("alsoSpoken") && !((spec["alsoSpoken"] as? List<*>)?.all { kindOf(it) == "string" && it != spec["namedBy"] && slots?.contains(it) != true } == true)) out += "$at: alsoSpoken lists string props that are neither namedBy nor a slot."
+            for (kind in listOf("colors", "alsoSpoken")) {
+                if (spec.containsKey(kind) && !((spec[kind] as? List<*>)?.all { kindOf(it) == "string" && it != spec["namedBy"] && slots?.contains(it) != true } == true)) out += "$at: $kind lists string props that are neither namedBy nor a slot."
+            }
             if (!spec.containsKey("events")) continue
             val events = obj(spec["events"])
             if (events == null) {
@@ -214,6 +217,24 @@ object OuroScreenRules {
         "events" to mapOf("press" to mapOf("description" to "A person pressed the row, not a control in it.")),
     )
 
+    private val page = mapOf(
+        "description" to "A whole screen: a bar with its title, and under it what it holds, which scrolls and can be refreshed. It is the root of its tree.",
+        "namedBy" to "title",
+        "colors" to listOf("fill"),
+        "alsoSpoken" to listOf("refreshLabel", "refreshingLabel"),
+        "props" to linkedMapOf(
+            "title" to screenProp("string", "The page's name, in the bar.", true),
+            "fill" to screenProp("string", "A colour of the app's own for the bar, such as #6b3f1d, the same in light and dark. The kit draws what is on it black or white, whichever reads better."),
+            "layout" to screenChoice("inset puts margins around the children and a gap between them; edge has neither, for rows that run from side to side.", "inset", "inset", "edge"),
+            "refreshable" to screenProp("boolean", "A person can ask for what's new, by pulling the page down or with the platform's other ways."),
+            "refreshing" to screenProp("boolean", "What's new is on its way, whoever asked. The page can still be used, and can't be refreshed again."),
+            "refreshLabel" to screenProp("string", "The name of the button or action that refreshes, when Refresh isn't right."),
+            "refreshingLabel" to screenProp("string", "What assistive technology says while it refreshes, when Refreshing isn't right."),
+            "children" to screenProp("children", "What it holds, from the top down, laid out as in a vertical Stack. A Heading in it is level 2 or 3, because the title is level 1."),
+        ),
+        "events" to mapOf("refresh" to mapOf("description" to "A person asked for what's new.")),
+    )
+
     private fun part(raw: Map<String, Any?>): ScreenPart {
         val props = obj(raw["props"]).orEmpty().mapValues { (_, v) ->
             val p = obj(v)!!
@@ -233,6 +254,7 @@ object OuroScreenRules {
         components["Screen.Item"] = part(item)
         components["Screen.Reaction"] = part(reaction)
         components["Screen.ReactionRing"] = part(reactionRing)
+        components["Screen.Page"] = part(page)
         for ((name, value) in parts) components[name] = part(obj(value)!!)
         return ScreenCatalog(components)
     }
@@ -266,6 +288,7 @@ object OuroScreenRules {
         val before = if (lastGood is ComposedNode && OuroComposed.tooNested(lastGood) != null) null else tree(lastGood)
         val problems = OuroComposed.validateScreenTree(ComposedCatalog("screen", catalog.components.mapValues { it.value.component }, emptyMap()), root, lastGood = before).toMutableList()
         val seen = mutableSetOf<String>()
+        val inPage = node(root)?.get("component") == "Screen.Page"
         fun visit(value: Any?, at: String, was: Any?) {
             val n = node(value) ?: return
             val earlier = OuroComposed.EarlierChildren(was)
@@ -274,6 +297,9 @@ object OuroScreenRules {
             val component = n["component"] as String
             val props = obj(n["props"])!!
             if (!seen.add(id)) problems += TreeProblem("$at/id", "${json(id)} is another node's id. Fix: give each its own, and never one that meant something else.")
+            // These two depend on where the part is, so they are checked in one that says what it said too.
+            if (component == "Screen.Page" && at.isNotEmpty()) problems += TreeProblem("$at/component", "Screen.Page is a whole screen, so it holds the others. Fix: make it the root.")
+            if (inPage && component == "Heading" && (props["level"] as? Number)?.toDouble() == 1.0) problems += TreeProblem("$at/props/level", "The page's title is its one level 1 heading. Fix: use level 2 or 3.")
             val part = catalog.components[component]
             val checksChildren = part?.raw?.let { it.containsKey("slots") || it.containsKey("contentOnly") } == true
             if (OuroComposed.saysTheSame(was, n) && !checksChildren) return visitChildren()
@@ -291,6 +317,9 @@ object OuroScreenRules {
             }
             for (key in (part?.raw?.get("alsoSpoken") as? List<*>).orEmpty().filterIsInstance<String>()) {
                 (props[key] as? String)?.let { words -> OuroAccessibleName.fault(words)?.let { problems += TreeProblem("$at/props/$key", "$key $it") } }
+            }
+            for (key in (part?.raw?.get("colors") as? List<*>).orEmpty().filterIsInstance<String>()) {
+                (props[key] as? String)?.let { color -> if (!hex.matches(color)) problems += TreeProblem("$at/props/$key", "$key is ${json(color)}, which isn't a colour. Fix: # and six hex digits, such as #4eac63.") }
             }
             val edit = props["edit"]
             if (edit is String && typing(part, "change") && !edit.matches(EDIT)) problems += TreeProblem("$at/props/edit", "edit is ${json(edit)}, which isn't the number of an edit. Fix: send back the one its last change had, in digits such as 4, or leave it out.")
@@ -416,6 +445,8 @@ object OuroScreenRules {
             if (props["disabled"] == true) return no("/id", "${json(id)} is disabled.")
             if (component == "Screen.Button" && props["busy"] == true) return no("/id", "${json(id)} is busy.")
             if (component == "Screen.Item" && props["pressable"] != true) return no("/id", "${json(id)} isn't pressable.")
+            if (component == "Screen.Page" && props["refreshable"] != true) return no("/id", "${json(id)} isn't refreshable.")
+            if (component == "Screen.Page" && props["refreshing"] == true) return no("/id", "${json(id)} is refreshing.")
             val cover = topCover(catalog, root)
             if (cover != null && path.none { it === cover }) return no("/id", "${json(id)} is behind ${json(cover["id"])}.")
             fun exact(x: Map<String, Any?>) = catalog.components[x["component"]]?.raw?.get("exact") == true || field(x["props"], "exact") == true

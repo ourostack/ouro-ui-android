@@ -152,6 +152,29 @@ class HostRuntimeTest {
         assertEquals(emptyList<String>(), problems)
     }
 
+    @Test fun `a screen hears that an event was answered once the answer is up`() = runBlocking {
+        val go = CompletableDeferred<Unit>()
+        val host = host { m ->
+            when (m["type"]) {
+                "start" -> reply("tree" to mapOf("id" to "page", "component" to "Screen.Page", "props" to mapOf("title" to "Today", "refreshable" to true), "children" to emptyList<Any?>()))
+                "event" -> { go.await(); reply("tree" to text("t", "new")) }
+                else -> reply()
+            }
+        }
+        val answers = CopyOnWriteArrayList<Pair<HostSignal, HostScreen>>()
+        val listening = launch(Dispatchers.IO) { host.signals.collect { answers += it to host.screen.value } }
+        host.foreground()
+        soon("a page") { host.screen.value is HostScreen.Tree }
+        soon("a listener") { host.signals.subscriptionCount.value == 1 }
+        host.event("page", "refresh", null, "pointer", (host.screen.value as HostScreen.Tree).tree)
+        soon("the event") { heard("event").size == 1 }
+        assertEquals(emptyList<Any>(), answers)
+        go.complete(Unit)
+        soon("an answer") { answers.isNotEmpty() }
+        assertEquals(listOf(HostSignal.Answered("page", "refresh") to HostScreen.Tree(text("t", "new"))), answers)
+        listening.cancel()
+    }
+
     @Test fun `a photo goes to the brain and back beside the JSON, and never in it`() = runBlocking {
         val photo = ByteArray(600_000) { (it * 31).toByte() }
         val host = host { m ->

@@ -34,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -112,6 +113,11 @@ fun OuroAppScreen(
                 // The same words twice are still said twice.
                 is HostSignal.Say -> said = if (said == signal.words) signal.words + "\u200B" else signal.words
                 is HostSignal.Refuse -> state.refuse(signal.id)
+                is HostSignal.Answered -> launch {
+                    // The tree that came with the answer is on the screen by the next frame.
+                    withFrameNanos {}
+                    state.answer(signal.id)
+                }
             }
         }
     }
@@ -120,8 +126,8 @@ fun OuroAppScreen(
         when (screen) {
             HostScreen.Nothing -> waiting()
             is HostScreen.Tree -> {
-                // An app that draws its own page lets it run under the bars; any other page keeps clear of them.
-                val ownPage = (screen.tree["component"] as String).startsWith("App.")
+                // A whole page, the kit's or the app's own, runs under the bars and scrolls by itself; anything else keeps clear of them.
+                val ownPage = (screen.tree["component"] as String).let { it == "Screen.Page" || it.startsWith("App.") }
                 OuroScreenDrawing(
                     screen.tree, app.setup.renderers,
                     onEvent = { event ->

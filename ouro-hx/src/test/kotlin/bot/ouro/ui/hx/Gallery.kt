@@ -518,3 +518,25 @@ internal fun FieldTextBox(modifier: Modifier, enabled: Boolean) {
         textStyle = TextStyle(color = color, fontSize = 16.sp),
     )
 }
+
+/** A whole page of rows, in the theme's colours with margins around them, or with a bar in [fill] and rows from side to side. Without animations it is refreshing too, as its spinner then stands still. */
+@Composable
+fun PageGallery(setting: Setting, fill: String?) {
+    val density = LocalDensity.current
+    OuroTheme(setting.theme, dark = setting.dark, increasedContrast = setting.increasedContrast, reduceMotion = setting.reduceMotion) {
+        CompositionLocalProvider(LocalDensity provides Density(density.density, setting.fontScale)) {
+            fun row(id: String, title: String, said: String) = ComposedNode(id, "Screen.Item", mapOf("title" to title, "description" to said, "pressable" to true), emptyList())
+            val rows = listOf(row("maya", "Maya", "6 minutes ago"), row("leo", "Leo", "20 minutes ago"), row("ines", "Ines", "Yesterday"))
+            val rest = listOf(
+                ComposedNode("note", "Card", emptyMap(), listOf(ComposedNode("words", "Text", mapOf("text" to "Everyone is home."), emptyList()))),
+                ComposedNode("add", "Screen.Button", mapOf("label" to "Add a visit"), emptyList()),
+            )
+            val props = mapOf("title" to if (setting.fontScale >= 2f) "Who was here this week" else "Visits", "refreshable" to true, "refreshing" to setting.reduceMotion)
+            OuroScreen(
+                OuroScreenRules.screenCatalog(),
+                if (fill == null) ComposedNode("page", "Screen.Page", props, rows + rest) else ComposedNode("page", "Screen.Page", props + mapOf("fill" to fill, "layout" to "edge"), rows),
+                onEvent = {},
+            )
+        }
+    }
+}

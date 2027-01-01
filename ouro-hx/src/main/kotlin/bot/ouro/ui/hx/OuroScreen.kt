@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -22,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -55,6 +57,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -82,11 +85,21 @@ class OuroScreenState {
     internal class Focus(val id: String)
 
     internal val refused = mutableStateMapOf<String, Int>()
+    internal val answered = mutableStateMapOf<String, Int>()
     internal var focus by mutableStateOf<Focus?>(null)
 
     /** Tells the part with this id that something the person did there wasn't taken, so a field can put their words back. */
     fun refuse(id: String) {
         refused[id] = (refused[id] ?: 0) + 1
+    }
+
+    /**
+     * Tells the part with this id that the app has answered something the person did there, so a page's spinner can stop.
+     * [OuroScreen] does it by itself. A host that draws with [OuroScreenDrawing] calls this, or [refuse], for each event, once the
+     * tree that answers it is on the screen.
+     */
+    fun answer(id: String) {
+        answered[id] = (answered[id] ?: 0) + 1
     }
 
     /** Moves the focus to the button, or the part of your own that uses [OuroScreenPart.focus], with this id: once, as soon as it is on the screen. */
@@ -212,6 +225,7 @@ fun OuroScreen(
                 if (!take(event)) continue
                 // The tree the app gave as its answer is on the screen by the next frame. In the back there are no frames, and the rest can't wait for one.
                 do { val drawn = withTimeoutOrNull(FRAME_WAIT) { withFrameNanos {} } } while (drawn == null && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+                told.answer(event.id)
             }
         } catch (left: CancellationException) {
             withContext(NonCancellable) {
@@ -233,7 +247,8 @@ private const val FRAME_WAIT = 250L
 
 /**
  * [OuroScreen] without its checks, for a host that makes them itself: [tree] has passed `screenTreeProblems`, and [onEvent]
- * gets everything the person does, at once and in order. Check each with `screenEventProblems` when its turn comes.
+ * gets everything the person does, at once and in order. Check each with `screenEventProblems` when its turn comes, and tell
+ * the [state] what became of it: [OuroScreenState.answer] or [OuroScreenState.refuse].
  *
  * With the [catalog] the tree was checked with, a new tree draws only the parts that say something new and those they sit
  * in; without it, all of the app's own. Either way, give it a new tree and never alter one it has.
@@ -365,7 +380,10 @@ private fun ScreenNode(node: ComposedNode, within: ComposedNode?, ctx: ScreenCon
     val props = node.props
     // When it changes, everything in it is drawn again, so that a press from before keeps the tree it was made on.
     val exact = ctx.exactFor(node, within)
-    val children: @Composable () -> Unit = { for (child in node.children) key(child.id) { ScreenNode(child, exact, ctx) } }
+    val drawn: @Composable () -> Unit = { for (child in node.children) key(child.id) { ScreenNode(child, exact, ctx) } }
+    val column = LocalPageColumn.current
+    // A page's column goes on through the vertical stacks in it, and nothing else in it reaches the page's sides.
+    val children: @Composable () -> Unit = if (column == null || node.component == "Stack" && props["direction"] != "horizontal") drawn else ({ CompositionLocalProvider(LocalPageColumn provides null, content = drawn) })
     val own = ctx.parts[node.component]
     when {
         own != null -> {
@@ -376,8 +394,12 @@ private fun ScreenNode(node: ComposedNode, within: ComposedNode?, ctx: ScreenCon
                 ctx.send(node.id, event, value, OuroPress.origin, showing.tree)
             }
             // A button of the app's own is named by the words in it, so the part decides how they are read.
-            CompositionLocalProvider(LocalInRow provides false) { part.own() }
+            CompositionLocalProvider(LocalInRow provides false, LocalPageColumn provides null) {
+                // A part with others in it is kept in place by those.
+                if (LocalPageRows.current != null) Box(if (node.children.isEmpty()) Modifier.pageRow(node.id) else Modifier, propagateMinConstraints = true) { part.own() } else part.own()
+            }
         }
+        node.component == "Screen.Page" -> ScreenPage(node, ctx, children)
         node.component == "Screen.TextField" -> ScreenTextField(node, ctx)
         node.component == "Screen.Item" -> ScreenItem(node, exact, ctx)
         node.component == "Screen.ReactionRing" -> {
@@ -389,11 +411,12 @@ private fun ScreenNode(node: ComposedNode, within: ComposedNode?, ctx: ScreenCon
                     OuroRingReaction(r.id, r.props["@label"] as? String ?: r.props["label"] as String, r.props["emoji"] as String, r.props["mine"] == true, r.props["disabled"] == true)
                 },
                 onReact = { id -> ctx.send(id, "press", null, OuroPress.origin ?: OuroPressOrigin.Pointer) },
-                modifier = Modifier.testTag("screen.${node.id}").focusRequester(focusFor(node.id, ctx.state)),
+                modifier = Modifier.pageRow(node.id).testTag("screen.${node.id}").focusRequester(focusFor(node.id, ctx.state)),
                 closeLabel = props["closeLabel"] as? String ?: "Close",
                 open = props["open"] == true,
                 disabled = props["disabled"] == true,
-                centre = middle?.let { { ScreenNode(it, exact, ctx) } },
+                // It opens over the page, so it isn't a row of it.
+                centre = middle?.let { { CompositionLocalProvider(LocalPageRows provides null, LocalPageColumn provides null) { ScreenNode(it, exact, ctx) } } },
             )
         }
         node.component == "Screen.Reaction" -> OuroReaction(
@@ -406,6 +429,7 @@ private fun ScreenNode(node: ComposedNode, within: ComposedNode?, ctx: ScreenCon
             props["label"] as String,
             onPress = { ctx.send(node.id, "press", null, OuroPress.origin ?: OuroPressOrigin.Pointer) },
             Modifier
+                .pageRow(node.id)
                 .testTag("screen.${node.id}")
                 .focusRequester(focusFor(node.id, ctx.state))
                 .then((props["@label"] as? String)?.let { label -> Modifier.semantics { contentDescription = label } } ?: Modifier),
@@ -415,7 +439,14 @@ private fun ScreenNode(node: ComposedNode, within: ComposedNode?, ctx: ScreenCon
             enabled = props["disabled"] != true,
             busy = props["busy"] == true,
         )
-        else -> ComposedPart(node, Modifier.testTag("screen.${node.id}").then(if (LocalInRow.current && node.component in SAYS) OwnStop else Modifier), ctx.image, children)
+        else -> ComposedPart(
+            node,
+            (if (node.children.isEmpty()) Modifier.pageRow(node.id) else Modifier)
+                .testTag("screen.${node.id}")
+                .then(if (column != null && node.component == "Card") Modifier.fillMaxWidth() else Modifier)
+                .then(if (LocalInRow.current && node.component in SAYS) OwnStop else Modifier),
+            ctx.image, children,
+        )
     }
 }
 
@@ -446,7 +477,7 @@ private fun ScreenTextField(node: ComposedNode, ctx: ScreenContext) {
         label = props["label"] as String,
         value = shown.text,
         onValueChange = { field.type(TextFieldValue(it, TextRange(it.length))) },
-        modifier = Modifier.testTag("screen.${node.id}").focusRequester(focus).onFocusChanged { field.focus(it.hasFocus) },
+        modifier = Modifier.pageRow(node.id).testTag("screen.${node.id}").focusRequester(focus).onFocusChanged { field.focus(it.hasFocus) },
         description = (props["description"] as? String)?.ifEmpty { null },
         error = (props["error"] as? String)?.ifEmpty { null },
         placeholder = props["placeholder"] as? String,
@@ -469,6 +500,29 @@ private val LocalInRow = staticCompositionLocalOf { false }
 private val SAYS = setOf("Text", "Heading", "Badge", "Image")
 private val OwnStop = Modifier.semantics(mergeDescendants = true) {}
 
+/** `Screen.Page`. Its spinner turns until the app has answered, whatever the answer was. */
+@Composable
+private fun ScreenPage(node: ComposedNode, ctx: ScreenContext, children: @Composable () -> Unit) {
+    val props = node.props
+    OuroPageDrawing(
+        props["title"] as String,
+        spoken = props["@label"] as? String,
+        Modifier.testTag("screen.${node.id}"),
+        fill = props["fill"] as? String,
+        layout = named(props["layout"], OuroPageLayout.Inset),
+        onRefresh = if (props["refreshable"] != true) null else ({
+            val answers = { (ctx.state.answered[node.id] ?: 0) + (ctx.state.refused[node.id] ?: 0) }
+            val before = answers()
+            ctx.send(node.id, "refresh", null, OuroPress.origin ?: OuroPressOrigin.Pointer)
+            snapshotFlow(answers).first { it != before }
+        }),
+        refreshing = props["refreshing"] == true,
+        refreshLabel = props["refreshLabel"] as? String ?: "Refresh",
+        refreshingLabel = props["refreshingLabel"] as? String ?: "Refreshing",
+        content = children,
+    )
+}
+
 /** `Screen.Item`: `media` and `actions` name the children that go there, and the rest are its content. */
 @Composable
 private fun ScreenItem(node: ComposedNode, exact: ComposedNode?, ctx: ScreenContext) {
@@ -481,11 +535,12 @@ private fun ScreenItem(node: ComposedNode, exact: ComposedNode?, ctx: ScreenCont
     val content = node.children.filter { it !== media && it.id !in after }
     val mediaSize = named(props["mediaSize"], OuroMediaSize.Sm)
     val kids: @Composable (List<ComposedNode>) -> Unit = { nodes ->
-        CompositionLocalProvider(LocalInRow provides true) { for (child in nodes) key(child.id) { ScreenNode(child, exact, ctx) } }
+        CompositionLocalProvider(LocalInRow provides true, LocalPageColumn provides null) { for (child in nodes) key(child.id) { ScreenNode(child, exact, ctx) } }
     }
     OuroItem(
         title,
         Modifier
+            .pageRow(node.id)
             .testTag("screen.${node.id}")
             .focusRequester(focusFor(node.id, ctx.state))
             .then((props["@label"] as? String)?.let { label -> Modifier.semantics { contentDescription = listOfNotNull(label, description).joinToString(", ") } } ?: Modifier),
@@ -533,7 +588,7 @@ private fun undrawable(tree: Any?, parts: Map<String, ScreenPartRenderer>): List
     val problems = mutableListOf<TreeProblem>()
     fun look(node: ComposedNode, at: String) {
         val name = node.component
-        val drawn = name in parts || name in setOf("Screen.Button", "Screen.TextField", "Screen.Item", "Screen.Reaction", "Screen.ReactionRing") || (name in OuroComposed.COMPONENTS && name !in OuroComposed.INPUT_COMPONENTS)
+        val drawn = name in parts || name in setOf("Screen.Button", "Screen.TextField", "Screen.Item", "Screen.Reaction", "Screen.ReactionRing", "Screen.Page") || (name in OuroComposed.COMPONENTS && name !in OuroComposed.INPUT_COMPONENTS)
         if (!drawn) problems += TreeProblem("$at/component", if (name.startsWith("App.")) "$name has no app part renderer." else "$name has no screen renderer.")
         node.children.forEachIndexed { i, child -> look(child, "$at/children/$i") }
     }

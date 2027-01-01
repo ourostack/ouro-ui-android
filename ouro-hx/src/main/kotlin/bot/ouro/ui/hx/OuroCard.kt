@@ -90,7 +90,7 @@ fun OuroCard(
                 }
             }
         }
-        if (content != null) CompositionLocalProvider(LocalOuroContentColor provides titleColor, LocalOuroSurface provides surface) { content() }
+        if (content != null) CompositionLocalProvider(LocalOuroContentColor provides titleColor, LocalOuroSurface provides surface, LocalPageColumn provides null) { content() }
         if (footer != null) CompositionLocalProvider(LocalOuroSurface provides surface) { footer() }
     }
 }
