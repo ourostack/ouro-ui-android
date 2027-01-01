@@ -193,7 +193,8 @@ internal fun OuroPageDrawing(
 
     Column(
         modifier.fillMaxSize().background(c.background).semantics {
-            paneTitle = spoken ?: title
+            // A screen reader says the title that takes the focus, and would say the page's name before it.
+            if (arrived == null) paneTitle = spoken ?: title
             isTraversalGroup = true
             ouroReport = report(
                 "kind" to "page", "title" to OuroColor.hex(words), "bar" to OuroColor.hex(bar), "page" to OuroColor.hex(c.background), "spinner" to OuroColor.hex(spinner),

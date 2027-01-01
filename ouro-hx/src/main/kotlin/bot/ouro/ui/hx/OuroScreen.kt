@@ -37,6 +37,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -44,6 +46,8 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
@@ -330,7 +334,8 @@ fun OuroScreenDrawing(
         over = last.shown
     }
     Box(if (fading) modifier.drawPages(shown.pages.map { it.page }) else modifier) {
-        for (it in shown.pages) key(it.page) {
+        // By its id, which is the same once Android makes the screen again, so that what its parts saved is found.
+        for (it in shown.pages) key(it.root.id) {
             val page = it.page
             val inUse = it === shown.current
             val context = remember(parts, state, image, catalog, page) { ScreenContext(it.tree, parts, state, image, catalog, page) { event -> tell(event) } }
@@ -344,10 +349,11 @@ fun OuroScreenDrawing(
                     Modifier
                         // The page in use gets what is pressed, also while another one is drawn over it.
                         .zIndex(if (fading && inUse) 1f else 0f)
+                        .onPlaced { placed -> page.at = placed.positionInParent() }
                         .then(if (fading) Modifier.graphicsLayer {}.drawWithContent { page.layer?.record { this@drawWithContent.drawContent() } } else Modifier)
                         .then(if (inUse) Modifier else Modifier.standsBack(it.root.id))
                         .then(if (fading || it.root.component == "Screen.Page") Modifier.pressedOnlyInUse(page) else Modifier),
-                ) { key(it.root.id) { ScreenNode(it.root, null, context, it.arrived) } }
+                ) { ScreenNode(it.root, null, context, it.arrived) }
             }
         }
     }
@@ -357,6 +363,7 @@ fun OuroScreenDrawing(
 private class DrawnPage(val fields: ScreenFields, alpha: Float) {
     val alpha = Animatable(alpha)
     var layer: GraphicsLayer? = null
+    var at = Offset.Zero
     var root: ComposedNode? = null
 
     /** Whether a person can use it: not once another page takes its place. */
@@ -401,7 +408,7 @@ private fun Modifier.drawPages(pages: List<DrawnPage>) = drawWithContent {
     drawContent()
     for ((i, page) in pages.withIndex()) page.layer?.let {
         it.alpha = if (i == 0) 1f else page.alpha.value
-        drawLayer(it)
+        translate(page.at.x, page.at.y) { drawLayer(it) }
     }
 }
 
