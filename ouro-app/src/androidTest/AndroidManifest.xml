@@ -10,6 +10,26 @@
             android:name="bot.ouro.ui.app.AnswerActivity"
             android:exported="false"
             android:theme="@android:style/Theme.Material.NoActionBar" />
+        <!-- An email app, which a test turns on so that the others find none. It is in a task of its own, as many are, so Android answers for it before it shows. -->
+        <activity
+            android:name="bot.ouro.ui.app.MailActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:label="Ouro mail"
+            android:launchMode="singleTask"
+            android:taskAffinity="bot.ouro.ui.app.mail"
+            android:theme="@android:style/Theme.Material.NoActionBar">
+            <intent-filter>
+                <action android:name="android.intent.action.SENDTO" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="mailto" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
         <!-- A second process of the same app. -->
         <provider
             android:name="bot.ouro.ui.app.OtherProcess"

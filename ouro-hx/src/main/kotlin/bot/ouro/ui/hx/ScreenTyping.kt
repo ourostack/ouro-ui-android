@@ -62,6 +62,14 @@ internal class ScreenTyping(val id: String, val component: String, text: String,
         value = shown
     }
 
+    /** Goes on from [other], the same field on the page before. */
+    fun goOnFrom(other: ScreenTyping) {
+        value = other.value.copy(composition = null)
+        edit = other.edit
+        sent = other.sent
+        answered = other.answered
+    }
+
     /** Ends a half-composed word as it stands. */
     fun finishWord() {
         if (value.composition != null) value = value.copy(composition = null)
@@ -101,18 +109,40 @@ internal class ScreenFields {
     /** [tree], drawn from [root], is on the screen now. What was typed in a field it no longer has goes to the app. */
     fun show(root: ComposedNode, tree: Any) {
         if (fields.isNotEmpty()) {
-            val here = HashMap<String, ComposedNode>()
-            fun look(node: ComposedNode) {
-                here[key(node.id, node.component)] = node
-                node.children.forEach(::look)
-            }
-            look(root)
+            val here = keysIn(root)
             for ((key, field) in fields.toList()) {
                 val node = here[key]
                 if (node != null) field.answered = ScreenTyping.editIn(node) else leave(key, field)
             }
         }
         drawn = tree
+    }
+
+    /** Another page, drawn from [root], takes this one's place while this one fades. What was typed goes to the app as if the fields had gone, and they keep it in case this page comes back. */
+    fun standBack(root: ComposedNode) {
+        val next = keysIn(root)
+        for ((key, field) in fields.toList()) {
+            field.finishWord()
+            // One that the new page has too goes on there, and only that one sends it.
+            if (key in next) field.sent = field.edit else if (field.sent != field.edit) send(field)
+        }
+    }
+
+    /** Goes on with what was typed on the page [before] in each field that [root] has too. */
+    fun goOnFrom(before: ScreenFields, root: ComposedNode) {
+        if (before === this || before.fields.isEmpty()) return
+        val here = keysIn(root)
+        for ((key, old) in before.fields) here[key]?.let { of(it).goOnFrom(old) }
+    }
+
+    private fun keysIn(root: ComposedNode): Map<String, ComposedNode> {
+        val here = HashMap<String, ComposedNode>()
+        fun look(node: ComposedNode) {
+            here[key(node.id, node.component)] = node
+            node.children.forEach(::look)
+        }
+        look(root)
+        return here
     }
 
     /** Sends what a field says, whether or not the app was sent it before. The keyboard keeps the word it is on: ending that starts the keyboard again. */
@@ -156,6 +186,16 @@ internal class ScreenFields {
                     for ((id, component, text, edit, sent) in saved.chunked(5)) fields[key(id as String, component as String)] = ScreenTyping(id, component, text as String, edit as Long, sent as Long)
                 }
             },
+        )
+    }
+}
+
+/** The fields of the page a person can use, whichever that is. */
+internal class CurrentFields(var now: ScreenFields) {
+    companion object {
+        val Saver = Saver<CurrentFields, ArrayList<Any>>(
+            save = { with(ScreenFields.Saver) { save(it.now) } },
+            restore = { saved -> ScreenFields.Saver.restore(saved)?.let(::CurrentFields) },
         )
     }
 }

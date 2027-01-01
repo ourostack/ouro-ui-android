@@ -44,7 +44,7 @@ class ListBrain : OuroBrain {
         if (changed && !saving && saveAgainAt == null) save()
         return OuroPacket(ComposedJson.stringify(
             buildMap {
-                put("v", 2L)
+                put("v", 3L)
                 tree()?.let { put("tree", it) }
                 if (jobs.isNotEmpty()) put("jobs", jobs)
                 saveAgainAt?.let { put("wakeAt", it) }

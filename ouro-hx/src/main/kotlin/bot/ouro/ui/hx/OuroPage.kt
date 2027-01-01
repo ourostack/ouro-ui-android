@@ -7,10 +7,13 @@ import android.content.ContextWrapper
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
+import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.gestures.stopScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,6 +45,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +59,9 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -80,12 +87,14 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import bot.ouro.ui.actions.OuroPressOrigin
@@ -130,9 +139,13 @@ fun OuroPage(
     hideTitle: Boolean = false,
     footer: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
-) = OuroPageDrawing(title, null, modifier, fill, layout, onRefresh, refreshing, refreshLabel, refreshingLabel, hideTitle, footer, content)
+) = OuroPageDrawing(title, null, modifier, fill, layout, onRefresh, refreshing, refreshLabel, refreshingLabel, hideTitle, footer, null, null, content)
 
-/** [OuroPage], which a screen reader calls [spoken] when that isn't null. */
+/**
+ * [OuroPage], which a screen reader calls [spoken] when that isn't null. Its title takes the focus each time [arrived] is
+ * another object than before, and not when it is null. Without a bar the page itself does, named by its title, unless
+ * [headed] says that a level 1 heading in [content] with those words takes it.
+ */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun OuroPageDrawing(
@@ -147,6 +160,8 @@ internal fun OuroPageDrawing(
     refreshingLabel: String,
     hideTitle: Boolean,
     footer: (@Composable () -> Unit)?,
+    arrived: Any?,
+    headed: String?,
     content: @Composable () -> Unit,
 ) {
     OuroNamed("OuroPage", title)
@@ -158,18 +173,20 @@ internal fun OuroPageDrawing(
     val bar = own?.let { OuroFillColors.color(it.fill) } ?: c.background
     val words = own?.let { OuroFillColors.color(it.words) } ?: OuroColor.readable(c.foreground, c.background, look.textContrast)
     val spinner = OuroColor.readable(c.primary, c.background, 3.0)
-    if (own != null) StatusIcons(dark = own.words == "#000000")
+    val inUse = LocalPageInUse.current
+    if (own != null && inUse) StatusIcons(dark = own.words == "#000000")
 
     val scope = rememberCoroutineScope()
     val scroll = rememberScrollState()
     var waiting by remember { mutableStateOf(false) }
     val coming by rememberUpdatedState(refreshing)
     val refresh by rememberUpdatedState(onRefresh)
+    val usable by rememberUpdatedState(inUse)
     val busy = waiting || refreshing
     val ask: (OuroPressOrigin) -> Boolean = remember {
         { from ->
             val go = refresh
-            if (go == null || waiting || coming) false
+            if (go == null || waiting || coming || !usable) false
             else {
                 waiting = true
                 OuroPress.by(from) {
@@ -191,14 +208,19 @@ internal fun OuroPageDrawing(
     val density = LocalDensity.current
     val move: suspend (Float, Boolean) -> Unit = remember(scroll) { { by, now -> if (now || still) scroll.scrollBy(by) else scroll.animateScrollBy(by) } }
     val keys = remember(scroll, density) { PageKeys(scroll, density, { refresh != null }, ask) { by, now -> scope.launch { move(by, now) } } }
-    PageKeyboard(keys)
+    if (inUse) PageKeyboard(keys)
     KeyboardShortensPage()
+    LaunchedEffect(inUse) { if (!inUse) scroll.stopScroll(MutatePriority.PreventUserInput) }
+
+    val name = spoken ?: title
+    val naming = remember(arrived) { PageNaming(name, arrived == null || headed != null && headed != name) }
+    if (name != naming.first) naming.asPane = true
 
     val bare = hideTitle && own == null && onRefresh == null
     var top by remember { mutableIntStateOf(0) }
     Column(
         modifier.fillMaxSize().background(c.background).semantics {
-            paneTitle = spoken ?: title
+            if (naming.asPane) paneTitle = name
             isTraversalGroup = true
             ouroReport = report(
                 "kind" to "page", "title" to OuroColor.hex(words), "bar" to OuroColor.hex(bar), "page" to OuroColor.hex(c.background), "spinner" to OuroColor.hex(spinner),
@@ -218,7 +240,7 @@ internal fun OuroPageDrawing(
         ) {
             if (!bare) BasicText(
                 title,
-                Modifier.testTag("page.title").semantics {
+                Modifier.testTag("page.title").focusOnArrival(arrived).semantics {
                     heading()
                     if (spoken != null) contentDescription = spoken
                     if (onRefresh != null) customActions = listOf(CustomAccessibilityAction(refreshLabel) { ask(OuroPressOrigin.AssistiveTechnology) })
@@ -236,6 +258,8 @@ internal fun OuroPageDrawing(
                 .imePadding()
                 .pullToRefresh(isRefreshing = busy, state = pull, enabled = onRefresh != null, onRefresh = { ask(OuroPressOrigin.Pointer) }),
         ) {
+            // The page itself, while it has the focus. It comes before what the page holds, and is over it, or a screen reader would take it as covered.
+            if (bare && headed == null) Box(Modifier.align(Alignment.TopEnd).zIndex(1f).size(1.dp).focusOnArrival(arrived, name))
             val rows = remember { PageRows() }
             val safe = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
             var taken by remember { mutableStateOf(WindowInsets(0, 0, 0, 0)) }
@@ -290,6 +314,21 @@ private fun KeyboardShortensPage() {
             window.setSoftInputMode(mode or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         }
     }
+}
+
+/** Whether a person can use the page this is in: false on one that is only still drawn because another fades in over it. */
+internal val LocalPageInUse = compositionLocalOf { true }
+
+/** Takes the focus for each new [arrived]. It can have the focus only from then until it loses it, so it is never a stop for Tab. With a [name] it is a part of its own for a screen reader until then, and the first. */
+@Composable
+internal fun Modifier.focusOnArrival(arrived: Any?, name: String? = null): Modifier {
+    val requester = remember { FocusRequester() }
+    var left by remember { mutableStateOf<Any?>(null) }
+    val had = remember(arrived) { booleanArrayOf(false) }
+    LaunchedEffect(arrived) { if (arrived != null) requester.requestFocus() }
+    if (arrived == null || left === arrived) return this
+    return focusRequester(requester).onFocusChanged { if (it.isFocused) had[0] = true else if (had[0]) left = arrived }.focusable()
+        .then(if (name == null) Modifier else Modifier.semantics { contentDescription = name; traversalIndex = -1f })
 }
 
 /** The clock and the other status symbols in black when [dark] and white otherwise, for as long as this is on the screen. */
@@ -441,3 +480,9 @@ private fun Modifier.watchesRows(rows: PageRows, scroll: ScrollState, content: A
     val placed = measurable.measure(constraints)
     layout(placed.width, placed.height) { placed.place(0, 0) }
 }.onPlaced { rows.content = it }
+
+/**
+ * Whether a screen reader is told a page's name as its pane's. When what takes the focus says the [first] name itself,
+ * it would be heard twice; any later name is told.
+ */
+private class PageNaming(val first: String, var asPane: Boolean)

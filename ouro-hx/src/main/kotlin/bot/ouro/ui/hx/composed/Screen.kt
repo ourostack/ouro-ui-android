@@ -10,6 +10,14 @@ data class ScreenPart(val component: ComposedComponent, val raw: Map<String, Any
 /** Deliberately separate from an agent's catalog. */
 data class ScreenCatalog(val components: Map<String, ScreenPart>, val screen: Int = SCREEN_VERSION)
 
+/** The roots that are drawn, by id: core's `ScreenPages`. */
+data class ScreenPages(
+    /** From the back to the front. In a fade [current] goes to full and each one in front of it to clear, both from where they are, and each one behind it stays as it is. The one at the back is always full. */
+    val pages: List<String>,
+    /** The only one a person can use, and the only one a screen reader or the keyboard finds. */
+    val current: String,
+)
+
 /** Core's screen rules. Trees and event messages are the original JSON values, without filling defaults. */
 object OuroScreenRules {
     private val builtins = setOf("constructor", "toString", "valueOf", "hasOwnProperty", "isPrototypeOf", "propertyIsEnumerable", "toLocaleString", "__proto__", "__defineGetter__", "__defineSetter__", "__lookupGetter__", "__lookupSetter__")
@@ -233,6 +241,7 @@ object OuroScreenRules {
             "refreshLabel" to screenProp("string", "The name of the button or action that refreshes, when Refresh isn't right."),
             "refreshingLabel" to screenProp("string", "What assistive technology says while it refreshes, when Refreshing isn't right."),
             "footer" to screenProp("strings", "The ids of the children that stay at the bottom while the rest scrolls, from the top down, such as the page's main button and a short line. Each is a Screen.Button or a Text. They sit at the bottom when everything fits too, so nothing above moves them. When they would leave too little room for the rest, as very large text or the keyboard can, they come after it and scroll with it."),
+            "fadesIn" to screenProp("boolean", "It fades in over the page before when it becomes the root in place of one with another id, such as an app's tabs after its first run. Left out, the change is as the platform does it. Only for the root."),
             "children" to screenProp("children", "Its footer, and what it holds, from the top down, laid out as in a vertical Stack. A Heading in it is level 2 or 3, because the title is level 1, unless hideTitle is on."),
         ),
         "events" to mapOf("refresh" to mapOf("description" to "A person asked for what's new.")),
@@ -260,6 +269,19 @@ object OuroScreenRules {
         components["Screen.Page"] = part(page)
         for ((name, value) in parts) components[name] = part(obj(value)!!)
         return ScreenCatalog(components)
+    }
+
+    /**
+     * Core's `screenPages`: the pages to draw once [root] is the newest tree. [showing] is what was drawn until now, null for an
+     * app's first tree. Once every page has got to where it was going, the fade is over and only the current one is drawn.
+     */
+    fun screenPages(showing: ScreenPages?, root: ComposedNode, reducedMotion: Boolean = false): ScreenPages {
+        val current = root.id
+        val alone = ScreenPages(listOf(current), current)
+        if (showing == null || reducedMotion) return alone
+        if (current == showing.current) return showing
+        if (root.props["fadesIn"] != true) return alone
+        return ScreenPages(if (current in showing.pages) showing.pages else showing.pages + current, current)
     }
 
     private fun tree(value: Any?): Any? = if (value is ComposedNode) value.toJson() else value

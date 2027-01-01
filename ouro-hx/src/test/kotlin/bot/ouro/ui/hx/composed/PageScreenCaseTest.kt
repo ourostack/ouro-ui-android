@@ -25,7 +25,7 @@ class PageScreenCaseTest {
 
     @Test
     fun every_released_page_tree_and_event_case() {
-        // The rest are about parts and props the kit doesn't have yet: more and show (#280), fadesIn (#307), two pages (#305), tabs, sheets and toasts.
+        // The rest are about parts and props the kit doesn't have yet: more and show (#280), two pages (#305), tabs, sheets and toasts.
         val trees = list("trees").filter { holdsPage(it["tree"]) && kitHas(it["tree"]) }
         assertEquals(11, trees.size)
         val good = list("trees").filter { expected(it["problems"]).isEmpty() }.map { it["tree"] }

@@ -1,11 +1,13 @@
 package bot.ouro.ui.app
 
 import java.io.File
+import java.io.IOException
 import java.security.GeneralSecurityException
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Rule
@@ -79,6 +81,57 @@ class HostStoreTest {
         File(folder.root, "data/settings").listFiles()!!.single().writeText("{\"val")
         assertEquals("damaged", reasonOf { store.readSetting("a") })
         store.unlock()
+    }
+
+    @Test fun `a folder lists the files straight inside it`() {
+        val store = opened()
+        val nobody = emptySet<String>()
+        assertEquals(nobody, store.listFiles("notes").toSet())
+        for (path in listOf("top", "notes/a", "notes/é b", "notes/", "notes/deep/c", "notesx", "/a")) store.writeFile(path, byteArrayOf(1), Save())
+        assertEquals(setOf("a", "é b"), store.listFiles("notes").toSet())
+        assertEquals(setOf("a", "é b"), store.listFiles("notes/").toSet())
+        assertEquals(setOf("c"), store.listFiles("notes/deep").toSet())
+        assertEquals(setOf("top", "notesx"), store.listFiles("").toSet())
+        assertEquals(setOf("a"), store.listFiles("/").toSet())
+        assertEquals(nobody, store.listFiles("note").toSet())
+        store.deleteFile("notes/a", Save())
+        assertEquals(setOf("é b"), store.listFiles("notes").toSet())
+        store.unlock()
+    }
+
+    @Test fun `a list that can't be whole is an error and never a shorter list`() {
+        val store = opened()
+        store.writeFile("a", byteArrayOf(1), Save())
+        store.writeFile("b", byteArrayOf(1), Save())
+        val paths = File(folder.root, "data/paths")
+        val ofB = paths.listFiles()!!.single { it.readText() == "b" }
+        // As a version from before files could be listed left it.
+        ofB.delete()
+        assertEquals("unsupported", reasonOf { store.listFiles("") })
+        store.readFile("b")
+        assertEquals(setOf("a", "b"), store.listFiles("").toSet())
+        ofB.writeText("c")
+        assertEquals("damaged", reasonOf { store.listFiles("") })
+        File(folder.root, "data/files").let { it.deleteRecursively(); it.writeText("") }
+        assertThrows(IOException::class.java) { store.listFiles("") }
+        store.unlock()
+    }
+
+    @Test fun `a deleted setting or key is missing, for the next brain too`() {
+        val store = opened()
+        store.writeSetting("theme", null, Save())
+        store.writeKey("token", "secret".toByteArray(), Save())
+        store.deleteSetting("theme", Save())
+        store.deleteKey("token", Save())
+        store.unlock()
+        val next = opened()
+        assertEquals("missing", reasonOf { next.readSetting("theme") })
+        assertEquals("missing", reasonOf { next.readKey("token") })
+        val before = next.read(::fail).revision
+        assertEquals("missing", reasonOf { next.deleteSetting("theme", Save()) })
+        assertEquals("missing", reasonOf { next.deleteKey("token", Save()) })
+        assertEquals(before, next.read(::fail).revision)
+        next.unlock()
     }
 
     @Test fun `a stopped save never lands, and a save without the lock is refused`() {

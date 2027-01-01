@@ -74,12 +74,13 @@
     },
     "vendor/core/ouro-app-host.mts": {
       "from": "dist/hx/ouro-app-host.mts",
-      "sha256": "edae3cd73e5f47094674347c4a95b9a00a8800915ef038f0458e99564d1b05be"
+      "sha256": "07c2421c0404043655324783c38d2680ccc48cf8af46d763002897bac2f86a7f",
+      "coreTag": "v1.18.42"
     },
     "vendor/core/app-host.cases.json": {
       "from": "dist/hx/app-host.cases.json",
-      "sha256": "0ddaed334f68d0442697d6c7481790350072701f6e4beaec8c83266622089385",
-      "coreTag": "v1.18.11"
+      "sha256": "becc801f8535d4211ef2cbae8ffdccecc90d57f40a84648d1024655f5940b727",
+      "coreTag": "v1.18.42"
     },
     "vendor/core/ouro-same-screen.mts": {
       "from": "dist/hx/ouro-same-screen.mts",
