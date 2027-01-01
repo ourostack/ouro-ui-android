@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -90,6 +91,10 @@ internal class BoardPlace(val ideas: OuroIdeas, private val view: View, private 
         }
     }
 
+    fun unsay(words: String) {
+        if (said == words) said = ""
+    }
+
     /**
      * Does what a button here says. When that takes the button away, focus goes to what took its place, unless the person has
      * moved on or another screen has come.
@@ -115,7 +120,11 @@ internal fun Said(place: BoardPlace) = Box(Modifier.size(1.dp).semantics { liveR
 /** What went wrong, in words, said aloud once when it appears. */
 @Composable
 internal fun Problem(place: BoardPlace, says: String?) {
-    LaunchedEffect(place, says) { if (says != null) place.say(says) }
+    DisposableEffect(place, says) {
+        if (says != null) place.say(says)
+        // Once it's over, nobody comes across it in the words said last.
+        onDispose { if (says != null) place.unsay(says) }
+    }
     if (says == null) return
     val look = Ouro.look
     Words(says, color = OuroPaint.readable(look.colors.destructive, Ouro.surface, look.colors.foreground, look.textContrast))

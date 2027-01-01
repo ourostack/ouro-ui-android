@@ -107,7 +107,7 @@ internal fun Writer(place: BoardPlace) {
     }
     fun send() {
         ideas.takePaper()
-        place.press(onPaper = true) { send() }
+        place.press(onPaper = true) { this.send() }
     }
 
     Column(
