@@ -49,6 +49,11 @@
       "sha256": "29373254818962a897d739ee494d6c22a84f69bbf815c1fad4af385f7bc03d3d",
       "coreTag": "v1.18.11"
     },
+    "vendor/core/action-reports.cases.json": {
+      "from": "dist/hx/action-reports.cases.json",
+      "sha256": "fff703367e57c55c4ac6814f1970c0d19629ed40dec57ca95941a2bfbdb59568",
+      "coreTag": "v1.18.38"
+    },
     "vendor/core/ouro-same-tree.mts": {
       "from": "dist/hx/ouro-same-tree.mts",
       "sha256": "ba167b741938a150cf98494dd33ee1e796ce8e0fbf09f22d3d98ae8ef665756a"

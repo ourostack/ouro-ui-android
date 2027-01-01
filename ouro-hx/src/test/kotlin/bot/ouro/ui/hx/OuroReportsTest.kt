@@ -26,7 +26,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.shadows.ShadowSystemClock
 import java.io.IOException
+import java.time.Duration
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -60,6 +62,17 @@ class OuroReportsTest {
             fields(heard[0]),
         )
         assertEquals(mapOf("action" to "recipe-save", "outcome" to "worked", "ms" to 0L), fields(heard[1]))
+    }
+
+    /** A clock that only counts whole milliseconds drops what is over at both ends, and reports 12 for the first. */
+    @Test
+    fun the_time_is_rounded_to_the_nearest_millisecond() {
+        for (micros in listOf(12_600L, 12_400L)) {
+            val finish = OuroReports.startActionReport(Did.RecipeSave)
+            ShadowSystemClock.advanceBy(Duration.ofNanos(micros * 1_000))
+            finish(OuroActionOutcome.Worked)
+        }
+        assertEquals(listOf(13L, 12L), heard.map { it.ms })
     }
 
     private fun fields(report: OuroActionReport) = report.toJson().let { json -> json.keys().asSequence().associateWith { json.get(it) } }
