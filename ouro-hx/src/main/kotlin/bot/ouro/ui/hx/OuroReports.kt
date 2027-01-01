@@ -23,7 +23,7 @@ enum class OuroActionOutcome(val wire: String) { Worked("worked"), Failed("faile
  * One finished action: what it was, whether it worked and how long the person waited.
  *
  * @param action the name your code gave it, such as `recipe-save`.
- * @param ms whole milliseconds from the call to the result, including any time the device slept.
+ * @param ms whole milliseconds from the call to the result, rounded to the nearest, including any time the device slept.
  * @param experiment what the app is trying, when it has more than one version. It comes with [version] or not at all.
  * @param version which version the person saw.
  */
@@ -120,11 +120,12 @@ object OuroReports {
         val action = checked(wordsOf(name.name), "action")
         val experiment = saw?.let { checked(it.experiment, "experiment") }
         val version = saw?.let { checked(it.version, "version") }
-        val from = SystemClock.elapsedRealtime()
+        val from = SystemClock.elapsedRealtimeNanos()
         val finished = AtomicBoolean()
         return { outcome ->
             if (finished.compareAndSet(false, true)) {
-                send(OuroActionReport(action, outcome, SystemClock.elapsedRealtime() - from, experiment, version))
+                val ms = (SystemClock.elapsedRealtimeNanos() - from + NANOS_PER_MS / 2) / NANOS_PER_MS
+                send(OuroActionReport(action, outcome, ms, experiment, version))
             }
         }
     }
@@ -200,6 +201,7 @@ object OuroReports {
 
     private const val TAG = "OuroReports"
     private const val MAX_CAUSES = 20
+    private const val NANOS_PER_MS = 1_000_000L
     private val HUMP = Regex("(?<=[a-z0-9])(?=[A-Z])")
 
     // Three digits together are more likely an id or a number a person typed.
