@@ -396,5 +396,9 @@ class ScreenFadesTest {
         assertEquals("the title, once", before + 1, told())
         frames(1500)
         assertEquals("the end of the fade says nothing", before + 1, told())
+        go(page("two", node("text", "Text", mapOf("text" to "Later"))), 1500)
+        val arrived = told()
+        go(node("two", "Screen.Page", mapOf("title" to "All done", "fadesIn" to true), node("text", "Text", mapOf("text" to "Later"))), 1500)
+        assertEquals("a title that changes later is told", arrived + 1, told())
     }
 }

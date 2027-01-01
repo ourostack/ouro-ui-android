@@ -191,10 +191,13 @@ internal fun OuroPageDrawing(
     if (inUse) PageKeyboard(keys)
     LaunchedEffect(inUse) { if (!inUse) scroll.stopScroll(MutatePriority.PreventUserInput) }
 
+    val name = spoken ?: title
+    val naming = remember(arrived) { PageNaming(name, arrived == null) }
+    if (name != naming.first) naming.asPane = true
+
     Column(
         modifier.fillMaxSize().background(c.background).semantics {
-            // A screen reader says the title that takes the focus, and would say the page's name before it.
-            if (arrived == null) paneTitle = spoken ?: title
+            if (naming.asPane) paneTitle = name
             isTraversalGroup = true
             ouroReport = report(
                 "kind" to "page", "title" to OuroColor.hex(words), "bar" to OuroColor.hex(bar), "page" to OuroColor.hex(c.background), "spinner" to OuroColor.hex(spinner),
@@ -429,3 +432,9 @@ private fun Modifier.watchesRows(rows: PageRows, scroll: ScrollState, content: A
     val placed = measurable.measure(constraints)
     layout(placed.width, placed.height) { placed.place(0, 0) }
 }.onPlaced { rows.content = it }
+
+/**
+ * Whether a screen reader is told a page's name as its pane's. When the title takes the focus it says the [first] name itself,
+ * which would then be heard twice; any later name is told.
+ */
+private class PageNaming(val first: String, var asPane: Boolean)
