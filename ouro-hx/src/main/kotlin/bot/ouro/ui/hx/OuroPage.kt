@@ -215,7 +215,7 @@ internal fun OuroPageDrawing(
                 .imePadding()
                 .pullToRefresh(isRefreshing = busy, state = pull, enabled = onRefresh != null, onRefresh = { ask(OuroPressOrigin.Pointer) }),
         ) {
-            val rows = remember { PageRows() }
+            val rows = remember { PageRows().also { lastPageRows = it } }
             val safe = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
             var taken by remember { mutableStateOf(WindowInsets(0, 0, 0, 0)) }
             val sides = if (layout == OuroPageLayout.Edge) safe.exclude(taken) else null
@@ -327,6 +327,9 @@ internal class PageRow {
     val line = HorizontalAlignmentLine { a, b -> minOf(a, b) }
 }
 
+/** The row being read: its line, where it was, and how far the page was scrolled. */
+internal class Reading(val line: HorizontalAlignmentLine, val top: Int, val scrolled: Int)
+
 /** The rows of a page by their ids, and where to scroll to so that the one being read stays where it is. */
 internal class PageRows {
     private val rows = HashMap<String, PageRow>()
@@ -334,11 +337,16 @@ internal class PageRows {
     var measuredFor: Any? = null
     var target: Int? = null
 
+    /** What was read before this round of measuring, which can measure more than once and may have moved rows by the second time. */
+    var before: Reading? = null
+    val log = StringBuilder()
+
     fun add(id: String, row: PageRow) { rows[id] = row }
+    fun nameOf(line: HorizontalAlignmentLine) = rows.entries.firstOrNull { it.value.line === line }?.key
     fun remove(id: String, row: PageRow) { if (rows[id] === row) rows.remove(id) }
 
     /** The topmost row that shows under the bar and is still on the page, and where it was. */
-    fun reading(scrolled: Int): Pair<HorizontalAlignmentLine, Float>? {
+    fun reading(scrolled: Int): Reading? {
         val page = content?.takeIf { it.isAttached } ?: return null
         val root = page.findRootCoordinates()
         return rows.values.mapNotNull { row ->
@@ -346,9 +354,11 @@ internal class PageRows {
             val at = row.at?.takeIf { it.isAttached && it.findRootCoordinates() === root } ?: return@mapNotNull null
             val top = page.localPositionOf(at, Offset.Zero).y
             if (top + at.size.height > scrolled) row.line to top else null
-        }.minByOrNull { it.second }
+        }.minByOrNull { it.second }?.let { (line, top) -> Reading(line, top.roundToInt(), scrolled) }
     }
 }
+
+internal var lastPageRows: PageRows? = null
 
 /** The rows of the page this is in, or null outside one. */
 internal val LocalPageRows = staticCompositionLocalOf<PageRows?> { null }
@@ -378,10 +388,11 @@ private fun Modifier.watchesRows(rows: PageRows, scroll: ScrollState, content: A
     rows.measuredFor = content
     val scrolled = Snapshot.withoutReadObservation { scroll.value }
     // Someone at the very top stays there, and sees what's new.
-    val reading = if (scrolled > 0) rows.reading(scrolled) else null
+    val reading = rows.before ?: (if (scrolled > 0) rows.reading(scrolled) else null)?.also { rows.before = it }
     val placed = measurable.measure(constraints)
-    val top = reading?.let { placed[it.first] } ?: AlignmentLine.Unspecified
-    rows.target = if (reading == null || top == AlignmentLine.Unspecified) null else scrolled + top - reading.second.roundToInt()
+    val top = reading?.let { placed[it.line] } ?: AlignmentLine.Unspecified
+    rows.target = if (reading == null || top == AlignmentLine.Unspecified) null else reading.scrolled + top - reading.top
+    rows.log.append("measure scrolled=$scrolled before=${reading?.scrolled}/${reading?.top} row=${reading?.let { rows.nameOf(it.line) }} top=$top target=${rows.target}\n")
     layout(placed.width, placed.height) { placed.place(0, 0) }
 }.onPlaced { rows.content = it }
 
@@ -391,7 +402,12 @@ private fun Modifier.keepsItsPlace(rows: PageRows, scroll: ScrollState): Modifie
     rows.target?.let { target ->
         // A page that got shorter may have been scrolled up to its new end already.
         Snapshot.withoutReadObservation { if (target != scroll.value) scroll.dispatchRawDelta((target - scroll.value).toFloat()) }
+        rows.log.append("went to ${scroll.value} for $target, max ${scroll.maxValue}\n")
         rows.target = null
     }
-    layout(placed.width, placed.height) { placed.place(0, 0) }
+    layout(placed.width, placed.height) {
+        placed.place(0, 0)
+        rows.before = null
+        rows.log.append("placed\n")
+    }
 }
