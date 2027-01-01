@@ -246,7 +246,7 @@ private val timeZone: Check = { v, at, p ->
     val until = HostMessages.whole(zone?.get("until"))
     if (from != null && until != null) {
         if (from >= until) p.add(at, "from must be before until")
-        var previous = from
+        var previous: Long = from
         (zone?.get("transitions") as? List<*>)?.forEachIndexed { i, x ->
             val moment = HostMessages.whole(HostMessages.obj(x)?.get("at")) ?: return@forEachIndexed
             if (moment <= previous || moment >= until) p.add("$at.transitions[$i].at", "must be ordered strictly inside the interval")
