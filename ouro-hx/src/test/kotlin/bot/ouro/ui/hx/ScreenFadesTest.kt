@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -21,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -42,6 +44,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
@@ -172,13 +175,15 @@ class ScreenFadesTest {
     private fun page(id: String, vararg children: Any?) = node(id, "Screen.Page", mapOf("title" to id, "fadesIn" to true), *children)
     private fun painted(id: String, colour: String) = page(id, node("$id-paint", "App.Paint", mapOf("colour" to colour)))
 
-    private fun show(first: Any?) {
+    private fun show(first: Any?, direction: LayoutDirection = LayoutDirection.Ltr) {
         tree = first
         rule.mainClock.autoAdvance = false
         rule.setContent {
             OuroTheme(dark = false, increasedContrast = false, reduceMotion = false) {
-                Box(Modifier.testTag("behind").background(Color.Magenta)) {
-                    OuroScreen(appCatalog, tree, parts, modifier = Modifier.fillMaxSize(), onEvent = { heard += it.value["text"]?.let { text -> "${it.id}: $text" } ?: it.id })
+                CompositionLocalProvider(LocalLayoutDirection provides direction) {
+                    Box(Modifier.testTag("behind").background(Color.Magenta)) {
+                        OuroScreen(appCatalog, tree, parts, modifier = Modifier.fillMaxSize(), onEvent = { heard += it.value["text"]?.let { text -> "${it.id}: $text" } ?: it.id })
+                    }
                 }
             }
         }
@@ -309,9 +314,8 @@ class ScreenFadesTest {
     }
 
     @Test
-    @Config(qualifiers = "ar-ldrtl-w411dp-h891dp-xhdpi")
     fun a_narrow_root_stays_where_it_is_while_a_page_fades_in_over_it() {
-        show(node("one", "Stack", emptyMap(), node("paint", "App.Paint", mapOf("colour" to "red"))))
+        show(node("one", "Stack", emptyMap(), node("paint", "App.Paint", mapOf("colour" to "red"))), LayoutDirection.Rtl)
         val at = centre("paint")
         val middle = rule.onRoot().fetchSemanticsNode().size.width / 2f
         assertTrue("it is at the right", at.x > middle)
