@@ -243,9 +243,11 @@ internal data class IdeasState(
  *     questions = listOf("what do you keep having to look up?", "what bugs you every single time?"),
  *     readBy = emptyList(),
  *     store = IdeaService(api),
- *     show = { spot -> navController.navigate(placeFor(spot)) },
+ *     show = { spot -> places.trySend(spot) },
  * )
  * ```
+ *
+ * It outlives a turn of the phone, so `show` passes the place on (here to a channel) and never holds a `NavController`.
  */
 class OuroIdeas(
     /** The app's name, as people know it. */

@@ -15,6 +15,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.Density
@@ -25,6 +27,7 @@ import bot.ouro.ui.hx.DARK
 import bot.ouro.ui.hx.LIGHT
 import bot.ouro.ui.hx.Ouro
 import bot.ouro.ui.hx.OuroButton
+import bot.ouro.ui.hx.OuroReport
 import bot.ouro.ui.hx.OuroTheme
 import bot.ouro.ui.hx.Setting
 import bot.ouro.ui.hx.TEXT_200
@@ -84,13 +87,20 @@ class IdeasSnapshotTest(private val setting: Setting) {
         rule.waitForIdle()
     }
 
+    /** A drawing is read off the main thread, which the test's clock doesn't wait for. */
+    private fun awaitDrawing() {
+        val drawn = SemanticsMatcher("a drawing") { it.config.getOrNull(OuroReport) == "kind=idea-drawing" }
+        rule.waitUntil(20_000) { rule.onAllNodes(drawn, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        rule.waitForIdle()
+    }
+
     private fun capture(name: String) = rule.onNode(isRoot()).captureRoboImage("src/test/snapshots/ideas-$name-${setting.id}.png")
 
     @Test
     fun the_board() {
         val ideas = ideas()
         show { OuroIdeasBoard(ideas) }
-        rule.waitForIdle()
+        awaitDrawing()
         capture("board")
     }
 
@@ -100,6 +110,7 @@ class IdeasSnapshotTest(private val setting: Setting) {
         show { OuroIdeasBoard(ideas) }
         rule.runOnIdle { ideas.ask("m1") }
         rule.waitForIdle()
+        awaitDrawing()
         capture("question")
     }
 

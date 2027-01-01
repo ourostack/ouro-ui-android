@@ -5,15 +5,16 @@ package bot.ouro.ui.hx.ideas
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -48,6 +49,7 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
+import androidx.compose.ui.unit.sp
 import bot.ouro.ui.hx.Ouro
 import bot.ouro.ui.hx.OuroButton
 import bot.ouro.ui.hx.OuroColor
@@ -231,7 +233,8 @@ private fun More(isOpen: Boolean, onPress: () -> Unit, modifier: Modifier, says:
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Box(Modifier.weight(1f, fill = false)) { says() }
-        Box(Modifier.padding(top = 3.dp).rotate(if (isOpen) 180f else 0f)) {
+        // As tall as the words' first line, whatever the text size.
+        Box(Modifier.height(with(LocalDensity.current) { 22.sp.toDp() }).rotate(if (isOpen) 180f else 0f), contentAlignment = Alignment.Center) {
             Strokes(OuroColor.readable(look.colors.mutedForeground, Ouro.surface, 3.0), 6f to 9f, 12f to 15f, 18f to 9f)
         }
     }

@@ -67,7 +67,9 @@ import bot.ouro.ui.hx.OuroColor
 import bot.ouro.ui.hx.OuroFocusPlace
 import bot.ouro.ui.hx.OuroPaint
 import bot.ouro.ui.hx.ouroAction
+import bot.ouro.ui.hx.ouroReport
 import bot.ouro.ui.hx.ouroTextStyle
+import bot.ouro.ui.hx.report
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -205,8 +207,12 @@ internal fun Paper(modifier: Modifier = Modifier, isSent: Boolean = false, onSet
         // Only the sheet is a little crooked, so what is on it stays sharp.
         Box(
             Modifier.matchParentSize()
-                .graphicsLayer { transformOrigin = TransformOrigin(0.5f, 0f); rotationZ = TILT }
-                .shadow(6.dp, RoundedCornerShape(3.dp))
+                .graphicsLayer {
+                    transformOrigin = TransformOrigin(0.5f, 0f)
+                    rotationZ = TILT
+                    shape = RoundedCornerShape(3.dp)
+                    shadowElevation = 6.dp.toPx()
+                }
                 .background(Sheet, RoundedCornerShape(3.dp))
                 .border(1.dp, Color(0xFFE6DFCD), RoundedCornerShape(3.dp)),
         )
@@ -264,7 +270,7 @@ internal fun Drawing(ideas: OuroIdeas, name: String, says: String, tallest: Dp, 
             remember(now) { now.bitmap.asImageBitmap() },
             contentDescription = if (isSaid) null else says,
             // A pixel of the picture is a dp here, as it is a CSS pixel on the web.
-            modifier = modifier.sizeIn(maxWidth = now.bitmap.width.dp, maxHeight = min(tallest, now.bitmap.height.dp)).aspectRatio(now.bitmap.width / now.bitmap.height.toFloat()),
+            modifier = modifier.semantics { ouroReport = report("kind" to "idea-drawing") }.sizeIn(maxWidth = now.bitmap.width.dp, maxHeight = min(tallest, now.bitmap.height.dp)).aspectRatio(now.bitmap.width / now.bitmap.height.toFloat()),
         )
     }
 }

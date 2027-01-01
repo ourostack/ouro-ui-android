@@ -308,7 +308,7 @@ class IdeasBoardTest {
         tabTo("Is this what you meant?: a timer")
         press(Key.Enter)
         assertEquals("Your idea", focused())
-        rule.waitUntil { store.seen.isNotEmpty() }
+        rule.waitUntil(20_000) { store.seen.isNotEmpty() }
         named("A timer on the step").assertExists()
         rule.onNodeWithText("A timer for each step.").assertExists()
         tabTo("Yes, that!")
@@ -323,7 +323,7 @@ class IdeasBoardTest {
         val ideas = ideas(store)
         show { OuroIdeasBoard(ideas) }
         rule.runOnIdle { ideas.ask("m") }
-        rule.waitUntil { rule.onAllNodesWithText("A timer on the step").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(20_000) { rule.onAllNodesWithText("A timer on the step").fetchSemanticsNodes().isNotEmpty() }
         assertEquals(2, store.calls.count { it == "picture timer-screen" })
     }
 

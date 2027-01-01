@@ -289,7 +289,7 @@ The maintainer owns no Android phone or tablet. Everything in this repository is
 
 | Part | What it is |
 |---|---|
-| `ouro-hx` (`bot.ouro.ui:ouro-hx`) | `OuroTheme` from core's tokens (six themes, light and dark, increased contrast, reduce motion), `OuroButton`, `OuroBadge`, `OuroCard` and `OuroItem` (Apple's first set), and `OuroCheckbox`, `OuroTextField`, `OuroSwitch`, `OuroSelect`, `OuroField`, `OuroSeparator` and `OuroDescriptionList` and `OuroTabs`, `OuroTabBar` and `OuroSidebar`, `OuroPageHeader`, `OuroUpdateSurface`, `OuroItemGroup`, `OuroSwipeActions`, `OuroReorderable`, `OuroRing` (preview), `OuroConversationList`, `OuroMessage`, `OuroReactionBar`, `OuroMessageList`, `OuroComposer`, `OuroTable`, and the overlays `OuroDialog`, `OuroSheet` and `OuroConfirmDialog` (platform windows drawn from the theme, not Material's `AlertDialog` or `ModalBottomSheet`, so the kit stays free of Material; each has a pane title, a heading and the dismiss action). `OuroComposedSurface` draws an agent's card, as Ouro's composed tree or as A2UI messages (`OuroA2UI`, core's adapter ported). [`OuroReports`](#say-whether-what-somebody-did-worked) says whether what somebody did worked. |
+| `ouro-hx` (`bot.ouro.ui:ouro-hx`) | `OuroTheme` from core's tokens (six themes, light and dark, increased contrast, reduce motion), `OuroButton`, `OuroBadge`, `OuroCard` and `OuroItem` (Apple's first set), and `OuroCheckbox`, `OuroTextField`, `OuroSwitch`, `OuroSelect`, `OuroField`, `OuroSeparator` and `OuroDescriptionList` and `OuroTabs`, `OuroTabBar` and `OuroSidebar`, `OuroPageHeader`, `OuroUpdateSurface`, the [idea board](#ask-people-for-ideas) (`OuroIdeasRow`, `OuroIdeasBoard`, `OuroIdeasSpot`), `OuroItemGroup`, `OuroSwipeActions`, `OuroReorderable`, `OuroRing` (preview), `OuroConversationList`, `OuroMessage`, `OuroReactionBar`, `OuroMessageList`, `OuroComposer`, `OuroTable`, and the overlays `OuroDialog`, `OuroSheet` and `OuroConfirmDialog` (platform windows drawn from the theme, not Material's `AlertDialog` or `ModalBottomSheet`, so the kit stays free of Material; each has a pane title, a heading and the dismiss action). `OuroComposedSurface` draws an agent's card, as Ouro's composed tree or as A2UI messages (`OuroA2UI`, core's adapter ported). [`OuroReports`](#say-whether-what-somebody-did-worked) says whether what somebody did worked. |
 | `ouro-actions` (`bot.ouro.ui:ouro-actions`) | The runtime behind every action. A person's press and an agent's AppFunction call take one path. A person-only action refuses agents with core's typed refusal, and a consequential one asks the person first with a built-in confirmation (`OuroConfirm`), which an app can replace with its own `confirm`. |
 | `vendor/core/ouro-actions-android.mts` | Core's Android generator, vendored from its release by SHA-256: action declarations become `OuroActions.kt` (an AppFunction per action an agent may call, none for person-only) and `doors.json` (which door carries which action, and why not). |
 | `vendor/core/composed` | Core's composed-tree catalogs and conformance cases. The catalog comes from the release's dist and the cases from the tag's commit, each pinned by SHA-256 in `core-provenance.json`. `ouro-hx`'s ports of core's `composed.mts` and `a2ui.mts` (`bot.ouro.ui.hx.composed`) are tested against every case they hold. |
@@ -340,6 +340,35 @@ OuroTheme(OuroThemeName.Pearl, dark = isSystemInDarkTheme()) {
 ```
 
 `OuroTheme` also takes a theme of your own, an `OuroTheme` from `bot.ouro.ui.hx.tokens`, in place of a name. An app that is drawn on iPhone or the web too doesn't pick its theme here: it chooses its look once, and core's `ouro-look.mts` makes this one from it ([how](https://github.com/ourostack/ouro-ui-core/blob/main/standard/hx/look.md)).
+
+## Ask people for ideas
+
+"Got an idea?" is an idea board for your app: people write what they wish it did, see what came back, and say which of other people's ideas they want too. Core's [idea board](https://github.com/ourostack/ouro-ui-core/blob/main/standard/hx/ideas.md) says what it does on every platform. The board keeps nothing and sends nothing anywhere itself: it only calls the `OuroIdeasStore` you write over your own service. Without one (`null`) the row and the board show nothing, and no request is made.
+
+Make one `OuroIdeas` outside composition, in your application or a view model, and give it to each part. It outlives a turn of the phone, so `show` passes the place on, and never holds a `NavController`:
+
+```kotlin
+// In the view model
+val places = Channel<String>(Channel.CONFLATED)
+val ideas = OuroIdeas(
+    app = "Weeknights",
+    questions = listOf("what do you keep having to look up?", "what bugs you every single time?"),
+    readBy = emptyList(),          // companies whose AI reads an idea first; the paper names them before Send
+    store = IdeaService(api),      // your OuroIdeasStore
+    show = { spot -> places.trySend(spot) },
+)
+
+// Where your NavController is
+LaunchedEffect(navController) { for (spot in places) navController.navigate(placeFor(spot)) }
+
+OuroIdeasRow(ideas, onOpen = { navController.navigate("ideas") })   // in your settings, with the news when there is any
+OuroIdeasBoard(ideas)                                               // a screen of its own
+OuroIdeasSpot(ideas, "recipe.timer") { StartTimer() }               // round a finished idea, where it is in your app
+```
+
+`OuroIdeasStore` has a call for each thing people do. Make each safe to run twice, since a reply can be lost, and throw `OuroIdeasRefusal` with a reason the person can read. `OuroIdeasPage.read(json)`, `OuroIdeaMine.read(json)` and `OuroIdeaOther.read(json)` read your service's replies. A photo reaches `send` as a JPEG at most 1600 pixels long, with its place, date and camera taken off.
+
+An agent uses the same board through `ideas.agent`: `read()` gives what the person sees, `actions()` what can be done now, and `run(OuroIdeasCall.Want(id, on = true))` does one thing as the person would. Bind them to your app's own actions, and ask the person before the ones that reach other people or can't be undone (every one but `want` and `show`). The button for each carries the same id.
 
 ## Tell a WebView about the fold
 
