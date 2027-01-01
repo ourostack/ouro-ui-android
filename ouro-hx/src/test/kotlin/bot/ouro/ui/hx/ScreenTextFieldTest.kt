@@ -243,6 +243,22 @@ class ScreenTextFieldTest {
     }
 
     @Test
+    fun words_sent_twice_to_a_slow_app_count_once_when_their_id_goes_to_another_part() {
+        val saved = CompletableDeferred<Unit>()
+        draw {
+            saved.await()
+            note(it)
+            tree = page(node("to", "Screen.Button", mapOf("label" to "To")))
+        }
+        box.performTextInput("milk")
+        rest()
+        rule.onNodeWithTag("screen.go").performClick()
+        saved.complete(Unit)
+        rest()
+        assertEquals(listOf("to: milk 1", "press go"), heard)
+    }
+
+    @Test
     fun the_last_words_are_heard_when_a_quiet_screen_leaves() {
         var up by mutableStateOf(true)
         tree = page(field(), field(id = "note"))

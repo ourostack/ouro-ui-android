@@ -92,6 +92,7 @@ class HostCasesTest {
         val sent = host.step(input(steps[4] + ("reply" to mapOf("v" to 2L, "tree" to note)))).map(::visible).last()
         assertEquals("send", sent["type"])
         assertEquals(mapOf("text" to "milk", "edit" to 1L), obj(sent["message"])["value"])
+        assertEquals("once", listOf("refuse-event"), (host.step(input(steps[3])) + host.step(input(steps[4] + ("reply" to mapOf("v" to 2L))))).map { visible(it)["type"] })
     }
 
     @Test

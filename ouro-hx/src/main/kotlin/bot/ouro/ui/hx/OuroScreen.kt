@@ -162,7 +162,7 @@ fun OuroScreen(
             var lastGood: IncomingScreen? = null
 
             /** The words last taken from each field. */
-            val lastWords = HashMap<String, Any?>()
+            val lastWords = HashMap<String, Pair<String?, Any?>>()
         }
     }
     SideEffect {
@@ -170,7 +170,7 @@ fun OuroScreen(
         if (incoming.problems.isEmpty() && before !== incoming) {
             held.lastGood = incoming
             // A field that comes back numbers its edits from the start again.
-            held.lastWords.keys.removeAll { OuroScreenRules.holds(incoming.raw, it) && OuroScreenRules.componentOf(incoming.raw, it) != OuroScreenRules.componentOf(before?.raw, it) }
+            held.lastWords.entries.removeAll { (id, last) -> OuroScreenRules.componentOf(incoming.raw, id) == last.first && OuroScreenRules.componentOf(before?.raw, id) != last.first }
         }
     }
     val tellProblems by rememberUpdatedState(onProblems)
@@ -188,15 +188,16 @@ fun OuroScreen(
             val shown = held.lastGood ?: return false
             // What a person typed in a field that has gone still counts, once, checked against the tree that held it.
             val typed = OuroScreenRules.typed(shown.catalog, event.message, event.drawn)
-            val gone = typed && OuroScreenRules.componentOf(shown.raw, event.id) != OuroScreenRules.componentOf(event.drawn, event.id)
+            val field = OuroScreenRules.componentOf(event.drawn, event.id)
+            val gone = typed && OuroScreenRules.componentOf(shown.raw, event.id) != field
             // It was sent again in case the app had lost it, and it hadn't.
             if (typed && !gone && OuroScreenRules.answered(shown.raw, event.message)) return false
-            val again = gone && held.lastWords[event.id] == event.value
+            val again = gone && held.lastWords[event.id] == field to event.value
             if (again || OuroScreenRules.screenEventProblems(shown.catalog, if (gone) event.drawn else shown.raw, event.message, event.drawn).isNotEmpty()) {
                 told.refuse(event.id)
                 return false
             }
-            if (typed) held.lastWords[event.id] = event.value
+            if (typed) held.lastWords[event.id] = field to event.value
             // The screen may leave while the app saves the words.
             if (typed) withContext(NonCancellable) { answer(event) } else answer(event)
             return true
