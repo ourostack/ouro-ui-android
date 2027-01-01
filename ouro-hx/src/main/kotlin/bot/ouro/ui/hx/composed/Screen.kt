@@ -72,7 +72,7 @@ object OuroScreenRules {
             if (spec.containsKey("showsOnly") && !((spec["showsOnly"] as? List<*>)?.all { slots?.contains(it) == true } == true)) out += "$at: showsOnly lists some of its slots."
             if (spec.containsKey("contentOnly")) {
                 val only = spec["contentOnly"]
-                val known = only is String && (only in listOf("Screen.Button", "Screen.Item", "Screen.Reaction", "Screen.ReactionRing") || all.containsKey(only))
+                val known = only is String && (only in listOf("Screen.Button", "Screen.TextField", "Screen.Item", "Screen.Reaction", "Screen.ReactionRing") || all.containsKey(only))
                 if (!known || kindOf("children") != "children") out += "$at: contentOnly is the name of a screen part, one of core's or the app's own, such as Screen.Button, and it has a children prop."
             }
             if (spec.containsKey("alsoSpoken") && !((spec["alsoSpoken"] as? List<*>)?.all { kindOf(it) == "string" && it != spec["namedBy"] && slots?.contains(it) != true } == true)) out += "$at: alsoSpoken lists string props that are neither namedBy nor a slot."
@@ -165,6 +165,36 @@ object OuroScreenRules {
     private fun screenChoice(description: String, default: String, vararg values: String): Map<String, Any?> =
         mapOf("description" to description, "type" to mapOf("kind" to "enum", "values" to values.toList(), "default" to default))
 
+    private val textField = mapOf(
+        "description" to "A labelled field for a line of text a person types, such as an email address. The kit shows what they type at once and numbers each edit, so typing never waits for a tree and nothing typed is lost.",
+        "namedBy" to "label",
+        "props" to linkedMapOf(
+            "label" to screenProp("string", "What the field is for, shown above it and its spoken name. A placeholder is never the name.", true),
+            "text" to screenProp("string", "The text in the field. A field that has just appeared takes it. After that, it takes it only when edit is the number of the person's latest edit, and never while a word is half composed, so an answer to older typing never overwrites newer."),
+            "edit" to screenProp("string", "The number of the edit that text answers, as text, such as 4: the one its last change sent. A field that has just appeared counts on from it, so its next edit is 5. Left out, it is 0, before anything was typed."),
+            "placeholder" to screenProp("string", "An example of what to type, shown while the field is empty."),
+            "description" to screenProp("string", "Supporting words under the label, read after the name."),
+            "error" to screenProp("string", "What is wrong. The field is invalid while it has one, and its edge turns destructive."),
+            "type" to screenChoice("What kind of text it holds; each sets the keyboard and autofill. It never refuses what a person types, so an email field can take a phone number: only error marks it wrong. password adds a show button.", "text", "text", "email", "password", "tel", "url", "search"),
+            "variant" to screenChoice("outline draws the box; plain draws none, for a field in a frame the app draws.", "outline", "outline", "plain"),
+            "size" to screenChoice("md is 44 points tall; lg is 56 with larger text, for a page's main search.", "md", "md", "lg"),
+            "required" to screenProp("boolean", "The field must be filled; the label gets a marker and the name says required."),
+            "hideLabel" to screenProp("boolean", "Hides the label's words; the field keeps it as its name."),
+            "clearable" to screenProp("boolean", "Adds a Clear button while there is text."),
+            "disabled" to screenProp("boolean", "The field and its buttons can't be used."),
+        ),
+        "events" to mapOf(
+            "change" to mapOf(
+                "description" to "What the field says now. It is sent after a pause in the typing, when the field leaves the screen, and before the kit tells the app anything else: another event, the system's back, a link, or going to the back. Before those it is sent whenever the newest tree's edit isn't the latest one, even if it was sent before, because an app that started again has lost it. A half-composed word is finished first.",
+                "value" to linkedMapOf(
+                    "text" to mapOf("description" to "All of the text in the field.", "type" to "string"),
+                    "edit" to mapOf("description" to "The number of the person's latest edit, which goes up with each one.", "type" to "number"),
+                ),
+            ),
+            "submit" to mapOf("description" to "Return or Enter in the field. It sends no words, because a change goes first."),
+        ),
+    )
+
     private val item = mapOf(
         "description" to "A row in a list: a title, a line under it, and what goes before, after and under the words.",
         "namedBy" to "title",
@@ -199,6 +229,7 @@ object OuroScreenRules {
         val components = linkedMapOf<String, ScreenPart>()
         for ((name, component) in OuroComposed.COMPONENTS) if (name !in OuroComposed.INPUT_COMPONENTS) components[name] = ScreenPart(component, emptyMap())
         components["Screen.Button"] = part(button)
+        components["Screen.TextField"] = part(textField)
         components["Screen.Item"] = part(item)
         components["Screen.Reaction"] = part(reaction)
         components["Screen.ReactionRing"] = part(reactionRing)
@@ -261,6 +292,8 @@ object OuroScreenRules {
             for (key in (part?.raw?.get("alsoSpoken") as? List<*>).orEmpty().filterIsInstance<String>()) {
                 (props[key] as? String)?.let { words -> OuroAccessibleName.fault(words)?.let { problems += TreeProblem("$at/props/$key", "$key $it") } }
             }
+            val edit = props["edit"]
+            if (edit is String && typing(part, "change") && !edit.matches(EDIT)) problems += TreeProblem("$at/props/edit", "edit is ${json(edit)}, which isn't the number of an edit. Fix: send back the one its last change had, in digits such as 4, or leave it out.")
             val placed = mutableSetOf<String>()
             val ids = children(n).map { it["id"] }
             val slots = (part?.raw?.get("slots") as? List<*>).orEmpty().filterIsInstance<String>()
@@ -307,7 +340,19 @@ object OuroScreenRules {
     }
     private fun typing(part: ScreenPart?, event: String): Boolean = event == "change" && fields(events(part)[event]).containsKey("edit")
 
-    internal fun holds(tree: Any?, id: String): Boolean = node(tree(tree))?.let { pathTo(it, id).isNotEmpty() } == true
+    /** The number of an edit, as a tree holds it: fifteen digits, which every platform's numbers hold exactly. */
+    private val EDIT = Regex("0|[1-9][0-9]{0,14}")
+    private fun wholeEdit(value: Any?) = value is Number && value.toDouble().let { it >= 0 && it < 1e15 && it == kotlin.math.floor(it) }
+
+    private fun nodeOf(tree: Any?, id: String): Map<String, Any?>? = node(tree(tree))?.let { pathTo(it, id).lastOrNull() }
+    internal fun holds(tree: Any?, id: String): Boolean = nodeOf(tree, id) != null
+    internal fun componentOf(tree: Any?, id: String): String? = nodeOf(tree, id)?.get("component") as? String
+
+    /** Whether [tree] already answers this change, made in one of core's own fields. */
+    internal fun answered(tree: Any?, event: Map<String, Any?>): Boolean {
+        val field = nodeOf(tree, event["id"] as String) ?: return false
+        return (field["component"] as String).startsWith("Screen.") && ((field(field["props"], "edit") as? String)?.toLong() ?: 0L) == (fields(event)["edit"] as? Number)?.toLong()
+    }
 
     /** Whether an event is what a person typed in a field of the tree they saw. */
     internal fun typed(catalog: ScreenCatalog, event: Map<String, Any?>, drawn: Any?): Boolean {
@@ -388,6 +433,7 @@ object OuroScreenRules {
             val fault = fieldFault(obj(f)!!, n, value[key])
             if (fault != null) return no("/value/$key", "$key $fault")
         }
+        if (typing(part, eventName) && !wholeEdit(value["edit"])) return no("/value/edit", "edit is a whole number from 0, of up to 15 digits.")
         return emptyList()
     }
 }

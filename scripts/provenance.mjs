@@ -31,6 +31,7 @@ const MAP = {
   "vendor/core/ouro-screen.mts": "src/screen.mts",
   "vendor/core/screens.cases.json": "standard/hx/composed/screens/screens.cases.json",
   "vendor/core/reaction-ring.screens.cases.json": "standard/hx/composed/screens/screens.cases.json",
+  "vendor/core/text-field.screens.cases.json": "standard/hx/composed/screens/screens.cases.json",
   "vendor/core/ouro-mcp-app.mts": "dist/composed/ouro-mcp-app.mts",
   "vendor/core/ouro-a2ui.mts": "dist/a2ui/ouro-a2ui.mts",
   "vendor/core/ouro-a2ui-catalog.mts": "dist/a2ui/ouro-a2ui-catalog.mts",

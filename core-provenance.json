@@ -129,7 +129,8 @@
     },
     "vendor/core/components/text-field.spec.json": {
       "from": "dist/hx/components/text-field.spec.json",
-      "sha256": "a8648e2e7ea8efbd1eb79191b77915ac9f15e84a63623ec49cfc3515c2016caa"
+      "sha256": "c32aa5766fd231ac441d93b59b3cd4045eb53a6da24e385b7b04a1f9e866d50c",
+      "coreTag": "v1.18.39"
     },
     "vendor/core/components/select.spec.json": {
       "from": "dist/hx/components/select.spec.json",
@@ -347,6 +348,11 @@
       "from": "standard/hx/composed/screens/screens.cases.json",
       "sha256": "43ccaab1e55a94cd6146275e40c05bc550fd0153160e2625b9a6777ddcba4793",
       "coreTag": "v1.18.13"
+    },
+    "vendor/core/text-field.screens.cases.json": {
+      "from": "standard/hx/composed/screens/screens.cases.json",
+      "sha256": "726e93c0231776c1e0cd40ad25080abf8d04e0c2261c9fd6d42cb554d550111f",
+      "coreTag": "v1.18.39"
     },
     "vendor/core/components/reaction-ring.spec.json": {
       "from": "dist/hx/components/reaction-ring.spec.json",

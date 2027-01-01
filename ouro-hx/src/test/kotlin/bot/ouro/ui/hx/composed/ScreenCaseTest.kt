@@ -10,7 +10,7 @@ class ScreenCaseTest {
     @Suppress("UNCHECKED_CAST")
     private val parts = cases["parts"] as Map<String, Any?>
     // These older cases name the catalog as it was at their pinned release.
-    private val catalog = OuroScreenRules.screenCatalog(parts).let { c -> c.copy(components = c.components.filterKeys { it !in setOf("Screen.Item", "Screen.Reaction", "Screen.ReactionRing") }) }
+    private val catalog = OuroScreenRules.screenCatalog(parts).let { c -> c.copy(components = c.components.filterKeys { it !in setOf("Screen.TextField", "Screen.Item", "Screen.Reaction", "Screen.ReactionRing") }) }
 
     private fun expected(value: Any?): List<TreeProblem> = (value as List<*>).map {
         val p = it as Map<*, *>
