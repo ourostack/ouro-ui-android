@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -275,6 +276,37 @@ class IdeasBoardTest {
         rule.onNodeWithText(IdeasWords.shut).assertExists()
         rule.onAllNodes(hasSetTextAction()).assertCount(0)
         rule.onNodeWithText("a shopping list").assertExists()
+    }
+
+    @Test
+    fun a_board_that_shuts_keeps_the_words_on_the_paper_with_send_off() {
+        val store = FakeIdeas(OuroIdeasPage(others = listOf(shopping)))
+        val ideas = ideas(store)
+        show { OuroIdeasBoard(ideas) }
+        paper().performTextInput("a timer")
+        store.page = store.page.copy(open = false)
+        rule.runOnIdle { ideas.launch { refresh() } }
+        rule.waitForIdle()
+        rule.onNodeWithText(IdeasWords.shut).assertExists()
+        rule.onNodeWithText("a timer").assertExists()
+        rule.onNodeWithText("Send").assertIsNotEnabled().performClick()
+        rule.waitForIdle()
+        assertEquals(0, store.count("send"))
+    }
+
+    @Test
+    fun news_that_the_words_on_the_paper_hide_is_seen_only_once_it_shows() {
+        val store = FakeIdeas(OuroIdeasPage(others = listOf(units.copy(id = "news", place = OuroIdeaPlace.Idea, unseen = true), shopping) + List(12) { OuroIdeaOther("i$it", place = OuroIdeaPlace.Idea, words = "number $it") }))
+        val ideas = ideas(store)
+        ideas.setDraft("shopping")
+        show { OuroIdeasBoard(ideas) }
+        rule.onNodeWithText("a shopping list").assertExists()
+        rule.onAllNodesWithText("metric units").assertCount(0)
+        assertEquals(emptyList<OuroIdeaSeen>(), store.seen)
+        rule.runOnIdle { ideas.setDraft("") }
+        rule.waitForIdle()
+        rule.onNodeWithText("metric units").assertExists()
+        assertEquals(listOf(OuroIdeaSeen("news", "idea")), store.seen)
     }
 
     @Test
