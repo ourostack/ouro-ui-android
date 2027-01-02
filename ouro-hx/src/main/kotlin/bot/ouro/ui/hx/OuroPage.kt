@@ -213,8 +213,8 @@ internal fun OuroPageDrawing(
     LaunchedEffect(inUse) { if (!inUse) scroll.stopScroll(MutatePriority.PreventUserInput) }
 
     val name = spoken ?: title
-    val naming = remember(arrived) { PageNaming(name, arrived == null || headed != null && headed != name) }
-    if (name != naming.first) naming.asPane = true
+    val naming = remember(arrived) { PageNaming(name, arrived == null) }
+    if (name != naming.first || headed != null && headed != name) naming.asPane = true
 
     val bare = hideTitle && own == null && onRefresh == null
     var top by remember { mutableIntStateOf(0) }

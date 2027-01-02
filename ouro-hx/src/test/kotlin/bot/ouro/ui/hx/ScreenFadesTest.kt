@@ -461,4 +461,15 @@ class ScreenFadesTest {
         rule.onNodeWithTag("screen.one-more").assertIsFocused()
         rule.onNode(SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "One more thing")).assertExists()
     }
+
+    @Test
+    fun a_page_keeps_its_name_when_the_heading_that_said_it_changes_its_words() {
+        fun page(words: String) = node("two", "Screen.Page", mapOf("title" to "Hello", "fadesIn" to true, "hideTitle" to true), node("h", "Heading", mapOf("text" to words, "level" to 1)))
+        val named = SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "Hello")
+        show(join)
+        go(page("Hello"), 1500)
+        rule.onNode(named).assertDoesNotExist()
+        go(page("Hello Kip"), 200)
+        rule.onNode(named).assertExists()
+    }
 }

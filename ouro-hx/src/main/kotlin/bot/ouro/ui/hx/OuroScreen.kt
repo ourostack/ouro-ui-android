@@ -651,6 +651,8 @@ private val LocalArrival = compositionLocalOf<HeadingArrival?> { null }
 private fun ComposedNode.levelOne(): ComposedNode? =
     if (component == "Heading" && (props["level"] as? Number)?.toDouble() == 1.0) this else children.firstNotNullOfOrNull { it.levelOne() }
 
+private fun ComposedNode.find(id: String): ComposedNode? = if (this.id == id) this else children.firstNotNullOfOrNull { it.find(id) }
+
 /** `Screen.Page`. Its spinner turns until the app has answered, whatever the answer was. */
 @Composable
 private fun ScreenPage(node: ComposedNode, exact: ComposedNode?, ctx: ScreenContext, arrived: PageArrival?) {
@@ -679,7 +681,7 @@ private fun ScreenPage(node: ComposedNode, exact: ComposedNode?, ctx: ScreenCont
         hideTitle = props["hideTitle"] == true,
         footer = if (footer.isEmpty()) null else ({ kids(footer) }),
         arrived = arrived,
-        headed = heading?.takeIf { node.holds(it.id) }?.props?.get("text") as? String,
+        headed = heading?.let { node.find(it.id) }?.props?.get("text") as? String,
         content = { CompositionLocalProvider(LocalArrival provides arrival) { kids(node.children.filter { it.id !in below }) } },
     )
 }
