@@ -15,6 +15,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,6 +34,7 @@ import androidx.compose.ui.semantics.stateDescription
 import bot.ouro.ui.hx.ouroTextStyle as TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
@@ -60,8 +62,13 @@ class OuroItemGroupScope internal constructor() {
  * What a list and the [OuroItem]s in it tell each other, so everything in the list lines up. Items count themselves in
  * an effect and the insets are read during layout, so the first frame is already right.
  */
-internal class OuroRowPlace(val outlined: Boolean, val pressable: MutableIntState) {
-    val items = mutableIntStateOf(0)
+internal class OuroRowPlace(val outlined: Boolean, val pressable: MutableIntState, val items: MutableIntState = mutableIntStateOf(0)) {
+
+    /** How many have a colour of the app's own, which needs no line beside it. */
+    val filled = mutableIntStateOf(0)
+
+    /** The same place for an item inside this row's own, whose colour isn't beside the list's lines. */
+    fun inner() = OuroRowPlace(outlined, pressable, items)
 }
 
 internal val LocalOuroRowPlace = compositionLocalOf<OuroRowPlace?> { null }
@@ -76,9 +83,16 @@ internal fun Modifier.insetInLayout(inset: () -> Dp) = layout { measurable, cons
     layout(constraints.constrainWidth(placeable.width + 2 * x), placeable.height) { placeable.placeRelative(x, 0) }
 }
 
+/** Room under this that reads [room] during layout. */
+private fun Modifier.roomUnder(room: () -> Dp) = layout { measurable, constraints ->
+    val y = room().roundToPx()
+    val placeable = measurable.measure(constraints.offset(vertical = -y))
+    layout(placeable.width, constraints.constrainHeight(placeable.height + y)) { placeable.placeRelative(0, 0) }
+}
+
 /**
  * A labelled list of [OuroItem]s, with a line between the rows ([variant] Divided), none (Plain) or one border around
- * the whole list (Outline). [label] shows above the list and names it for TalkBack; the list is a collection that
+ * the whole list (Outline). A row with a `fill` has no line above or below it. [label] shows above the list and names it for TalkBack; the list is a collection that
  * knows how many rows it holds, and each row is a collection item. With [ordered] each row also says its place
  * ("2 of 5"). With no rows and an [empty] message, the message takes the list's place. Add rows in [content]:
  * `OuroItemGroup("Recipes") { item { OuroItem("Lemon orzo") } }`.
@@ -142,8 +156,9 @@ fun OuroItemGroup(
         Column(
             Modifier.fillMaxWidth().then(if (outlined) Modifier.clip(shape).border(1.dp, line, shape) else Modifier),
         ) {
+            val places = List(rows.size) { index -> key(index) { remember(outlined) { OuroRowPlace(outlined, pressable) } } }
             rows.forEachIndexed { index, row ->
-                val place = remember(outlined) { OuroRowPlace(outlined, pressable) }
+                val place = places[index]
                 Box(
                     Modifier
                         .fillMaxWidth()
@@ -154,10 +169,12 @@ fun OuroItemGroup(
                         .then(
                             if (variant == OuroGroupVariant.Divided && index < rows.lastIndex) {
                                 // The line has its own room under the row, so no row's fill covers it.
+                                val next = places[index + 1]
+                                val lined = { place.filled.intValue == 0 && next.filled.intValue == 0 }
                                 Modifier.drawBehind {
                                     val thick = 1.dp.toPx()
-                                    drawRect(line, Offset(0f, size.height - thick), Size(size.width, thick))
-                                }.padding(bottom = 1.dp)
+                                    if (lined()) drawRect(line, Offset(0f, size.height - thick), Size(size.width, thick))
+                                }.roomUnder { if (lined()) 1.dp else 0.dp }
                             } else {
                                 Modifier
                             },

@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -94,6 +95,7 @@ fun OuroSelect(
     OuroNamed("OuroSelect", label)
     val c = look.colors
     val behind = Ouro.surface
+    val on = LocalOuroOnFill.current
     val line = OuroColor.INCREASED_LINE_CONTRAST
     val labelColor = OuroColor.readable(c.foreground, behind, look.textContrast)
     val descriptionColor = OuroColor.readable(c.mutedForeground, behind, look.textContrast)
@@ -157,8 +159,9 @@ fun OuroSelect(
                         if (enabled && e.type == KeyEventType.KeyDown && e.key == Key.DirectionDown) { open = true; true } else false
                     }
                     .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.DropdownList) { open = true }
-                    .background(fill, shape)
-                    .border(if (focused) 2.dp else 1.dp, if (focused) ring else edge, shape)
+                    .usedOnFill(interaction, labelColor, look.radius)
+                    .background(if (on == null) fill else Color.Transparent, shape)
+                    .border(if (focused && on == null) 2.dp else 1.dp, if (focused && on == null) ring else edge, shape)
                     .padding(horizontal = 12.dp, vertical = 12.dp)
                     .semantics(mergeDescendants = true) {
                         contentDescription = name
@@ -194,38 +197,43 @@ fun OuroSelect(
                     onDismissRequest = close,
                     properties = PopupProperties(focusable = true),
                 ) {
-                    Column(
-                        Modifier
-                            .width(width.coerceAtLeast(160.dp))
-                            .background(c.popover, shape)
-                            .border(1.dp, edge, shape)
-                            .padding(vertical = 4.dp)
-                            .closesOnEscape(close),
-                    ) {
-                        for ((i, option) in options.withIndex()) {
-                            val isChosen = option.value == value
-                            val itemInteraction = remember { MutableInteractionSource() }
-                            val itemFocused by itemInteraction.collectIsFocusedAsState()
-                            val itemColor = OuroColor.readable(c.popoverForeground, c.popover, look.textContrast)
-                            Box(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .sizeIn(minHeight = OuroMinTarget)
-                                    .then(if (i == options.indexOfFirst { it.value == value }.coerceAtLeast(0)) Modifier.focusRequester(first) else Modifier)
-                                    .then(if (itemFocused) Modifier.border(2.dp, ring, shape) else Modifier)
-                                    .clickable(interactionSource = itemInteraction, indication = null, role = Role.Button) { close(); onValueChange(option.value) }
-                                    .semantics(mergeDescendants = true) {
-                                        contentDescription = option.label
-                                        selected = isChosen
-                                    }
-                                    .padding(horizontal = 12.dp),
-                                contentAlignment = Alignment.CenterStart,
-                            ) {
-                                BasicText(
-                                    option.label,
-                                    Modifier.clearAndSetSemantics {},
-                                    style = TextStyle(color = itemColor, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = if (isChosen) FontWeight.SemiBold else FontWeight.Normal),
-                                )
+                    OuroOverPage {
+                        val over = Ouro.look
+                        val rim = if (on == null) edge else OuroColor.push(over.colors.input, over.colors.popover, line)
+                        val mark = if (on == null) ring else OuroColor.push(over.colors.ring, over.colors.popover, line)
+                        Column(
+                            Modifier
+                                .width(width.coerceAtLeast(160.dp))
+                                .background(over.colors.popover, shape)
+                                .border(1.dp, rim, shape)
+                                .padding(vertical = 4.dp)
+                                .closesOnEscape(close),
+                        ) {
+                            for ((i, option) in options.withIndex()) {
+                                val isChosen = option.value == value
+                                val itemInteraction = remember { MutableInteractionSource() }
+                                val itemFocused by itemInteraction.collectIsFocusedAsState()
+                                val itemColor = OuroColor.readable(over.colors.popoverForeground, over.colors.popover, over.textContrast)
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .sizeIn(minHeight = OuroMinTarget)
+                                        .then(if (i == options.indexOfFirst { it.value == value }.coerceAtLeast(0)) Modifier.focusRequester(first) else Modifier)
+                                        .then(if (itemFocused) Modifier.border(2.dp, mark, shape) else Modifier)
+                                        .clickable(interactionSource = itemInteraction, indication = null, role = Role.Button) { close(); onValueChange(option.value) }
+                                        .semantics(mergeDescendants = true) {
+                                            contentDescription = option.label
+                                            selected = isChosen
+                                        }
+                                        .padding(horizontal = 12.dp),
+                                    contentAlignment = Alignment.CenterStart,
+                                ) {
+                                    BasicText(
+                                        option.label,
+                                        Modifier.clearAndSetSemantics {},
+                                        style = TextStyle(color = itemColor, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = if (isChosen) FontWeight.SemiBold else FontWeight.Normal),
+                                    )
+                                }
                             }
                         }
                     }

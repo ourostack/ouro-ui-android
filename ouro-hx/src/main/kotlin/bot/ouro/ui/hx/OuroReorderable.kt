@@ -10,6 +10,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Box
@@ -32,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -180,7 +182,7 @@ fun OuroReorderable(
                         .onSizeChanged { heights[row.id] = it.height }
                         .zIndex(if (isLifted) 1f else 0f)
                         .graphicsLayer { translationY = if (isLifted) offset else if (lifted == null) 0f else slide }
-                        .background(if (isLifted) c.accent else under)
+                        .background(if (isLifted) c.accent else if (LocalOuroOnFill.current == null) under else Color.Transparent)
                         .pointerInput(row.id, locked) {
                             if (!locked) detectDragGesturesAfterLongPress(
                                 onDragStart = { lifted = row.id; offset = 0f },
@@ -230,7 +232,9 @@ fun OuroReorderable(
                             .pressKeys(PressKeys - Key.Spacebar) { if (!locked) menuFor = row.id }
                             .focusable(interactionSource = interaction)
                             .pointerInput(locked) { detectTapGestures(onPress = { pressed = !locked; tryAwaitRelease(); pressed = false }, onTap = { if (!locked) menuFor = row.id }) }
-                            .then(if (focused) Modifier.border(2.dp, c.ring, RoundedCornerShape(look.radius)) else Modifier)
+                            .hoverable(interaction)
+                            .usedOnFill(interaction, handleColor, look.radius)
+                            .then(if (focused && LocalOuroOnFill.current == null) Modifier.border(2.dp, c.ring, RoundedCornerShape(look.radius)) else Modifier)
                             .semantics {
                                 role = Role.Button
                                 contentDescription = name

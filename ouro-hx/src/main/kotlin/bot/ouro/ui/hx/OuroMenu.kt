@@ -46,7 +46,7 @@ import androidx.compose.ui.window.PopupProperties
 internal fun OuroMenu(labels: List<String>, minWidth: Dp, onClose: () -> Unit, onChoose: (Int) -> Unit, prefer: ((SemanticsNode) -> Boolean)? = null) {
     if (!LocalPageInUse.current) return
     OuroFocusReturn(prefer)
-    val look = Ouro.look
+    val look = ouroPageLook()
     val c = look.colors
     val shape = RoundedCornerShape(look.radius)
     val textColor = OuroColor.readable(c.popoverForeground, c.popover, look.textContrast)

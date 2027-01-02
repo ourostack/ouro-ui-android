@@ -53,9 +53,11 @@ fun OuroCard(
     content: (@Composable () -> Unit)? = null,
 ) {
     if (title != null) OuroNamed("OuroCard", title)
-    val look = Ouro.look
-    val c = look.colors
     val outlined = variant == OuroFrame.Outline
+    // In a filled row an Outline card is a surface, which swaps the row's two colours.
+    val on = LocalOuroOnFill.current?.let { if (outlined) it.swap() else it }
+    val look = on?.look ?: Ouro.look
+    val c = look.colors
     val surface = if (outlined) c.card else c.background
     val titleColor = OuroColor.readable(if (outlined) c.cardForeground else c.foreground, surface, look.textContrast)
     val descriptionColor = OuroColor.readable(c.mutedForeground, surface, look.textContrast)
@@ -68,7 +70,7 @@ fun OuroCard(
                 isTraversalGroup = true
                 ouroReport = report("kind" to "card", "title" to OuroColor.hex(titleColor), "description" to OuroColor.hex(descriptionColor), "surface" to OuroColor.hex(surface))
             }
-            .then(if (outlined) Modifier.background(surface, shape).border(1.dp, c.border, shape).padding(if (size == OuroDensity.Sm) 16.dp else 24.dp) else Modifier),
+            .then(if (outlined) Modifier.background(surface, shape).then(if (on == null) Modifier.border(1.dp, c.border, shape) else Modifier).padding(if (size == OuroDensity.Sm) 16.dp else 24.dp) else Modifier),
         verticalArrangement = Arrangement.spacedBy(gap),
     ) {
         if (title != null || description != null || action != null) {
@@ -78,19 +80,23 @@ fun OuroCard(
                     if (description != null) BasicText(description, style = TextStyle(color = descriptionColor, fontSize = 14.sp, lineHeight = 20.sp))
                 }
             }
-            CompositionLocalProvider(LocalOuroSurface provides surface) {
-                if (large || action == null) {
-                    words()
-                    action?.invoke()
-                } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.Top) {
-                        Column(Modifier.weight(1f)) { words() }
-                        action()
+            OuroDrawnOn(on) {
+                CompositionLocalProvider(LocalOuroSurface provides surface) {
+                    if (large || action == null) {
+                        words()
+                        action?.invoke()
+                    } else {
+                        Row(horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.Top) {
+                            Column(Modifier.weight(1f)) { words() }
+                            action()
+                        }
                     }
                 }
             }
         }
-        if (content != null) CompositionLocalProvider(LocalOuroContentColor provides titleColor, LocalOuroSurface provides surface, LocalPageColumn provides null) { content() }
-        if (footer != null) CompositionLocalProvider(LocalOuroSurface provides surface) { footer() }
+        if (content != null) OuroDrawnOn(on) {
+            CompositionLocalProvider(LocalOuroContentColor provides titleColor, LocalOuroSurface provides surface, LocalPageColumn provides null) { content() }
+        }
+        if (footer != null) OuroDrawnOn(on) { CompositionLocalProvider(LocalOuroSurface provides surface) { footer() } }
     }
 }

@@ -41,7 +41,7 @@ class SnapshotTest {
         val wrong = mutableListOf<Throwable>()
         rule.setContent { Gallery(setting, only = kind) }
         // One component at a time: all of them at 200% run past the window, and what is past it can't be pictured.
-        for (k in listOf("button", "badge", "card", "page-header", "item", "checkbox", "text-field", "select", "switch", "field", "separator", "description-list", "tabs", "tab-bar", "sidebar", "item-group", "swipe-actions", "reorderable", "conversation-list", "ring", "picture")) for (s in listOf(LIGHT, DARK, CONTRAST, CONTRAST_DARK, TEXT_200)) {
+        for (k in listOf("button", "badge", "card", "page-header", "item", "item-fill", "checkbox", "text-field", "select", "switch", "field", "separator", "description-list", "tabs", "tab-bar", "sidebar", "item-group", "swipe-actions", "reorderable", "conversation-list", "ring", "picture")) for (s in listOf(LIGHT, DARK, CONTRAST, CONTRAST_DARK, TEXT_200)) {
             kind = k
             setting = s
             rule.waitForIdle()

@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -36,9 +35,9 @@ fun OuroBadge(
 ) {
     OuroNamed("OuroBadge", text)
     require(variant != OuroVariant.Plain) { "OuroBadge: variant is Plain, which a Badge doesn't take. Fix: Solid, Soft or Outline." }
-    val look = Ouro.look
+    val on = LocalOuroOnFill.current
     val under = Ouro.surface
-    val paint = remember(look, tone, variant, under) { OuroPaint.resolve(look.colors, tone, variant, look.textContrast, under) }
+    val paint = rememberOuroPaint(tone, variant)
     val shape = RoundedCornerShape(12.dp)
     Row(
         modifier
@@ -58,7 +57,7 @@ fun OuroBadge(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (icon != null) Box(Modifier.clearAndSetSemantics {}) { icon() }
+        if (icon != null) Box(Modifier.clearAndSetSemantics {}) { OuroDrawnOn(if (variant == OuroVariant.Outline) on else on?.swap(), icon) }
         BasicText(text, style = TextStyle(color = paint.label, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold))
     }
 }

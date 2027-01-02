@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Box
@@ -96,6 +97,7 @@ fun OuroTable(
     val text = OuroColor.readable(c.foreground, surface, look.textContrast)
     val quiet = OuroColor.readable(c.mutedForeground, surface, look.textContrast)
     val stripe = c.muted
+    val onFill = LocalOuroOnFill.current != null
     val onStripe = OuroColor.readable(c.foreground, stripe, look.textContrast)
     val scroll = rememberScrollState()
     val rowHeight: Dp = if (dense) 32.dp else 40.dp
@@ -144,7 +146,7 @@ fun OuroTable(
                 } else {
                     rows.forEachIndexed { r, cells ->
                         val shaded = striped && r % 2 == 1
-                        TableRow(cells, r, colW, if (shaded) onStripe else text, if (shaded) stripe else null, rowHeight, onRowPress)
+                        TableRow(cells, r, colW, if (shaded) onStripe else text, if (shaded && !onFill) stripe else null, rowHeight, onRowPress)
                     }
                 }
             }
@@ -181,6 +183,8 @@ private fun HeaderCell(
     val modifier = if (sortable) {
         base
             .heightIn(min = OuroMinTarget)
+            .hoverable(interaction)
+            .usedOnFill(interaction, color, look.radius, inside = true)
             .then(if (focused) Modifier.border(2.dp, c.ring, RoundedCornerShape(look.radius)) else Modifier)
             .focusable(interactionSource = interaction)
             .pointerInput(name, onSort) { detectTapGestures(onTap = { onSort(name) }) }
@@ -228,6 +232,8 @@ private fun TableRow(
     if (wash != null) modifier = modifier.background(wash)
     if (linked) {
         modifier = modifier
+            .hoverable(interaction)
+            .usedOnFill(interaction, color, look.radius, inside = true)
             .then(if (focused) Modifier.border(2.dp, c.ring, RoundedCornerShape(look.radius)) else Modifier)
             .focusable(interactionSource = interaction)
             .pointerInput(index, onRowPress) { detectTapGestures(onTap = { press() }) }

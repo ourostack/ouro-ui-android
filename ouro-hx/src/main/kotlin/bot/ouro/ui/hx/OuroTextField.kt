@@ -4,6 +4,7 @@ package bot.ouro.ui.hx
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -32,6 +33,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
@@ -126,6 +128,7 @@ internal fun TextFieldControl(
     OuroNamed("OuroTextField", spoken)
     val c = look.colors
     val behind = Ouro.surface
+    val on = LocalOuroOnFill.current
     val input = remember { FocusRequester() }
     val focus = LocalFocusManager.current
     val clear = {
@@ -185,6 +188,7 @@ internal fun TextFieldControl(
             .fillMaxWidth()
             .heightIn(min = if (large) 56.dp else OuroMinTarget)
             .focusRequester(input)
+            .hoverable(interaction, enabled = enabled)
             .then(if (singleLine) Modifier else Modifier.tabMovesFocus(focus))
             .semantics {
                 contentDescription = name
@@ -224,15 +228,16 @@ internal fun TextFieldControl(
         )
         val hidden = if (password && !revealed) PasswordVisualTransformation() else VisualTransformation.None
         val decoration: @Composable (@Composable () -> Unit) -> Unit = { inner ->
-            val lineColor = if (focused) ring else edge
-            val lineWidth = if (focused) 2.dp else 1.dp
+            val ringed = focused && on == null
+            val lineColor = if (ringed) ring else edge
+            val lineWidth = if (ringed) 2.dp else 1.dp
             val frame = if (plain) {
-                Modifier.drawBehind {
+                Modifier.usedOnFill(interaction, labelColor, look.radius).drawBehind {
                     val y = this.size.height - lineWidth.toPx() / 2
                     drawLine(lineColor, Offset(0f, y), Offset(this.size.width, y), lineWidth.toPx())
                 }
             } else {
-                Modifier.background(behind, shape).border(lineWidth, lineColor, shape)
+                Modifier.usedOnFill(interaction, labelColor, look.radius).background(if (on == null) behind else Color.Transparent, shape).border(lineWidth, lineColor, shape)
             }
             Row(
                 frame.padding(start = if (plain) 0.dp else 12.dp, end = if (password || clearable) 0.dp else 12.dp),
@@ -245,10 +250,12 @@ internal fun TextFieldControl(
                     inner()
                 }
                 if (clearable && value.isNotEmpty() && enabled) {
+                    val clearing = remember { MutableInteractionSource() }
                     Box(
                         Modifier
                             .sizeIn(minWidth = OuroMinTarget, minHeight = OuroMinTarget)
-                            .clickable(role = Role.Button, onClick = clear)
+                            .usedOnFill(clearing, descriptionColor, look.radius, inside = true)
+                            .clickable(interactionSource = clearing, indication = ouroIndication(), role = Role.Button, onClick = clear)
                             .clearAndSetSemantics {
                                 contentDescription = "Clear"
                                 role = Role.Button
@@ -261,10 +268,12 @@ internal fun TextFieldControl(
                     }
                 }
                 if (password) {
+                    val showing = remember { MutableInteractionSource() }
                     Box(
                         Modifier
                             .sizeIn(minWidth = OuroMinTarget, minHeight = OuroMinTarget)
-                            .clickable(enabled = enabled, role = Role.Button) { revealed = !revealed }
+                            .usedOnFill(showing, descriptionColor, look.radius, inside = true)
+                            .clickable(interactionSource = showing, indication = ouroIndication(), enabled = enabled, role = Role.Button) { revealed = !revealed }
                             .clearAndSetSemantics {
                                 contentDescription = "Show password"
                                 role = Role.Button

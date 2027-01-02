@@ -113,15 +113,18 @@ fun OuroReaction(
     val scale = LocalDensity.current.fontScale.coerceAtLeast(OuroMinTarget.value / 50f)
     val target = 50.dp * scale
     val image = savedPicture(picture)
+    val on = LocalOuroOnFill.current
     val fill = when {
+        on != null -> if (mine) on.words else Color.Transparent
         pressed -> look.colors.muted
         mine -> look.colors.accent
         else -> Color.Transparent
     }
     Box(
         modifier.size(target).alpha(if (disabled) 0.5f else 1f)
+            .usedOnFill(interaction, if (on != null && mine) on.around else look.colors.foreground, CircleCorner)
             .background(fill, CircleShape)
-            .then(if (focused) Modifier.border(2.dp, look.colors.ring, CircleShape) else Modifier)
+            .then(if (focused && on == null) Modifier.border(2.dp, look.colors.ring, CircleShape) else Modifier)
             .focusProperties { canFocus = !disabled }
             .tellsOrigin(source, !disabled, onPress = onPress)
             .toggleable(mine, interactionSource = interaction, indication = null, enabled = !disabled, role = Role.Checkbox) { source.press(onPress) }
@@ -246,7 +249,7 @@ private fun ReactionPopup(
     var focused by remember { mutableStateOf<String?>(null) }
     var landed by remember { mutableStateOf(false) }
     val refocus = !landed || focused != null && focused !in enabledKeys
-    val look = Ouro.look
+    val look = ouroPageLook()
     val shape = RoundedCornerShape(look.radius)
     Popup(
         popupPositionProvider = WindowOrigin,
@@ -288,7 +291,7 @@ private fun ReactionPopup(
                 .onFocusChanged { if (it.isFocused) focused = null }
                 .semantics { traversalIndex = reactions.size.toFloat(); collapse { close(); true } }, close)
         }
-        CompositionLocalProvider(LocalDensity provides density, LocalLayoutDirection provides direction) {
+        CompositionLocalProvider(LocalDensity provides density, LocalLayoutDirection provides direction) { OuroOverPage {
             BoxWithConstraints(Modifier.fillMaxSize().testTag("reaction-ring.window")) {
                 val window = with(density) { IntSize(maxWidth.roundToPx(), maxHeight.roundToPx()) }
                 val place = if (reactions.size <= 10) with(density) { reactionRingPlace(window, anchor, disc.roundToPx(), gap.roundToPx(), rtl) } else null
@@ -331,7 +334,7 @@ private fun ReactionPopup(
                     }
                 }
             }
-        }
+        } }
     }
 }
 
@@ -343,11 +346,14 @@ private fun RingButton(label: String, cross: Boolean, enabled: Boolean, modifier
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val focused by interaction.collectIsFocusedAsState()
-    val ink = OuroColor.readable(look.colors.foreground, look.colors.popover, look.textContrast)
+    // In a filled row it is a surface, which swaps the row's two colours.
+    val on = LocalOuroOnFill.current
+    val ink = on?.around ?: OuroColor.readable(look.colors.foreground, look.colors.popover, look.textContrast)
     Box(
         modifier.size(OuroMinTarget).alpha(if (enabled) 1f else 0.5f)
-            .background(if (pressed) look.colors.muted else look.colors.popover, CircleShape)
-            .border(if (focused) 2.dp else 1.dp, if (focused) look.colors.ring else look.colors.border, CircleShape)
+            .usedOnFill(interaction, ink, CircleCorner)
+            .background(if (on != null) on.words else if (pressed) look.colors.muted else look.colors.popover, CircleShape)
+            .then(if (on == null) Modifier.border(if (focused) 2.dp else 1.dp, if (focused) look.colors.ring else look.colors.border, CircleShape) else Modifier)
             .focusProperties { canFocus = enabled }
             .pressable(interaction, enabled, onPress = press)
             .semantics { contentDescription = label },

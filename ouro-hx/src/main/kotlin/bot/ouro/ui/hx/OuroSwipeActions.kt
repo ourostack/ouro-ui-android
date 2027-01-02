@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -132,7 +133,10 @@ fun OuroSwipeActions(
         label = "press",
     )
     val drawn = focused || hovered
-    val iconColor = OuroColor.readable(c.mutedForeground, under, look.textContrast)
+    // The button belongs to the row, so on a filled one it is in the colour of the row's words.
+    val swiped = remember { OuroSwipeRow() }
+    val rowWords = swiped.on?.words
+    val iconColor = rowWords ?: OuroColor.readable(c.mutedForeground, under, look.textContrast)
     val actions = leading + trailing
 
     Box(
@@ -210,7 +214,7 @@ fun OuroSwipeActions(
                 )
                 .pointerInput(Unit) { detectTapGestures(onLongPress = { openMenu() }) },
         ) {
-            content()
+            CompositionLocalProvider(LocalOuroSwipeRow provides swiped) { content() }
         }
         Box(
             Modifier
@@ -225,7 +229,7 @@ fun OuroSwipeActions(
                 .focusable(interactionSource = interaction)
                 .pressKeys { openMenu() }
                 .then(if (drawn) Modifier.pointerInput(Unit) { detectTapGestures(onPress = { pressed = true; tryAwaitRelease(); pressed = false }, onTap = { openMenu() }) } else Modifier)
-                .then(if (focused) Modifier.border(2.dp, c.ring, RoundedCornerShape(look.radius)) else Modifier)
+                .then(if (focused || (hovered && rowWords != null)) Modifier.border(2.dp, rowWords ?: c.ring, RoundedCornerShape(look.radius)) else Modifier)
                 .semantics {
                     role = Role.Button
                     contentDescription = actionsLabel

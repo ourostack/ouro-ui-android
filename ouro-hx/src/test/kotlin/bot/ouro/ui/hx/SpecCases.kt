@@ -113,7 +113,7 @@ private fun DrawCase(c: SpecCase) {
             p.getString("title"), eyebrow = c.text("eyebrow"), description = c.text("description"), level = if (c.text("level") == "h2") 2 else 1,
             actions = c.slot("actions")?.let { a -> { OuroButton(a, onPress = {}) } },
         )
-        "item" -> OuroItem(p.getString("title"), description = c.text("description"), media = if (p.has("mediaSize")) ({ Dot() }) else null, actions = c.slot("actions")?.let { a -> { if (c.slotTakesFocus("actions")) SlotWords(c, "actions") else OuroBadge(a) } }, onPress = if (c.focusOrder.none { it.startsWith("button ") }) null else ({}), content = c.slot("content")?.let { { SlotWords(c, "content") } })
+        "item" -> OuroItem(p.getString("title"), description = c.text("description"), fill = c.text("fill"), media = if (p.has("mediaSize")) ({ Dot() }) else null, actions = c.slot("actions")?.let { a -> { if (c.slotTakesFocus("actions")) SlotWords(c, "actions") else OuroBadge(a) } }, onPress = if (c.focusOrder.none { it.startsWith("button ") }) null else ({}), content = c.slot("content")?.let { { SlotWords(c, "content") } })
         "checkbox" -> OuroCheckbox(label, checked = p.optBoolean("checked"), onCheckedChange = {}, required = required, indeterminate = p.optBoolean("indeterminate"))
         "switch" -> OuroSwitch(label, checked = p.optBoolean("checked"), onCheckedChange = {}, description = c.text("description"), required = required)
         "text-field" -> OuroTextField(

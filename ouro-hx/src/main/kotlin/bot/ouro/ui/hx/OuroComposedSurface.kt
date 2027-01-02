@@ -9,6 +9,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -352,8 +353,8 @@ fun OuroComposedSurface(
 @Composable
 private fun CantShow(modifier: Modifier) {
     val look = Ouro.look
-    val paint = OuroPaint.resolve(look.colors, OuroTone.Destructive, OuroVariant.Soft, look.textContrast, Ouro.surface)
-    val body = OuroColor.readable(look.colors.foreground, paint.fill, look.textContrast)
+    val paint = rememberOuroPaint(OuroTone.Destructive, OuroVariant.Soft)
+    val body = if (LocalOuroOnFill.current != null) paint.label else OuroColor.readable(look.colors.foreground, paint.fill, look.textContrast)
     val shape = RoundedCornerShape(look.radius)
     Column(
         modifier.testTag("composed.refused").fillMaxWidth().background(paint.fill, shape).border(1.dp, paint.edge, shape).padding(16.dp).semantics(mergeDescendants = true) {
@@ -517,8 +518,8 @@ private fun ComposedList(node: ComposedNode, modifier: Modifier) {
 @Composable
 private fun ComposedAlert(node: ComposedNode, modifier: Modifier) {
     val look = Ouro.look
-    val paint = OuroPaint.resolve(look.colors, TONES[node.props["tone"]] ?: OuroTone.Primary, OuroVariant.Soft, look.textContrast, Ouro.surface)
-    val body = OuroColor.readable(look.colors.foreground, paint.fill, look.textContrast)
+    val paint = rememberOuroPaint(TONES[node.props["tone"]] ?: OuroTone.Primary, OuroVariant.Soft)
+    val body = if (LocalOuroOnFill.current != null) paint.label else OuroColor.readable(look.colors.foreground, paint.fill, look.textContrast)
     val shape = RoundedCornerShape(look.radius)
     Column(
         modifier.fillMaxWidth().background(paint.fill, shape).border(1.dp, paint.edge, shape).padding(16.dp).semantics(mergeDescendants = true) {
@@ -579,11 +580,13 @@ private fun ComposedSelect(node: ComposedNode, ctx: ComposedContext, modifier: M
         Column(Modifier.selectableGroup()) {
             for (option in (p["options"] as? List<*>).orEmpty().map { it.toString() }) {
                 val selected = option == chosen
+                val interaction = remember { MutableInteractionSource() }
                 Row(
                     Modifier
                         .fillMaxWidth()
                         .heightIn(min = OuroMinTarget)
-                        .selectable(selected = selected, role = Role.RadioButton) { ctx.write(pointer, option) }
+                        .usedOnFill(interaction, labelColor, look.radius)
+                        .selectable(selected = selected, interactionSource = interaction, indication = ouroIndication(), role = Role.RadioButton) { ctx.write(pointer, option) }
                         .semantics(mergeDescendants = true) {},
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -615,8 +618,7 @@ private fun ComposedButton(node: ComposedNode, ctx: ComposedContext, modifier: M
     val primary = p["emphasis"] == "primary"
     val tone = if (primary) OuroTone.Primary else OuroTone.Secondary
     val variant = if (primary) OuroVariant.Solid else OuroVariant.Soft
-    val look = Ouro.look
-    val words = OuroPaint.resolve(look.colors, tone, variant, look.textContrast, Ouro.surface).label
+    val words = rememberOuroPaint(tone, variant).label
     val send: (PersonPress) -> Unit = { pressed ->
         busy = true
         scope.launch {
@@ -672,36 +674,38 @@ private fun HandoffArrow(color: Color) {
 internal fun ConfirmSheet(sheet: OuroComposed.ConfirmSheet, onConfirm: () -> Unit, onCancel: () -> Unit) {
     if (!LocalPageInUse.current) return
     Dialog(onDismissRequest = onCancel) {
-        TitleSaidFirst()
-        val look = Ouro.look
-        val c = look.colors
-        val strong = OuroColor.readable(c.popoverForeground, c.popover, look.textContrast)
-        val muted = OuroColor.readable(c.mutedForeground, c.popover, look.textContrast)
-        val shape = RoundedCornerShape(look.radius * 1.5f)
-        Column(
-            Modifier
-                .testTag("composed.confirm")
-                .semantics { paneTitle = "${sheet.title}?" }
-                .fillMaxWidth()
-                .background(c.popover, shape)
-                .border(1.dp, c.border, shape)
-                .padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            BasicText("${sheet.title}?", Modifier.semantics { heading() }, style = TextStyle(color = strong, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold))
-            BasicText(sheet.description, style = TextStyle(color = muted, fontSize = 16.sp, lineHeight = 22.sp))
-            for (row in sheet.rows) {
-                Column(Modifier.testTag("composed.confirm.row").semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    BasicText(row.label, style = TextStyle(color = muted, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
-                        BasicText(row.value, Modifier.weight(1f, fill = false), style = TextStyle(color = strong, fontSize = 16.sp, lineHeight = 22.sp))
-                        row.raw?.let { BasicText(it, style = TextStyle(color = muted, fontSize = 12.sp, lineHeight = 16.sp)) }
+        OuroOverPage {
+            TitleSaidFirst()
+            val look = Ouro.look
+            val c = look.colors
+            val strong = OuroColor.readable(c.popoverForeground, c.popover, look.textContrast)
+            val muted = OuroColor.readable(c.mutedForeground, c.popover, look.textContrast)
+            val shape = RoundedCornerShape(look.radius * 1.5f)
+            Column(
+                Modifier
+                    .testTag("composed.confirm")
+                    .semantics { paneTitle = "${sheet.title}?" }
+                    .fillMaxWidth()
+                    .background(c.popover, shape)
+                    .border(1.dp, c.border, shape)
+                    .padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                BasicText("${sheet.title}?", Modifier.semantics { heading() }, style = TextStyle(color = strong, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold))
+                BasicText(sheet.description, style = TextStyle(color = muted, fontSize = 16.sp, lineHeight = 22.sp))
+                for (row in sheet.rows) {
+                    Column(Modifier.testTag("composed.confirm.row").semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        BasicText(row.label, style = TextStyle(color = muted, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
+                            BasicText(row.value, Modifier.weight(1f, fill = false), style = TextStyle(color = strong, fontSize = 16.sp, lineHeight = 22.sp))
+                            row.raw?.let { BasicText(it, style = TextStyle(color = muted, fontSize = 12.sp, lineHeight = 16.sp)) }
+                        }
                     }
                 }
-            }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                OuroButton("Cancel", onPress = onCancel, modifier = Modifier.testTag("composed.confirm.cancel"), tone = OuroTone.Secondary, variant = OuroVariant.Soft)
-                OuroButton(sheet.title, onPress = onConfirm, modifier = Modifier.testTag("composed.confirm.press"))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OuroButton("Cancel", onPress = onCancel, modifier = Modifier.testTag("composed.confirm.cancel"), tone = OuroTone.Secondary, variant = OuroVariant.Soft)
+                    OuroButton(sheet.title, onPress = onConfirm, modifier = Modifier.testTag("composed.confirm.press"))
+                }
             }
         }
     }

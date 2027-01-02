@@ -249,7 +249,7 @@ internal fun OuroModalWindow(onEscape: () -> Unit, onOutside: (() -> Unit)?, ali
         }
         Box(Modifier.fillMaxSize().closesOnEscape(onEscape)) {
             Box(Modifier.fillMaxSize().alpha(enter).background(Color.Black.copy(alpha = 0.5f)).pointerInput(onOutside) { detectTapGestures { onOutside?.invoke() } })
-            Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = alignment) { content(enter) }
+            Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = alignment) { OuroOverPage { content(enter) } }
         }
     }
 }
@@ -319,7 +319,7 @@ internal fun OuroBeside(onEscape: () -> Unit, onOutside: (() -> Unit)?, alignmen
     Layout(
         content = {
             Box(if (onOutside != null) Modifier.seesPresses(onOutside) else Modifier)
-            Box(Modifier.then(inside.modifier).closesOnEscape(onEscape).consumePresses()) { content() }
+            Box(Modifier.then(inside.modifier).closesOnEscape(onEscape).consumePresses()) { OuroOverPage(content) }
         },
         modifier = Modifier.zIndex(1f),
     ) { (outside, panel), constraints ->

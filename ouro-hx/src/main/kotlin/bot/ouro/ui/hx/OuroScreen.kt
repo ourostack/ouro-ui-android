@@ -885,6 +885,7 @@ private fun ScreenItem(node: ComposedNode, exact: ComposedNode?, ctx: ScreenCont
         variant = named(props["variant"], OuroFrame.Plain),
         size = named(props["size"], OuroDensity.Md),
         mediaSize = mediaSize,
+        fill = props["fill"] as? String,
         media = media?.let { { ScreenItemMedia(it, mediaSize, ctx.image) { kids(listOf(it)) } } },
         actions = actions.takeIf { it.isNotEmpty() }?.let {
             { FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) { kids(it) } }
