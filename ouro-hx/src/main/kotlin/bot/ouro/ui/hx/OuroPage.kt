@@ -215,12 +215,14 @@ internal fun OuroPageDrawing(
     val name = spoken ?: title
     val naming = remember(arrived) { PageNaming(name, arrived == null) }
     if (name != naming.first || headed != null && headed != name) naming.asPane = true
+    // Read here, since Compose keeps the semantics it has when nothing that they capture changes.
+    val asPane = naming.asPane
 
     val bare = hideTitle && own == null && onRefresh == null
     var top by remember { mutableIntStateOf(0) }
     Column(
         modifier.fillMaxSize().background(c.background).semantics {
-            if (naming.asPane) paneTitle = name
+            if (asPane) paneTitle = name
             isTraversalGroup = true
             ouroReport = report(
                 "kind" to "page", "title" to OuroColor.hex(words), "bar" to OuroColor.hex(bar), "page" to OuroColor.hex(c.background), "spinner" to OuroColor.hex(spinner),
