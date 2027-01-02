@@ -126,7 +126,8 @@ class MainActivity : ComponentActivity() {
                 val making = File(filesDir, "photo.part")
                 making.outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
                 making.renameTo(File(filesDir, "photo.png"))
-            }, 1500)
+                // The agent's cards come from calls to another process, and nothing here says when the last one is there.
+            }, if (first == "agent") 3000 else 1500)
         }
         // CI moves TalkBack's focus the way a person's swipe does, by asking the view for accessibility focus on a node, and
         // presses a node the way a double tap does, by asking for its click.
