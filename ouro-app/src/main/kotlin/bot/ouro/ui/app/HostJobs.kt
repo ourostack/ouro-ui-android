@@ -40,6 +40,8 @@ internal class HostJobs(
     private val problem: (what: String, cause: Throwable?) -> Unit,
     private val result: (id: String, generation: Int, answer: Json) -> Unit,
     private val timeout: (id: String, generation: Int) -> Unit,
+    /** Hears of each file that is saved or gone, in that order for one file, before the brain does. */
+    private val changed: (path: String, saved: Boolean) -> Unit = { _, _ -> },
 ) {
     private class Running(val save: Save, val origin: String?) {
         var work: Job? = null
@@ -143,8 +145,18 @@ internal class HostJobs(
                 if (item.over.isCompleted) stop()
             }
             "file-read" -> store.readFile(text("path"))
-            "file-write" -> nothing { store.writeFile(text("path"), bytes(), item.save) }
-            "file-delete" -> nothing { store.deleteFile(text("path"), item.save) }
+            "file-write" -> nothing {
+                store.writeFile(text("path"), bytes(), item.save)
+                changed(text("path"), true)
+            }
+            "file-delete" -> nothing {
+                try {
+                    store.deleteFile(text("path"), item.save)
+                } finally {
+                    // Also when it was gone already, or went and something after that failed.
+                    if (!store.holds(text("path"))) changed(text("path"), false)
+                }
+            }
             "file-list" -> store.listFiles(text("folder"))
             "setting-read" -> store.readSetting(text("key"))
             "setting-write" -> nothing {

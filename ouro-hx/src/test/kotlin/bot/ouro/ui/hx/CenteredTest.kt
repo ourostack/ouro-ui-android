@@ -29,7 +29,7 @@ class CenteredTest {
         fun holds(node: Any?): Boolean = node is Map<*, *> && (node["component"] == "Screen.Centered" || (node["children"] as? List<*>).orEmpty().any(::holds))
         val trees = (CenteredScreens.cases["trees"] as List<*>).map { it as Map<*, *> }.filter { holds(it["tree"]) }.map { c ->
             val problems = (c["problems"] as List<*>).map { p -> (p as Map<*, *>).let { TreeProblem(it["path"] as String, it["message"] as String) } }
-            Triple(c["why"] as String, CenteredScreens.withPictures(c["tree"]), problems)
+            Triple(c["why"] as String, c["tree"], problems)
         }
         assertEquals(5, trees.size)
         val good = trees.filter { it.third.isEmpty() }.map { it.second }

@@ -50,6 +50,7 @@ class OuroNamesTest(private val part: String) {
             "OuroConversationList name" to { OuroConversationList(it, emptyList()) },
             "OuroConversationList moreLabel" to { OuroConversationList("Conversations", emptyList(), moreLabel = it) },
             "OuroConversationList section" to { OuroConversationList("Conversations", emptyList(), sections = listOf(OuroConversationSection("a", it, emptyList()))) },
+            "OuroPicture name" to { OuroPicture(it, "a.png", "👀") },
             "OuroReactionBar name" to { OuroReactionBar(emptyList(), {}, label = it) },
             "OuroReactionBar reaction" to { OuroReactionBar(listOf(OuroReaction("like", "👍", it, 1)), {}) },
             "OuroMessageList name" to { OuroMessageList(it, emptyList()) },

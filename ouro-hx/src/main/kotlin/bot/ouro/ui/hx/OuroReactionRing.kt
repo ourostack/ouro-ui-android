@@ -38,6 +38,7 @@ import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -85,10 +86,13 @@ import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import bot.ouro.ui.hx.ouroTextStyle as TextStyle
 
-/** One choice in [OuroReactionRing]. [key] identifies what [OuroReactionRing]'s onReact receives. */
-data class OuroRingReaction(val key: String, val label: String, val emoji: String, val mine: Boolean = false, val disabled: Boolean = false)
+/** One choice in [OuroReactionRing]. [key] identifies what [OuroReactionRing]'s onReact receives. [picture] and [paper] are [OuroReaction]'s. */
+data class OuroRingReaction(val key: String, val label: String, val emoji: String, val mine: Boolean = false, val disabled: Boolean = false, val picture: String? = null, val paper: String? = null)
 
-/** An emoji button with a spoken name and an on/off state. A press asks the app to change [mine]. */
+/**
+ * An emoji button with a spoken name and an on/off state. A press asks the app to change [mine]. [picture] is the path of a picture to
+ * show instead of the emoji once it is there, over the colour [paper], both as [OuroPicture] has them.
+ */
 @Composable
 fun OuroReaction(
     label: String,
@@ -97,6 +101,8 @@ fun OuroReaction(
     modifier: Modifier = Modifier,
     mine: Boolean = false,
     disabled: Boolean = false,
+    picture: String? = null,
+    paper: String? = null,
 ) {
     OuroNamed("OuroReaction", label)
     val look = Ouro.look
@@ -104,7 +110,9 @@ fun OuroReaction(
     val pressed by interaction.collectIsPressedAsState()
     val focused by interaction.collectIsFocusedAsState()
     val source = rememberPressSource()
-    val target = 50.dp * LocalDensity.current.fontScale.coerceAtLeast(OuroMinTarget.value / 50f)
+    val scale = LocalDensity.current.fontScale.coerceAtLeast(OuroMinTarget.value / 50f)
+    val target = 50.dp * scale
+    val image = savedPicture(picture)
     val fill = when {
         pressed -> look.colors.muted
         mine -> look.colors.accent
@@ -120,7 +128,8 @@ fun OuroReaction(
             .semantics(mergeDescendants = true) { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
-        BasicText(emoji, Modifier.clearAndSetSemantics {}, style = TextStyle(fontSize = 30.sp, lineHeight = 36.sp))
+        if (image != null) Box(Modifier.size(36.dp * scale).drawBehind { drawPicture(image, paper) })
+        else BasicText(emoji, Modifier.clearAndSetSemantics {}, style = TextStyle(fontSize = 30.sp, lineHeight = 36.sp))
     }
 }
 
@@ -270,7 +279,7 @@ private fun ReactionPopup(
                     m.testTag("reaction.${r.key}").focusRequester(requester)
                         .onFocusChanged { if (it.isFocused) focused = r.key }
                         .semantics { traversalIndex = index.toFloat() },
-                    r.mine, r.disabled,
+                    r.mine, r.disabled, r.picture, r.paper,
                 )
             }
         }

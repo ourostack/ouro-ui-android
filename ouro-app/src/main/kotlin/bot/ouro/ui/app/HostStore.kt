@@ -132,6 +132,11 @@ internal class HostStore(
         synchronized(this) { if (lock != null) runCatching { keepPath(path) } }
     }
 
+    /** What is saved under [path] for the screen to draw, or null. It needs no lock, because a file is always moved into place whole. */
+    fun pictureAt(path: String): ByteArray? = fileAt(path).takeIf { it.exists() }?.readBytes()
+
+    fun holds(path: String): Boolean = fileAt(path).exists()
+
     fun writeFile(path: String, bytes: ByteArray, save: Save) = write(fileAt(path), bytes, save) { keepPath(path) }
 
     fun deleteFile(path: String, save: Save) = delete(fileAt(path), save) { File(paths, nameFor(path)).delete() }

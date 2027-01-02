@@ -4,6 +4,7 @@ import com.sun.net.httpserver.HttpServer
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.ServerSocket
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -46,7 +47,8 @@ class HostJobsTest {
         limits: Map<String, Long> = emptyMap(),
         action: (suspend (String, Any?, String?) -> Any?)? = null,
         own: Map<String, AppJob> = emptyMap(),
-    ) = HostJobs(scope, Dispatchers.IO, store, requests, action, own, limits, { _, _ -> }, { id, _, answer -> answers += id to answer }, { id, _ -> late += id })
+        changed: (String, Boolean) -> Unit = { _, _ -> },
+    ) = HostJobs(scope, Dispatchers.IO, store, requests, action, own, limits, { _, _ -> }, { id, _, answer -> answers += id to answer }, { id, _ -> late += id }, changed)
 
     private fun HostJobs.ask(kind: String, input: Any?, id: String = kind) = start(mapOf("id" to id, "kind" to kind, "input" to input), 1)
     private fun next() = answers.poll(10, TimeUnit.SECONDS) ?: error("no answer came")
@@ -114,6 +116,28 @@ class HostJobsTest {
         val (last, answer) = next()
         assertEquals("read", last)
         assertTrue(same(ok("40".repeat(20_000).toByteArray()), answer))
+    }
+
+    @Test fun `each file that is saved or gone is told of before its job is answered, and one that wasn't saved isn't`() {
+        val heard = CopyOnWriteArrayList<Pair<String, Boolean>>()
+        val jobs = jobs(changed = { path, saved -> heard += path to saved })
+        fun told(kind: String, path: String): List<Pair<String, Boolean>> {
+            heard.clear()
+            jobs.ask(kind, mapOf("path" to path) + if (kind == "file-write") mapOf("bytes" to HI) else emptyMap())
+            next()
+            return heard.toList()
+        }
+        assertEquals(listOf("a.png" to true), told("file-write", "a.png"))
+        assertEquals(listOf("a.png" to true), told("file-write", "a.png"))
+        assertEquals(emptyList<Any>(), told("file-read", "a.png"))
+        assertEquals(listOf("a.png" to false), told("file-delete", "a.png"))
+        assertEquals("it is gone all the same", listOf("a.png" to false), told("file-delete", "a.png"))
+        folder.root.walkTopDown().filter { it.isDirectory }.forEach { it.setWritable(false) }
+        try {
+            assertEquals(emptyList<Any>(), told("file-write", "b.png"))
+        } finally {
+            folder.root.walkTopDown().filter { it.isDirectory }.forEach { it.setWritable(true) }
+        }
     }
 
     @Test fun `a list of files has its turn among the saves and deletes before and after it`() {

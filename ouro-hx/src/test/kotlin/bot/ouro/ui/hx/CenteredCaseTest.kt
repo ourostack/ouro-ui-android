@@ -17,10 +17,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.isFocusable
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
@@ -46,25 +43,14 @@ import org.robolectric.annotation.GraphicsMode
 internal object CenteredScreens {
     val cases = ComposedJson.parse(File("../vendor/core/centered.screens.cases.json").readText(), maxDepth = 1000) as Map<*, *>
 
-    private fun string(description: String) = mapOf("description" to description, "type" to mapOf("kind" to "string"))
     val catalog = OuroScreenRules.screenCatalog(
         mapOf(
             "App.Tile" to (cases["parts"] as Map<*, *>)["App.Tile"],
-            "App.Picture" to mapOf(
-                "description" to "A picture of the app's own.", "namedBy" to "label",
-                "props" to mapOf("label" to string("What it shows.") + ("required" to true), "file" to string("Its file."), "emoji" to string("What to show without it.")),
-            ),
         ),
     )
     val parts: Map<String, ScreenPartRenderer> = mapOf(
         "App.Tile" to { Box(Modifier.testTag("screen.$id").size(120.dp).background(Color(0xFF7C4DFF))) },
-        "App.Picture" to { Box(Modifier.testTag("screen.$id").size(120.dp).background(Color(0xFF7C4DFF)).semantics { role = Role.Image; contentDescription = props["label"] as String }) },
     )
-
-    /** The kit has no Screen.Picture yet (#274), so a part of the app's own stands in for it. */
-    fun withPictures(node: Any?): Any? = if (node !is Map<*, *>) node else node +
-        ("component" to if (node["component"] == "Screen.Picture") "App.Picture" else node["component"]) +
-        ("children" to (node["children"] as List<*>).map(::withPictures))
 
     fun node(id: String, component: String, props: Map<String, Any?>, vararg children: Any?) =
         mapOf("id" to id, "component" to component, "props" to props, "children" to children.toList())
@@ -141,7 +127,7 @@ class CenteredCaseTest(private val id: String) {
 
     private fun page(c: Map<*, *>) {
         fun ids(key: String) = (c[key] as List<*>).map { it as String }
-        val tree = CenteredScreens.withPictures((CenteredScreens.cases["screens"] as Map<*, *>)[c["screen"]]) as Map<*, *>
+        val tree = (CenteredScreens.cases["screens"] as Map<*, *>)[c["screen"]] as Map<*, *>
         val rtl = c["direction"] == "rtl"
         val largest = c["text"] == "largest"
         val width = (c["width"] as Number).toInt()
@@ -186,7 +172,7 @@ class CenteredCaseTest(private val id: String) {
         val made = agent.mapIndexed { i, child ->
             val name = child["name"]
             when (child["role"]) {
-                "image" -> CenteredScreens.node("n$i", "App.Picture", mapOf("label" to name))
+                "image" -> CenteredScreens.node("n$i", "Screen.Picture", mapOf("label" to name, "file" to "pictures/$i.png", "emoji" to "\uD83D\uDC40"))
                 "heading" -> CenteredScreens.node("n$i", "Heading", mapOf("text" to name, "level" to 1))
                 "text" -> CenteredScreens.node("n$i", "Text", mapOf("text" to name))
                 else -> CenteredScreens.node("n$i", "Screen.Button", mapOf("label" to name, "variant" to "plain"))

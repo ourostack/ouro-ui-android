@@ -144,14 +144,29 @@ object OuroScreenRules {
     private fun screenProp(kind: String, description: String, required: Boolean = false): Map<String, Any?> =
         mapOf("description" to description, "required" to required, "type" to if (kind == "boolean") mapOf("kind" to kind, "default" to false) else mapOf("kind" to kind))
 
-    private val reaction = mapOf(
-        "description" to "One reaction in a Screen.ReactionRing.",
+    private val picture = mapOf(
+        "description" to "A small picture from the app's own files, such as a sticker or a drawing somebody sent, with an emoji in its place until it is there. It fits the place that holds it, such as a row's media, and anywhere else it is as big as an emoji in the text. For a picture at a web address, use Image.",
         "namedBy" to "label",
+        "colors" to listOf("paper"),
         "props" to linkedMapOf(
-            "label" to screenProp("string", "Its spoken name.", true),
-            "emoji" to screenProp("string", "The emoji on it.", true),
-            "mine" to screenProp("boolean", "The person has reacted this way."),
-            "disabled" to screenProp("boolean", "Can't be pressed."),
+            "label" to screenProp("string", "What it shows, in words, such as A drawing from Sam. It is only spoken, so it needs no @label.", true),
+            "file" to screenProp("string", "The path the app saved the picture under with its file-write job. It is a small PNG, JPEG or WebP, 1024 pixels a side at most. A new picture needs a new path, because a kit keeps the one it has read.", true),
+            "emoji" to screenProp("string", "The one emoji that shows until the file is there, and whenever the picture can't be shown.", true),
+            "paper" to screenProp("string", "A colour of the app's own behind the picture, such as #f4e6d0, the same in light and dark. Give it to a drawing, whose ink could be the same colour as what is behind. Left out, there is none."),
+        ),
+    )
+
+    private val reaction = mapOf(
+        "description" to "One reaction in a Screen.ReactionRing: an emoji or a small picture a person presses to send it, or presses again to take it back.",
+        "namedBy" to "label",
+        "colors" to listOf("paper"),
+        "props" to linkedMapOf(
+            "label" to screenProp("string", "What it is, in words, such as Raised hands. It is only spoken, so it needs no @label.", true),
+            "emoji" to screenProp("string", "The one emoji on it. With a picture, it shows until the picture is there, and whenever it can't be shown.", true),
+            "picture" to screenProp("string", "A picture to show instead of the emoji, by the path it was saved under, as in Screen.Picture's file."),
+            "paper" to screenProp("string", "A colour of the app's own behind the picture, as Screen.Picture's paper is."),
+            "mine" to screenProp("boolean", "The person has reacted this way, so a press takes it back."),
+            "disabled" to screenProp("boolean", "Can't be pressed, and says so to assistive technology."),
         ),
         "events" to mapOf("press" to mapOf("description" to "A person pressed it. The ring shuts by itself.")),
     )
@@ -298,6 +313,7 @@ object OuroScreenRules {
         "Screen.TextField" to textField,
         "Screen.Item" to item,
         "Screen.Centered" to centered,
+        "Screen.Picture" to picture,
         "Screen.Reaction" to reaction,
         "Screen.ReactionRing" to reactionRing,
         "Screen.Page" to page,

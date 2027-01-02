@@ -566,7 +566,7 @@ private fun ScreenNode(node: ComposedNode, within: ComposedNode?, ctx: ScreenCon
             OuroReactionRing(
                 label = props["@label"] as? String ?: props["label"] as String,
                 reactions = reactions.map { r ->
-                    OuroRingReaction(r.id, r.props["@label"] as? String ?: r.props["label"] as String, r.props["emoji"] as String, r.props["mine"] == true, r.props["disabled"] == true)
+                    OuroRingReaction(r.id, r.props["@label"] as? String ?: r.props["label"] as String, r.props["emoji"] as String, r.props["mine"] == true, r.props["disabled"] == true, r.props["picture"] as? String, r.props["paper"] as? String)
                 },
                 onReact = { id -> ctx.send(id, "press", null, OuroPress.origin ?: OuroPressOrigin.Pointer) },
                 modifier = Modifier.pageRow(node.id).testTag("screen.${node.id}").focusRequester(focusFor(node.id, ctx.state)),
@@ -577,11 +577,12 @@ private fun ScreenNode(node: ComposedNode, within: ComposedNode?, ctx: ScreenCon
                 centre = middle?.let { { CompositionLocalProvider(LocalPageRows provides null, LocalPageColumn provides null) { ScreenNode(it, exact, ctx) } } },
             )
         }
+        node.component == "Screen.Picture" -> ScreenPicture(node, Modifier.pageRow(node.id))
         node.component == "Screen.Reaction" -> OuroReaction(
             props["@label"] as? String ?: props["label"] as String, props["emoji"] as String,
             { ctx.send(node.id, "press", null, OuroPress.origin ?: OuroPressOrigin.Pointer) },
             Modifier.testTag("screen.${node.id}").focusRequester(focusFor(node.id, ctx.state)),
-            mine = props["mine"] == true, disabled = props["disabled"] == true,
+            mine = props["mine"] == true, disabled = props["disabled"] == true, picture = props["picture"] as? String, paper = props["paper"] as? String,
         )
         node.component == "Screen.Button" -> OuroButton(
             props["label"] as String,
@@ -830,7 +831,17 @@ private fun ScreenItem(node: ComposedNode, exact: ComposedNode?, ctx: ScreenCont
 private fun ScreenItemMedia(node: ComposedNode, size: OuroMediaSize, image: OuroComposedImage, drawn: @Composable () -> Unit) = when {
     node.component == "Text" && size == OuroMediaSize.Icon -> BasicText(node.props["text"] as String, Modifier.testTag("screen.${node.id}"), style = TextStyle(color = LocalOuroContentColor.current, fontSize = 20.sp, lineHeight = 24.sp))
     node.component == "Image" -> image(node.props["url"] as String, (node.props["@label"] ?: node.props["description"]) as String, Modifier.testTag("screen.${node.id}").then(OwnStop).fillMaxSize())
+    node.component == "Screen.Picture" && size != OuroMediaSize.Icon -> ScreenPicture(node, Modifier.fillMaxSize(), inRow = true)
     else -> drawn()
+}
+
+@Composable
+private fun ScreenPicture(node: ComposedNode, modifier: Modifier, inRow: Boolean = LocalInRow.current) {
+    val props = node.props
+    OuroPicture(
+        props["@label"] as? String ?: props["label"] as String, props["file"] as String, props["emoji"] as String,
+        modifier.testTag("screen.${node.id}").then(if (inRow) OwnStop else Modifier), props["paper"] as? String,
+    )
 }
 
 /** What takes the focus in the part with this id, once the app has asked for it to go there. */
@@ -857,7 +868,7 @@ private fun undrawable(tree: Any?, parts: Map<String, ScreenPartRenderer>): List
     val problems = mutableListOf<TreeProblem>()
     fun look(node: ComposedNode, at: String) {
         val name = node.component
-        val drawn = name in parts || name in setOf("Screen.Button", "Screen.TextField", "Screen.Item", "Screen.Centered", "Screen.Reaction", "Screen.ReactionRing", "Screen.Page", "Screen.TabView", "Screen.Tab") || (name in OuroComposed.COMPONENTS && name !in OuroComposed.INPUT_COMPONENTS)
+        val drawn = name in parts || name in setOf("Screen.Button", "Screen.TextField", "Screen.Item", "Screen.Centered", "Screen.Picture", "Screen.Reaction", "Screen.ReactionRing", "Screen.Page", "Screen.TabView", "Screen.Tab") || (name in OuroComposed.COMPONENTS && name !in OuroComposed.INPUT_COMPONENTS)
         if (!drawn) problems += TreeProblem("$at/component", if (name.startsWith("App.")) "$name has no app part renderer." else "$name has no screen renderer.")
         node.children.forEachIndexed { i, child -> look(child, "$at/children/$i") }
     }

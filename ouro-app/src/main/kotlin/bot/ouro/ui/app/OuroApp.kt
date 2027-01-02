@@ -12,6 +12,7 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import bot.ouro.ui.actions.OuroPressOrigin
+import bot.ouro.ui.hx.OuroPictures
 import bot.ouro.ui.hx.ScreenPartRenderer
 import bot.ouro.ui.hx.composed.ComposedJson
 import java.io.File
@@ -178,6 +179,9 @@ internal class StoreHost private constructor(private val context: Context, priva
     // Only the main thread changes these.
     @Volatile private var windows = 0
     private var newest: String? = null
+
+    /** The pictures in this store's files, kept while the process lives, so that a screen drawn again has them at once. */
+    val pictures = lazy { openStore(context, store) }.let { files -> OuroPictures { files.value.pictureAt(it) } }
     private val main = Handler(Looper.getMainLooper())
     private val left = Runnable { if (windows == 0) current.value?.background() }
 
@@ -339,7 +343,9 @@ internal class StoreHost private constructor(private val context: Context, priva
             problem = { what, cause -> tell(setup, what, cause) },
             after = ending,
         ) { host, scope ->
-            HostJobs(scope, Dispatchers.IO, files, HttpRequests(), action, jobs, emptyMap(), host::tell, host::jobResult, host::jobTimeout)
+            HostJobs(scope, Dispatchers.IO, files, HttpRequests(), action, jobs, emptyMap(), host::tell, host::jobResult, host::jobTimeout) { path, saved ->
+                if (saved) pictures.saved(path) else pictures.deleted(path)
+            }
         }
     }
 
