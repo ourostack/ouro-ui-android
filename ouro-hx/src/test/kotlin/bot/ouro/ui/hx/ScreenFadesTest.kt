@@ -21,14 +21,21 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
@@ -47,7 +54,6 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
-import androidx.test.platform.app.InstrumentationRegistry
 import bot.ouro.ui.hx.composed.ComposedJson
 import bot.ouro.ui.hx.composed.OuroScreenRules
 import java.io.File
@@ -64,7 +70,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-private val released = ComposedJson.parse(File("../vendor/core/fades.screens.cases.json").readText(), maxDepth = 1000) as Map<*, *>
+private val released = ComposedJson.parse(File("../vendor/core/page.screens.cases.json").readText(), maxDepth = 1000) as Map<*, *>
 private val screens = released["screens"] as Map<*, *>
 private val fades = (released["fades"] as List<*>).map { it as Map<*, *> }
 private val catalog = OuroScreenRules.screenCatalog()
@@ -175,10 +181,13 @@ class ScreenFadesTest {
     private fun page(id: String, vararg children: Any?) = node(id, "Screen.Page", mapOf("title" to id, "fadesIn" to true), *children)
     private fun painted(id: String, colour: String) = page(id, node("$id-paint", "App.Paint", mapOf("colour" to colour)))
 
+    private lateinit var inputMode: InputModeManager
+
     private fun show(first: Any?, direction: LayoutDirection = LayoutDirection.Ltr) {
         tree = first
         rule.mainClock.autoAdvance = false
         rule.setContent {
+            inputMode = LocalInputModeManager.current
             OuroTheme(dark = false, increasedContrast = false, reduceMotion = false) {
                 CompositionLocalProvider(LocalLayoutDirection provides direction) {
                     Box(Modifier.testTag("behind").background(Color.Magenta)) {
@@ -198,6 +207,11 @@ class ScreenFadesTest {
         // With the clock held, the new tree is only taken up here.
         rule.waitForIdle()
         frames(ms)
+    }
+    /** A real key ends touch mode, in which no button takes the focus; one sent by a test doesn't. */
+    private fun tab() {
+        rule.runOnIdle { assertTrue("a keyboard is in use", inputMode.requestInputMode(InputMode.Keyboard)) }
+        rule.onRoot().performKeyInput { pressKey(Key.Tab, pressDurationMillis = 0) }
     }
     private fun centre(tag: String): Offset = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.center
     private fun tap(at: Offset) {
@@ -244,7 +258,6 @@ class ScreenFadesTest {
 
     @Test
     fun a_part_of_the_old_page_notices_neither_a_press_nor_the_keyboard() {
-        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
         show(page("one", node("probe", "App.Probe", emptyMap())))
         val probe = centre("probe")
         rule.onRoot().performTouchInput { down(probe) }
@@ -255,8 +268,9 @@ class ScreenFadesTest {
         frames(16)
         assertEquals("a press that began before the fade", emptyList<String>(), noticed)
         repeat(4) {
-            rule.onRoot().performKeyInput { pressKey(Key.Tab, pressDurationMillis = 0) }
+            tab()
             frames(16)
+            rule.onNodeWithTag("screen.yes").assertIsFocused()
         }
         assertTrue("still fading", rule.onAllNodes(hasTestTag("screen.fading.one")).fetchSemanticsNodes().isNotEmpty())
         assertEquals("Tab", emptyList<String>(), noticed)
@@ -374,22 +388,30 @@ class ScreenFadesTest {
         assertEquals("only the new page sends it", listOf("nick: Kip"), heard)
     }
 
-    @Test
-    fun a_screen_reader_hears_the_new_title_once_and_nothing_at_the_end() {
+    private val naming = AccessibilityEvent.CONTENT_CHANGE_TYPE_PANE_APPEARED or AccessibilityEvent.CONTENT_CHANGE_TYPE_PANE_TITLE
+
+    /** Turns a screen reader on, and gives back how often it has been told of the focus or of a page's name. */
+    private fun screenReader(): () -> Int {
         val manager = ApplicationProvider.getApplicationContext<Context>().getSystemService(AccessibilityManager::class.java)
         shadowOf(manager).apply {
             setEnabledAccessibilityServiceList(listOf(AccessibilityServiceInfo()))
             setEnabled(true)
             setTouchExplorationEnabled(true)
         }
-        show(join)
-        val naming = AccessibilityEvent.CONTENT_CHANGE_TYPE_PANE_APPEARED or AccessibilityEvent.CONTENT_CHANGE_TYPE_PANE_TITLE
-        fun told() = rule.runOnIdle {
-            shadowOf(manager).sentAccessibilityEvents.count {
-                it.eventType == AccessibilityEvent.TYPE_VIEW_FOCUSED && it.className != null ||
-                    it.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && it.contentChangeTypes and naming != 0
+        return {
+            rule.runOnIdle {
+                shadowOf(manager).sentAccessibilityEvents.count {
+                    it.eventType == AccessibilityEvent.TYPE_VIEW_FOCUSED && it.className != null ||
+                        it.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && it.contentChangeTypes and naming != 0
+                }
             }
         }
+    }
+
+    @Test
+    fun a_screen_reader_hears_the_new_title_once_and_nothing_at_the_end() {
+        val told = screenReader()
+        show(join)
         val before = told()
         go(ask)
         frames(150)
@@ -400,5 +422,54 @@ class ScreenFadesTest {
         val arrived = told()
         go(node("two", "Screen.Page", mapOf("title" to "All done", "fadesIn" to true), node("text", "Text", mapOf("text" to "Later"))), 1500)
         assertEquals("a title that changes later is told", arrived + 1, told())
+    }
+
+    @Test
+    fun a_page_with_no_bar_is_named_once_and_keeps_its_name_without_being_a_stop_for_tab() {
+        val told = screenReader()
+        show(join)
+        val before = told()
+        go(screens["last question with no bar, fading in"], 1500)
+        assertEquals("the page's name, once", before + 1, told())
+        rule.onNode(isFocused()).assert(hasContentDescription("One more thing"))
+        tab()
+        frames(64)
+        rule.onNodeWithTag("screen.yes").assertIsFocused()
+        rule.onNode(hasContentDescription("One more thing")).assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Focused))
+    }
+
+    @Test
+    fun a_later_tree_never_takes_the_focus_from_who_is_typing() {
+        val heading = node("h", "Heading", mapOf("text" to "Who are you?", "level" to 1))
+        val field = node("nick", "Screen.TextField", mapOf("label" to "Name"))
+        fun page(bar: Boolean, vararg children: Any?) = node("two", "Screen.Page", mapOf("title" to "Name", "fadesIn" to true, "hideTitle" to !bar), *children)
+        show(join)
+        go(page(false, heading, field), 1500)
+        rule.onNodeWithTag("screen.h").assertIsFocused()
+        type("nick", "Kip")
+        frames(64)
+        for (next in listOf(page(false, field), page(false, heading, field), page(true, field), page(false, field))) {
+            go(next, 200)
+            rule.onNode(hasSetTextAction()).assertIsFocused()
+        }
+    }
+
+    @Test
+    fun a_heading_that_takes_the_focus_says_its_own_words_and_the_page_still_has_its_name() {
+        show(join)
+        go(screens["last question with a heading and no bar, fading in"], 1500)
+        rule.onNodeWithTag("screen.one-more").assertIsFocused()
+        rule.onNode(SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "One more thing")).assertExists()
+    }
+
+    @Test
+    fun a_page_keeps_its_name_when_the_heading_that_said_it_changes_its_words() {
+        fun page(words: String) = node("two", "Screen.Page", mapOf("title" to "Hello", "fadesIn" to true, "hideTitle" to true), node("h", "Heading", mapOf("text" to words, "level" to 1)))
+        val named = SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "Hello")
+        show(join)
+        go(page("Hello"), 1500)
+        rule.onNode(named).assertDoesNotExist()
+        go(page("Hello Kip"), 200)
+        rule.onNode(named).assertExists()
     }
 }

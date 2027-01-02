@@ -1,6 +1,8 @@
 package bot.ouro.shop
 
+import android.os.ParcelFileDescriptor
 import android.view.KeyEvent
+import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.input.InputMode
@@ -8,6 +10,7 @@ import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -17,6 +20,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
@@ -24,6 +28,8 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.platform.app.InstrumentationRegistry
 import bot.ouro.ui.hx.OuroScreen
 import bot.ouro.ui.hx.OuroButton
@@ -42,6 +48,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.math.abs
 
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
@@ -149,6 +156,44 @@ class OuroScreenTest {
         await { calls.size == 3 }
 
         assertEquals(listOf("pointer", "keyboard", "assistive-technology").map { mapOf("id" to "today", "event" to "refresh", "origin" to it) }, calls.toList())
+    }
+
+    @Test
+    fun a_footer_sits_on_the_keyboard_and_the_field_stays_in_view_above_it() {
+        val keyboard = "bot.ouro.shop/.typing.PlainKeyboard"
+        val before = shell("settings get secure default_input_method")
+        shell("ime enable $keyboard")
+        shell("ime set $keyboard")
+        try {
+            lateinit var view: View
+            val rows = (1..14).map { ComposedNode("r$it", "Screen.Item", mapOf("title" to "Flavour $it"), emptyList()) }
+            val field = ComposedNode("note", "Screen.TextField", mapOf("label" to "Note", "text" to "", "edit" to "0"), emptyList())
+            val page = ComposedNode("order", "Screen.Page", mapOf("title" to "Order", "footer" to listOf("send")), rows + field + button("send", "Send"))
+            compose.setContent {
+                view = LocalView.current
+                OuroTheme { OuroScreen(catalog, page, onEvent = {}) }
+            }
+            fun keyboardHeight() = ViewCompat.getRootWindowInsets(view)?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0
+            fun footer() = compose.onNodeWithTag("page.footer").fetchSemanticsNode().boundsInWindow
+            val resting = footer()
+            fun title() = compose.onNodeWithTag("page.title").fetchSemanticsNode().boundsInWindow
+            val bar = title()
+            assertEquals("the footer is at the bottom of the window", view.rootView.height.toFloat(), resting.bottom, 1f)
+
+            val note = compose.onNode(hasSetTextAction())
+            note.performScrollTo().performTouchInput { click() }
+            await { keyboardHeight() > 0 }
+            // The keyboard slides up, so wait for the footer to come to rest on it.
+            await { abs(footer().bottom - (view.rootView.height - keyboardHeight())) <= 1f && footer().bottom < resting.bottom - 200 * view.resources.displayMetrics.density }
+            compose.waitForIdle()
+            assertEquals("the bar stays where it was", bar, title())
+            note.assertIsFocused()
+            val typed = note.fetchSemanticsNode()
+            assertTrue("the whole field shows above the footer: ${typed.boundsInWindow} and ${footer()}", typed.boundsInWindow.bottom <= footer().top + 1f && typed.boundsInWindow.height >= typed.size.height - 1f)
+        } finally {
+            if (before.contains('/')) shell("ime set $before") else shell("ime reset")
+            shell("ime disable $keyboard")
+        }
     }
 
     @Test
@@ -453,6 +498,9 @@ class OuroScreenTest {
 
     private fun screenTree(vararg children: ComposedNode) =
         ComposedNode("screen", "Stack", emptyMap(), children.toList())
+
+    private fun shell(command: String): String =
+        ParcelFileDescriptor.AutoCloseInputStream(InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)).bufferedReader().use { it.readText().trim() }
 
     private fun await(condition: () -> Boolean) = compose.waitUntil(10_000, condition)
 

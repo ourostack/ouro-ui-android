@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.view.KeyEvent
 import android.view.View
+import android.view.WindowManager
 import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -43,8 +44,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -68,6 +71,7 @@ import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -83,12 +87,14 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import bot.ouro.ui.actions.OuroPressOrigin
@@ -112,6 +118,13 @@ enum class OuroPageLayout { Inset, Edge }
  * screen reader finds on the title, or with Ctrl-R or F5. It is called once until it returns, and [OuroPress.origin], read
  * before it first waits, says how they asked. The spinner turns from then until it has returned and [refreshing] is false.
  * Set [refreshing] when what's new is on its way without them asking. A screen reader hears [refreshingLabel] as it starts.
+ *
+ * [footer] is for the page's main button and perhaps a short line. They stay at the bottom, above the keyboard when it is up,
+ * while [content] scrolls. Each part is as wide as the page's margins allow, up to 560 dp, so centre the words of a line.
+ * When they would leave less than half of the page for the rest, they come after it and scroll with it.
+ *
+ * With [hideTitle] there is no bar, and [title] only names the page for a screen reader. [content] may then have a level 1
+ * heading of its own. A page with a [fill] or [onRefresh] has its bar all the same.
  */
 @Composable
 fun OuroPage(
@@ -123,12 +136,15 @@ fun OuroPage(
     refreshing: Boolean = false,
     refreshLabel: String = "Refresh",
     refreshingLabel: String = "Refreshing",
+    hideTitle: Boolean = false,
+    footer: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
-) = OuroPageDrawing(title, null, modifier, fill, layout, onRefresh, refreshing, refreshLabel, refreshingLabel, null, content)
+) = OuroPageDrawing(title, null, modifier, fill, layout, onRefresh, refreshing, refreshLabel, refreshingLabel, hideTitle, footer, null, null, content)
 
 /**
  * [OuroPage], which a screen reader calls [spoken] when that isn't null. Its title takes the focus each time [arrived] is
- * another object than before, and not when it is null.
+ * another object than before, and not when it is null. Without a bar the page itself does, named by its title, unless
+ * [headed] says that a level 1 heading in [content] with those words takes it.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -142,7 +158,10 @@ internal fun OuroPageDrawing(
     refreshing: Boolean,
     refreshLabel: String,
     refreshingLabel: String,
-    arrived: Any?,
+    hideTitle: Boolean,
+    footer: (@Composable () -> Unit)?,
+    arrived: PageArrival?,
+    headed: String?,
     content: @Composable () -> Unit,
 ) {
     OuroNamed("OuroPage", title)
@@ -187,34 +206,41 @@ internal fun OuroPageDrawing(
     }
     val still by rememberUpdatedState(look.reduceMotion)
     val density = LocalDensity.current
-    val keys = remember(scroll, density) { PageKeys(scroll, density, { refresh != null }, ask) { by, now -> scope.launch { if (now || still) scroll.scrollBy(by) else scroll.animateScrollBy(by) } } }
+    val move: suspend (Float, Boolean) -> Unit = remember(scroll) { { by, now -> if (now || still) scroll.scrollBy(by) else scroll.animateScrollBy(by) } }
+    val keys = remember(scroll, density) { PageKeys(scroll, density, { refresh != null }, ask) { by, now -> scope.launch { move(by, now) } } }
     if (inUse) PageKeyboard(keys)
+    KeyboardShortensPage()
     LaunchedEffect(inUse) { if (!inUse) scroll.stopScroll(MutatePriority.PreventUserInput) }
 
     val name = spoken ?: title
     val naming = remember(arrived) { PageNaming(name, arrived == null) }
-    if (name != naming.first) naming.asPane = true
+    if (name != naming.first || headed != null && headed != name) naming.asPane = true
+    // Read here, since Compose keeps the semantics it has when nothing that they capture changes.
+    val asPane = naming.asPane
 
+    val bare = hideTitle && own == null && onRefresh == null
+    var top by remember { mutableIntStateOf(0) }
     Column(
         modifier.fillMaxSize().background(c.background).semantics {
-            if (naming.asPane) paneTitle = name
+            if (asPane) paneTitle = name
             isTraversalGroup = true
             ouroReport = report(
                 "kind" to "page", "title" to OuroColor.hex(words), "bar" to OuroColor.hex(bar), "page" to OuroColor.hex(c.background), "spinner" to OuroColor.hex(spinner),
             )
         },
     ) {
+        // Without a title this is only the space behind the clock, which the page doesn't scroll into.
         Box(
             Modifier
+                .onSizeChanged { top = it.height }
                 .fillMaxWidth()
                 .background(bar)
-                .then(if (own == null) Modifier.drawBehind { drawRect(c.border, Offset(0f, size.height - 1.dp.toPx()), Size(size.width, 1.dp.toPx())) } else Modifier)
+                .then(if (own == null && !bare) Modifier.drawBehind { drawRect(c.border, Offset(0f, size.height - 1.dp.toPx()), Size(size.width, 1.dp.toPx())) } else Modifier)
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-                .heightIn(min = 44.dp)
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .then(if (bare) Modifier else Modifier.heightIn(min = 44.dp).padding(horizontal = 16.dp, vertical = 8.dp)),
             contentAlignment = Alignment.Center,
         ) {
-            BasicText(
+            if (!bare) BasicText(
                 title,
                 Modifier.testTag("page.title").focusOnArrival(arrived).semantics {
                     heading()
@@ -234,25 +260,36 @@ internal fun OuroPageDrawing(
                 .imePadding()
                 .pullToRefresh(isRefreshing = busy, state = pull, enabled = onRefresh != null, onRefresh = { ask(OuroPressOrigin.Pointer) }),
         ) {
+            // The page's name, where a title would be for a screen reader. It is over what the page holds, or it would count as covered.
+            if (bare && headed == null && arrived != null) Box(
+                Modifier.align(Alignment.TopEnd).zIndex(1f).size(1.dp).focusOnArrival(arrived).semantics {
+                    contentDescription = name
+                    traversalIndex = -1f
+                },
+            )
             val rows = remember { PageRows() }
             val safe = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
             var taken by remember { mutableStateOf(WindowInsets(0, 0, 0, 0)) }
             val sides = if (layout == OuroPageLayout.Edge) safe.exclude(taken) else null
             val column = remember(sides) { PageColumn(sides) }
-            Column(
-                Modifier
-                    .testTag("page.scroll")
-                    .fillMaxSize()
-                    .onConsumedWindowInsetsChanged { taken = it }
-                    .then(rows)
-                    .onGloballyPositioned { rows.settle(scroll) }
-                    .verticalScroll(scroll)
-                    .watchesRows(rows, scroll, content)
-                    .windowInsetsPadding(safe)
-                    .then(if (layout == OuroPageLayout.Inset) Modifier.padding(16.dp) else Modifier),
-                verticalArrangement = Arrangement.spacedBy(if (layout == OuroPageLayout.Inset) 16.dp else 0.dp),
-            ) {
-                CompositionLocalProvider(LocalPageRows provides rows, LocalPageColumn provides column, content = content)
+            WithPageFooter(scroll, top = { top }, move, footer) { reserve ->
+                Column(
+                    Modifier
+                        .testTag("page.scroll")
+                        .fillMaxSize()
+                        .onConsumedWindowInsetsChanged { taken = it }
+                        .then(rows)
+                        .onGloballyPositioned { rows.settle(scroll) }
+                        .verticalScroll(scroll)
+                        .then(reserve)
+                        .watchesRows(rows, scroll, content)
+                        // Under a footer, the footer is what keeps clear of the home bar.
+                        .windowInsetsPadding(if (footer == null) safe else safe.only(WindowInsetsSides.Horizontal))
+                        .then(if (layout == OuroPageLayout.Inset) Modifier.padding(16.dp) else Modifier),
+                    verticalArrangement = Arrangement.spacedBy(if (layout == OuroPageLayout.Inset) 16.dp else 0.dp),
+                ) {
+                    CompositionLocalProvider(LocalPageRows provides rows, LocalPageColumn provides column, content = content)
+                }
             }
             Box(Modifier.align(Alignment.TopCenter).clearAndSetSemantics {}) {
                 if (busy && look.reduceMotion) {
@@ -269,18 +306,46 @@ internal fun OuroPageDrawing(
     }
 }
 
+/**
+ * Has the keyboard make the page shorter and nothing else. Unless an app says what it wants, Android may also push the whole
+ * window up, which takes the bar off the top and leaves a gap above the keyboard. An app's own choice stands. It stays set
+ * afterwards, because the page that comes next may be up before this one goes.
+ */
+@Composable
+private fun KeyboardShortensPage() {
+    val window = activityOf(LocalContext.current)?.window ?: return
+    SideEffect {
+        val mode = window.attributes.softInputMode
+        if (mode and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST == WindowManager.LayoutParams.SOFT_INPUT_ADJUST_UNSPECIFIED) {
+            @Suppress("DEPRECATION")
+            window.setSoftInputMode(mode or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        }
+    }
+}
+
 /** Whether a person can use the page this is in: false on one that is only still drawn because another fades in over it. */
 internal val LocalPageInUse = compositionLocalOf { true }
 
-/** Takes the focus for each new [arrived]. It can have the focus only from then until it loses it, so it is never a stop for Tab. */
+/** One time that a page comes in by fading. Something on it takes the focus for that once, whatever a later tree does to it. */
+internal class PageArrival {
+    var asked = false
+    var had = false
+    var over by mutableStateOf(false)
+}
+
+/** Takes the focus for [arrived], unless something has. It can have the focus only from then until it loses it, so it is never a stop for Tab. */
 @Composable
-private fun Modifier.focusOnArrival(arrived: Any?): Modifier {
+internal fun Modifier.focusOnArrival(arrived: PageArrival?): Modifier {
     val requester = remember { FocusRequester() }
-    var left by remember { mutableStateOf<Any?>(null) }
-    val had = remember(arrived) { booleanArrayOf(false) }
-    LaunchedEffect(arrived) { if (arrived != null) requester.requestFocus() }
-    if (arrived == null || left === arrived) return this
-    return focusRequester(requester).onFocusChanged { if (it.isFocused) had[0] = true else if (had[0]) left = arrived }.focusable()
+    LaunchedEffect(arrived) {
+        if (arrived != null && !arrived.asked) {
+            arrived.asked = true
+            requester.requestFocus()
+        }
+    }
+    DisposableEffect(arrived) { onDispose { if (arrived?.asked == true) arrived.over = true } }
+    if (arrived == null || arrived.over) return this
+    return focusRequester(requester).onFocusChanged { if (it.isFocused) arrived.had = true else if (arrived.had) arrived.over = true }.focusable()
 }
 
 /** The clock and the other status symbols in black when [dark] and white otherwise, for as long as this is on the screen. */
@@ -434,7 +499,7 @@ private fun Modifier.watchesRows(rows: PageRows, scroll: ScrollState, content: A
 }.onPlaced { rows.content = it }
 
 /**
- * Whether a screen reader is told a page's name as its pane's. When the title takes the focus it says the [first] name itself,
- * which would then be heard twice; any later name is told.
+ * Whether a screen reader is told a page's name as its pane's. When what takes the focus says the [first] name itself,
+ * it would be heard twice; any later name is told.
  */
 private class PageNaming(val first: String, var asPane: Boolean)

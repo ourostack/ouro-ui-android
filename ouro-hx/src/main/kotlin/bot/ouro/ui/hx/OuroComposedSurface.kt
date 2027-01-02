@@ -61,6 +61,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import bot.ouro.ui.hx.ouroTextStyle as TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -462,7 +463,7 @@ internal fun ComposedPart(node: ComposedNode, tag: Modifier, image: OuroComposed
             BasicText(
                 p.text("text"),
                 tag.semantics { ouroReport = report("kind" to "composed-text", "text" to OuroColor.hex(color), "behind" to OuroColor.hex(behind)) },
-                style = TextStyle(color = color, fontSize = 16.sp, lineHeight = 22.sp),
+                style = TextStyle(color = color, fontSize = 16.sp, lineHeight = 22.sp, textAlign = if (LocalInFooter.current) TextAlign.Center else TextAlign.Unspecified),
             )
         }
         "Image" -> image(

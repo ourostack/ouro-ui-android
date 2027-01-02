@@ -226,20 +226,23 @@ object OuroScreenRules {
     )
 
     private val page = mapOf(
-        "description" to "A whole screen: a bar with its title, and under it what it holds, which scrolls and can be refreshed. It is the root of its tree.",
+        "description" to "A whole screen: a bar with its title, under it what it holds, which scrolls and can be refreshed, and a footer that stays at the bottom. It is the root of its tree.",
         "namedBy" to "title",
+        "slots" to listOf("footer"),
         "colors" to listOf("fill"),
         "alsoSpoken" to listOf("refreshLabel", "refreshingLabel"),
         "props" to linkedMapOf(
             "title" to screenProp("string", "The page's name, in the bar.", true),
+            "hideTitle" to screenProp("boolean", "The page has no bar, such as a step of an app's first run; the title still names it for assistive technology. What it holds may have one level 1 Heading. A page that is refreshable, or has a fill, has its bar."),
             "fill" to screenProp("string", "A colour of the app's own for the bar, such as #6b3f1d, the same in light and dark. The kit draws what is on it black or white, whichever reads better."),
             "layout" to screenChoice("inset puts margins around the children and a gap between them; edge has neither, for rows that run from side to side.", "inset", "inset", "edge"),
             "refreshable" to screenProp("boolean", "A person can ask for what's new, by pulling the page down or with the platform's other ways."),
             "refreshing" to screenProp("boolean", "What's new is on its way, whoever asked. The page can still be used, and can't be refreshed again."),
             "refreshLabel" to screenProp("string", "The name of the button or action that refreshes, when Refresh isn't right."),
             "refreshingLabel" to screenProp("string", "What assistive technology says while it refreshes, when Refreshing isn't right."),
+            "footer" to screenProp("strings", "The ids of the children that stay at the bottom while the rest scrolls, from the top down, such as the page's main button and a short line. Each is a Screen.Button or a Text. They sit at the bottom when everything fits too, so nothing above moves them. When they would leave too little room for the rest, as very large text or the keyboard can, they come after it and scroll with it."),
             "fadesIn" to screenProp("boolean", "It fades in over the page before when it becomes the root in place of one with another id, such as an app's tabs after its first run. Left out, the change is as the platform does it. Only for the root."),
-            "children" to screenProp("children", "What it holds, from the top down, laid out as in a vertical Stack. A Heading in it is level 2 or 3, because the title is level 1."),
+            "children" to screenProp("children", "Its footer, and what it holds, from the top down, laid out as in a vertical Stack. A Heading in it is level 2 or 3, because the title is level 1, unless hideTitle is on."),
         ),
         "events" to mapOf("refresh" to mapOf("description" to "A person asked for what's new.")),
     )
@@ -311,18 +314,33 @@ object OuroScreenRules {
         val problems = OuroComposed.validateScreenTree(ComposedCatalog("screen", catalog.components.mapValues { it.value.component }, emptyMap()), root, lastGood = before).toMutableList()
         val seen = mutableSetOf<String>()
         val inPage = node(root)?.get("component") == "Screen.Page"
-        fun visit(value: Any?, at: String, was: Any?) {
+        // The level 1 heading of each page that hides its title, by the page's place.
+        val headed = mutableSetOf<String>()
+        // [bare] is the place of the page this is in, if that hides its title, and [covered] says it is in something over such a page.
+        fun visit(value: Any?, at: String, was: Any?, bare: String?, covered: Boolean) {
             val n = node(value) ?: return
             val earlier = OuroComposed.EarlierChildren(was)
-            fun visitChildren() = (n["children"] as List<*>).forEachIndexed { i, child -> visit(child, "$at/children/$i", earlier.of(i, child)) }
             val id = n["id"] as String
             val component = n["component"] as String
             val props = obj(n["props"])!!
-            if (!seen.add(id)) problems += TreeProblem("$at/id", "${json(id)} is another node's id. Fix: give each its own, and never one that meant something else.")
-            // These two depend on where the part is, so they are checked in one that says what it said too.
-            if (component == "Screen.Page" && at.isNotEmpty()) problems += TreeProblem("$at/component", "Screen.Page is a whole screen, so it holds the others. Fix: make it the root.")
-            if (inPage && component == "Heading" && (props["level"] as? Number)?.toDouble() == 1.0) problems += TreeProblem("$at/props/level", "The page's title is its one level 1 heading. Fix: use level 2 or 3.")
             val part = catalog.components[component]
+            val isPage = component == "Screen.Page"
+            val bareHere = if (isPage) at.takeIf { props["hideTitle"] == true } else bare
+            val coveredHere = !isPage && covered || bareHere != null && part?.raw?.get("covers") == true
+            fun visitChildren() = (n["children"] as List<*>).forEachIndexed { i, child -> visit(child, "$at/children/$i", earlier.of(i, child), bareHere, coveredHere) }
+            if (!seen.add(id)) problems += TreeProblem("$at/id", "${json(id)} is another node's id. Fix: give each its own, and never one that meant something else.")
+            // These depend on where the part is or on what is around it, so they are checked in one that says what it said too.
+            if (isPage && at.isNotEmpty()) problems += TreeProblem("$at/component", "Screen.Page is a whole screen, so it holds the others. Fix: make it the root, a tab's page, or one of a Screen.TwoPages.")
+            if (inPage && component == "Heading" && (props["level"] as? Number)?.toDouble() == 1.0) {
+                val why = when {
+                    coveredHere -> "What covers the page has a title of its own."
+                    bareHere == null -> "The page's title is its one level 1 heading."
+                    headed.add(bareHere) -> null
+                    else -> "The page has a level 1 heading already."
+                }
+                if (why != null) problems += TreeProblem("$at/props/level", "$why Fix: use level 2 or 3.")
+            }
+            if (isPage) problems += pageProblems(n, props, at)
             val checksChildren = part?.raw?.let { it.containsKey("slots") || it.containsKey("contentOnly") } == true
             if (OuroComposed.saysTheSame(was, n) && !checksChildren) return visitChildren()
             val namedBy = part?.raw?.get("namedBy") as? String
@@ -373,8 +391,21 @@ object OuroScreenRules {
             }
             visitChildren()
         }
-        visit(root, "", before)
+        visit(root, "", before, null, false)
         return problems
+    }
+
+    private fun pageProblems(page: Map<String, Any?>, props: Map<String, Any?>, at: String): List<TreeProblem> = buildList {
+        if (props["hideTitle"] == true) for ((key, why) in listOf("refreshable" to "the refresh button is in the bar", "fill" to "fill colours the bar")) {
+            if (props.containsKey(key) && props[key] != false) add(TreeProblem("$at/props/$key", "hideTitle leaves out the bar, and $why. Fix: leave out one of them."))
+        }
+        val footer = props["footer"] as? List<*> ?: return@buildList
+        for (child in page["children"] as List<*>) {
+            val c = obj(child) ?: continue
+            if (c["id"] in footer && c["component"] != "Screen.Button" && c["component"] != "Text") {
+                add(TreeProblem("$at/props/footer", "footer holds buttons and short lines, and ${json(c["id"])} is a ${c["component"]}. Fix: make it a Screen.Button or a Text, or leave it out here."))
+            }
+        }
     }
 
     private fun pathTo(n: Map<String, Any?>, id: String): List<Map<String, Any?>> {
