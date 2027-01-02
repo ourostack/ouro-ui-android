@@ -13,7 +13,6 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Process
 import androidx.activity.result.contract.ActivityResultContract
-import androidx.core.view.drawToBitmap
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.text.BasicText
@@ -21,6 +20,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.core.net.MailTo
+import androidx.core.view.drawToBitmap
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -111,6 +111,7 @@ class OuroAppTest {
             "save" to job("save", "file-write", mapOf("path" to path, "bytes" to square(Color.RED))),
             "again" to job("again", "file-write", mapOf("path" to path, "bytes" to square(Color.BLUE))),
             "forget" to job("forget", "file-delete", mapOf("path" to path)),
+            "anew" to job("anew", "file-write", mapOf("path" to path, "bytes" to square(Color.BLUE))),
         )
         var done = "nothing"
         val app = app { m ->
@@ -146,7 +147,7 @@ class OuroAppTest {
             see("forget").click()
             soon("the emoji is back") { middle().let { it != Color.RED && it != Color.BLUE } }
             see("done: forget")
-            see("again").click()
+            see("anew").click()
             soon("the picture saved after that is there") { middle() == Color.BLUE }
         }
         assertEquals(emptyList<OuroAppProblem>(), problems)
