@@ -179,7 +179,7 @@ class ConfirmTest {
     /** What the person does: pull the notification shade down and tap it, or, where the image has no shade, its content intent. */
     private fun open(posted: StatusBarNotification) {
         device.openNotification()
-        val tapped = device.wait(Until.findObject(By.text(pattern("Share list?"))), 10_000)
+        val tapped = device.wait(Until.findObject(By.text(pattern("Share list?"))), 3_000)
         if (tapped != null) tapped.click() else posted.notification.contentIntent.send()
     }
 }

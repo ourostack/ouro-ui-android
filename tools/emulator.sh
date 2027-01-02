@@ -15,8 +15,14 @@ done
 sleep 20
 
 # One module at a time: they share the one emulator.
-./gradlew --no-parallel --continue :samples:shop:connectedDebugAndroidTest :ouro-app:connectedDebugAndroidTest :samples:list:connectedDebugAndroidTest :ouro-feel:connectedDebugAndroidTest
+./gradlew --no-parallel --continue :samples:shop:connectedDebugAndroidTest :ouro-app:connectedDebugAndroidTest :samples:list:connectedDebugAndroidTest
 code=$?
+# These film every frame and judge it at a pixel per 4 dp, so the screen has as many dp as before and a quarter of the pixels.
+adb shell wm size 540x1200
+adb shell wm density 210
+./gradlew :ouro-feel:connectedDebugAndroidTest || code=$?
+adb shell wm size reset
+adb shell wm density reset
 cp -r samples/shop/build/outputs/androidTest-results "$EV/" 2>/dev/null || true
 cp -r samples/shop/build/reports/androidTests "$EV/" 2>/dev/null || true
 find samples/shop/build/outputs/connected_android_test_additional_output -name list.android.json -exec cp {} "$EV/" \; 2>/dev/null || true
