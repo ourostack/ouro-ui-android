@@ -62,11 +62,13 @@ class OuroItemGroupScope internal constructor() {
  * What a list and the [OuroItem]s in it tell each other, so everything in the list lines up. Items count themselves in
  * an effect and the insets are read during layout, so the first frame is already right.
  */
-internal class OuroRowPlace(val outlined: Boolean, val pressable: MutableIntState) {
-    val items = mutableIntStateOf(0)
+internal class OuroRowPlace(val outlined: Boolean, val pressable: MutableIntState, val items: MutableIntState = mutableIntStateOf(0)) {
 
     /** How many have a colour of the app's own, which needs no line beside it. */
     val filled = mutableIntStateOf(0)
+
+    /** The same place for an item inside this row's own, whose colour isn't beside the list's lines. */
+    fun inner() = OuroRowPlace(outlined, pressable, items)
 }
 
 internal val LocalOuroRowPlace = compositionLocalOf<OuroRowPlace?> { null }

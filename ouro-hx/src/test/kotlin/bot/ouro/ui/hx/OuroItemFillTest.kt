@@ -89,7 +89,7 @@ class OuroItemFillTest {
         "Maya", Modifier.testTag(tag), description = "6 minutes ago", mediaSize = OuroMediaSize.Icon, fill = fill,
         media = { Box(Modifier.size(20.dp).background(LocalOuroContentColor.current)) },
         actions = { OuroReactionRing("React", emptyList(), {}) },
-    ) {
+        content = {
         for (tone in OuroTone.entries) {
             for (variant in OuroVariant.entries) {
                 if (variant != OuroVariant.Plain) OuroBadge("New", tone = tone, variant = variant)
@@ -108,7 +108,9 @@ class OuroItemFillTest {
             OuroButton("Like", onPress = {}, variant = OuroVariant.Outline)
             OuroCard(title = "Inside") { OuroBadge("3", tone = OuroTone.Destructive) }
         }
-    }
+        OuroItem("Inside", Modifier.testTag("$tag-inside"), mediaSize = OuroMediaSize.Icon, media = { Box(Modifier.testTag("$tag-tile").fillMaxSize()) }, onPress = {})
+        },
+    )
 
     private fun onlyTwoColours(dark: Boolean, increasedContrast: Boolean) {
         show(dark, increasedContrast) { Everything("light", GREEN); Everything("dark", DARK_GREEN) }
@@ -144,13 +146,13 @@ class OuroItemFillTest {
     @Test
     fun a_surface_swaps_the_two_and_one_in_it_swaps_them_back() {
         show {
-            OuroItem("Leo", Modifier.testTag("row"), fill = DARK_GREEN, mediaSize = OuroMediaSize.Icon, media = { Box(Modifier.testTag("tile").fillMaxSize()) }) {
+            OuroItem("Leo", Modifier.testTag("row"), fill = DARK_GREEN, mediaSize = OuroMediaSize.Icon, media = { Box(Modifier.testTag("tile").fillMaxSize()) }, content = {
                 OuroBadge("New", Modifier.testTag("badge"), variant = OuroVariant.Soft)
                 OuroCard(Modifier.testTag("card"), title = "Soup") {
                     OuroBadge("Vegan", Modifier.testTag("inner"))
                     OuroButton("Like", onPress = {}, Modifier.testTag("like"), variant = OuroVariant.Outline)
                 }
-            }
+            })
         }
         fun colours(tag: String, words: String = "label", behind: String = "behind") = parseOuroReport(rule.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().config[OuroReport]).let { it[words] to it[behind] }
         val fill = OuroColor.hex(color(DARK_GREEN))
@@ -183,10 +185,12 @@ class OuroItemFillTest {
 
     @Test
     fun under_a_pointer_the_row_takes_its_shade_and_a_control_an_edge() {
-        show { OuroItem("Maya", Modifier.testTag("row"), fill = GREEN, onPress = {}) { OuroButton("Like", onPress = {}, Modifier.testTag("like")) } }
+        show { OuroItem("Maya", Modifier.testTag("row"), fill = GREEN, onPress = {}, content = { OuroButton("Like", onPress = {}, Modifier.testTag("like")); OuroSelect("Course", null, {}, emptyList(), Modifier.testTag("select"), placeholder = "Choose one") }) }
         rule.onNodeWithTag("row").performMouseInput { moveTo(topLeft + Offset(3f, 3f)) }
         rule.waitForIdle()
         assertColor("row", color(fill(GREEN).hover), picture("row")[1, 1])
+        val select = picture("select")
+        assertColor("an outlined control on it", color(fill(GREEN).hover), select[select.width - 60, select.height - 10])
         rule.onNodeWithTag("like").performMouseInput { moveTo(center) }
         rule.waitForIdle()
         val like = picture("like")
@@ -196,7 +200,7 @@ class OuroItemFillTest {
 
     @Test
     fun keyboard_focus_is_a_ring_outside_a_control_and_inside_the_row() {
-        show { OuroItem("Maya", Modifier.testTag("row"), fill = GREEN, onPress = {}) { OuroButton("Like", onPress = {}, Modifier.testTag("like")) } }
+        show { OuroItem("Maya", Modifier.testTag("row"), fill = GREEN, onPress = {}, content = { OuroButton("Like", onPress = {}, Modifier.testTag("like")); OuroSelect("Course", null, {}, emptyList(), Modifier.testTag("select"), placeholder = "Choose one") }) }
         rule.runOnIdle { modes.requestInputMode(InputMode.Keyboard) }
         rule.onNodeWithTag("like").performSemanticsAction(SemanticsActions.RequestFocus)
         rule.waitForIdle()
@@ -213,6 +217,42 @@ class OuroItemFillTest {
         val own = picture("row")
         assertColor("the row's ring", Color.Black, own[1, middle])
         assertColor("inside it", color(GREEN), own[4, middle])
+    }
+
+    @Test
+    fun a_fill_that_comes_while_a_control_has_focus_shows_it() {
+        var fill by mutableStateOf<String?>(null)
+        show { OuroItem("Maya", Modifier.testTag("row"), fill = fill, content = { OuroButton("Like", onPress = {}, Modifier.testTag("like")) }) }
+        rule.runOnIdle { modes.requestInputMode(InputMode.Keyboard) }
+        rule.onNodeWithTag("like").performSemanticsAction(SemanticsActions.RequestFocus)
+        rule.waitForIdle()
+        fill = GREEN
+        rule.waitForIdle()
+        val like = rule.onNodeWithTag("like", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val row = rule.onNodeWithTag("row").getUnclippedBoundsInRoot()
+        assertColor("ring", Color.Black, picture("row")[(like.left - row.left).value.toInt() - 3, ((like.top + like.bottom) / 2 - row.top).value.toInt()])
+    }
+
+    @Test
+    fun an_item_in_a_filled_row_has_a_tile_and_shows_it_is_used() {
+        show { Everything("row", GREEN) }
+        assertColor("tile", Color.Black, picture("row-tile")[2, 20])
+        rule.onNodeWithTag("row-inside").performMouseInput { moveTo(center) }
+        rule.waitForIdle()
+        val inside = picture("row-inside")
+        assertColor("edge", Color.Black, inside[1, inside.height / 2])
+        assertColor("no other shade", color(GREEN), inside[6, inside.height / 2])
+    }
+
+    @Test
+    fun a_filled_item_inside_a_row_leaves_the_lists_lines() {
+        show {
+            OuroItemGroup {
+                item { OuroItem("One", Modifier.testTag("one"), content = { OuroItem("Inside", fill = GREEN) }) }
+                item { OuroItem("Two", Modifier.testTag("two")) }
+            }
+        }
+        assertEquals(1f, (rule.onNodeWithTag("two").getUnclippedBoundsInRoot().top - rule.onNodeWithTag("one").getUnclippedBoundsInRoot().bottom).value)
     }
 
     @Test
@@ -240,9 +280,9 @@ class OuroItemFillTest {
         @Composable fun See() { val now = Triple(Ouro.look, Ouro.surface, LocalOuroContentColor.current); seen += now }
         show {
             theme = Ouro.look
-            OuroItem("Maya", fill = GREEN, actions = { OuroReactionRing("React", listOf(OuroRingReaction("cheer", "Raised hands", "🙌")), {}, centre = { See() }) }) {
+            OuroItem("Maya", fill = GREEN, actions = { OuroReactionRing("React", listOf(OuroRingReaction("cheer", "Raised hands", "🙌")), {}, centre = { See() }) }, content = {
                 OuroDialog(true, {}, "Soup night") { See() }
-            }
+            })
         }
         rule.waitForIdle()
         assertEquals(1, seen.map { it.first }.distinct().size)

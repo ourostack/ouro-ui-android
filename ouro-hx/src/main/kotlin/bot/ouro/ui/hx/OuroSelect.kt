@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -159,7 +160,7 @@ fun OuroSelect(
                     }
                     .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.DropdownList) { open = true }
                     .usedOnFill(interaction, labelColor, look.radius)
-                    .background(fill, shape)
+                    .background(if (on == null) fill else Color.Transparent, shape)
                     .border(if (focused && on == null) 2.dp else 1.dp, if (focused && on == null) ring else edge, shape)
                     .padding(horizontal = 12.dp, vertical = 12.dp)
                     .semantics(mergeDescendants = true) {

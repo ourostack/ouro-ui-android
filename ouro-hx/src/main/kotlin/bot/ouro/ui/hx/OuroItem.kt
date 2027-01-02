@@ -27,6 +27,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.IntrinsicMeasurable
@@ -86,6 +87,9 @@ fun OuroItem(
     val focused by interaction.collectIsFocusedAsState()
     val fills = remember(fill, look.increasedContrast) { fill?.let { OuroFillColors.of(it, look.increasedContrast) } }
     val on = fills?.let { OuroOnFill.of(it) }
+    // An item with no colour of its own, in a row that has one, is used as a control there is.
+    val around = if (on == null) LocalOuroOnFill.current else null
+    val pair = on ?: around
     val used = onPress != null && (hovered || pressed)
     val surface = when {
         fills != null -> OuroFillColors.color(if (!used) fills.fill else if (pressed) fills.pressed else fills.hover)
@@ -140,65 +144,69 @@ fun OuroItem(
         drawRect(surface, Offset(-left, 0f), Size(this.size.width + left + sides.getRight(this, layoutDirection), this.size.height))
     } else Modifier
         .clip(shape)
-        .background(surface, shape)
+        .background(if (around == null) surface else Color.Transparent, shape)
         .then(if (variant == OuroFrame.Outline && !inOutline && !filled) Modifier.border(1.dp, c.border, shape) else Modifier)
+    val usedAround = Modifier.usedOnFill(interaction, pair?.words ?: titleColor, corner, inside = true)
     val focusRing = if (on != null && focused) Modifier.drawBehind {
         ring(on.words, corner, 0.dp, sides?.getLeft(this, layoutDirection)?.toFloat() ?: 0f, sides?.getRight(this, layoutDirection)?.toFloat() ?: 0f)
-    } else Modifier
+    } else if (around != null) usedAround else Modifier
     val press = if (onPress != null) {
         Modifier.heightIn(min = OuroMinTarget).pressable(interaction, onPress = onPress).semantics { isTraversalGroup = true; ouroReport = reported }
     } else {
         Modifier.semantics(mergeDescendants = true) { isTraversalGroup = true; ouroReport = reported }
     }
-    OuroItemLayout(
-        modifier.then(frame).then(focusRing).then(press).insetInLayout(x).padding(vertical = y),
-        stacked = large,
-        // Beside more than a title, the media starts where the words do.
-        mediaDrop = if (description == null && content == null) null else if (mediaSize == OuroMediaSize.Icon || mediaSize == OuroMediaSize.Sm) 3.dp else 0.dp,
-        media = {
-            if (media != null) OuroDrawnOn(if (mediaSize == OuroMediaSize.Icon) on?.swap() else on) {
-                if (mediaSize == OuroMediaSize.Icon) {
-                    Box(Modifier.size(40.dp).background(on?.words ?: c.muted, RoundedCornerShape(8.dp)).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
-                        val density = LocalDensity.current
-                        CompositionLocalProvider(
-                            LocalOuroContentColor provides (on?.around ?: OuroColor.readable(c.mutedForeground, c.muted, 3.0)),
-                            LocalDensity provides Density(density.density, 1f),
-                            LocalOuroTextDensity provides density,
-                        ) { media() }
-                    }
-                } else {
-                    val side = when (mediaSize) {
-                        OuroMediaSize.Md -> 64.dp
-                        OuroMediaSize.Lg -> 112.dp
-                        else -> 40.dp
-                    }
-                    val place = remember { OuroMediaPlace() }
-                    Box(Modifier.size(side).graphicsLayer { clip = !place.whole; this.shape = RoundedCornerShape(8.dp) }) {
-                        CompositionLocalProvider(LocalOuroMediaPlace provides place) { media() }
+    val inner = remember(place) { place?.inner() }
+    CompositionLocalProvider(LocalOuroRowPlace provides inner) {
+        OuroItemLayout(
+            modifier.then(frame).then(focusRing).then(press).insetInLayout(x).padding(vertical = y),
+            stacked = large,
+            // Beside more than a title, the media starts where the words do.
+            mediaDrop = if (description == null && content == null) null else if (mediaSize == OuroMediaSize.Icon || mediaSize == OuroMediaSize.Sm) 3.dp else 0.dp,
+            media = {
+                if (media != null) OuroDrawnOn(if (mediaSize == OuroMediaSize.Icon) pair?.swap() else on) {
+                    if (mediaSize == OuroMediaSize.Icon) {
+                        Box(Modifier.size(40.dp).background(pair?.words ?: c.muted, RoundedCornerShape(8.dp)).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
+                            val density = LocalDensity.current
+                            CompositionLocalProvider(
+                                LocalOuroContentColor provides (pair?.around ?: OuroColor.readable(c.mutedForeground, c.muted, 3.0)),
+                                LocalDensity provides Density(density.density, 1f),
+                                LocalOuroTextDensity provides density,
+                            ) { media() }
+                        }
+                    } else {
+                        val side = when (mediaSize) {
+                            OuroMediaSize.Md -> 64.dp
+                            OuroMediaSize.Lg -> 112.dp
+                            else -> 40.dp
+                        }
+                        val place = remember { OuroMediaPlace() }
+                        Box(Modifier.size(side).graphicsLayer { clip = !place.whole; this.shape = RoundedCornerShape(8.dp) }) {
+                            CompositionLocalProvider(LocalOuroMediaPlace provides place) { media() }
+                        }
                     }
                 }
-            }
-        },
-        words = {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                BasicText(title, style = TextStyle(color = titleColor, fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium))
-                if (description != null) BasicText(description, style = TextStyle(color = descriptionColor, fontSize = 14.sp, lineHeight = 20.sp))
-            }
-        },
-        content = {
-            if (content != null) OuroDrawnOn(on) {
-                CompositionLocalProvider(LocalOuroContentColor provides titleColor, LocalPageColumn provides null, LocalOuroSwipeRow provides null) {
-                    Column(Modifier.ownNode(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
+            },
+            words = {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    BasicText(title, style = TextStyle(color = titleColor, fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium))
+                    if (description != null) BasicText(description, style = TextStyle(color = descriptionColor, fontSize = 14.sp, lineHeight = 20.sp))
                 }
-            }
-        },
-        actions = {
-            if (actions != null) OuroDrawnOn(on) {
-                if (large) Column(Modifier.ownNode(2f), verticalArrangement = Arrangement.spacedBy(12.dp)) { actions() }
-                else Row(Modifier.ownNode(2f), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) { actions() }
-            }
-        },
-    )
+            },
+            content = {
+                if (content != null) OuroDrawnOn(on) {
+                    CompositionLocalProvider(LocalOuroContentColor provides titleColor, LocalPageColumn provides null, LocalOuroSwipeRow provides null) {
+                        Column(Modifier.ownNode(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
+                    }
+                }
+            },
+            actions = {
+                if (actions != null) OuroDrawnOn(on) {
+                    if (large) Column(Modifier.ownNode(2f), verticalArrangement = Arrangement.spacedBy(12.dp)) { actions() }
+                    else Row(Modifier.ownNode(2f), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) { actions() }
+                }
+            },
+        )
+    }
 }
 
 /** Keeps words here out of the row's own node, and says where TalkBack reads them, which would otherwise go by height. */

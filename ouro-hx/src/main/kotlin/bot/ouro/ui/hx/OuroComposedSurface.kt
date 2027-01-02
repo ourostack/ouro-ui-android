@@ -9,6 +9,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -579,11 +580,13 @@ private fun ComposedSelect(node: ComposedNode, ctx: ComposedContext, modifier: M
         Column(Modifier.selectableGroup()) {
             for (option in (p["options"] as? List<*>).orEmpty().map { it.toString() }) {
                 val selected = option == chosen
+                val interaction = remember { MutableInteractionSource() }
                 Row(
                     Modifier
                         .fillMaxWidth()
                         .heightIn(min = OuroMinTarget)
-                        .selectable(selected = selected, role = Role.RadioButton) { ctx.write(pointer, option) }
+                        .usedOnFill(interaction, labelColor, look.radius)
+                        .selectable(selected = selected, interactionSource = interaction, indication = ouroIndication(), role = Role.RadioButton) { ctx.write(pointer, option) }
                         .semantics(mergeDescendants = true) {},
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,

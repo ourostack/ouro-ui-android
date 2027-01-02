@@ -10,6 +10,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Box
@@ -230,7 +231,9 @@ fun OuroReorderable(
                             .pressKeys(PressKeys - Key.Spacebar) { if (!locked) menuFor = row.id }
                             .focusable(interactionSource = interaction)
                             .pointerInput(locked) { detectTapGestures(onPress = { pressed = !locked; tryAwaitRelease(); pressed = false }, onTap = { if (!locked) menuFor = row.id }) }
-                            .then(if (focused) Modifier.border(2.dp, c.ring, RoundedCornerShape(look.radius)) else Modifier)
+                            .hoverable(interaction)
+                            .usedOnFill(interaction, handleColor, look.radius)
+                            .then(if (focused && LocalOuroOnFill.current == null) Modifier.border(2.dp, c.ring, RoundedCornerShape(look.radius)) else Modifier)
                             .semantics {
                                 role = Role.Button
                                 contentDescription = name

@@ -32,6 +32,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
@@ -234,7 +235,7 @@ internal fun TextFieldControl(
                     drawLine(lineColor, Offset(0f, y), Offset(this.size.width, y), lineWidth.toPx())
                 }
             } else {
-                Modifier.usedOnFill(interaction, labelColor, look.radius).background(behind, shape).border(lineWidth, lineColor, shape)
+                Modifier.usedOnFill(interaction, labelColor, look.radius).background(if (on == null) behind else Color.Transparent, shape).border(lineWidth, lineColor, shape)
             }
             Row(
                 frame.padding(start = if (plain) 0.dp else 12.dp, end = if (password || clearable) 0.dp else 12.dp),
@@ -247,10 +248,12 @@ internal fun TextFieldControl(
                     inner()
                 }
                 if (clearable && value.isNotEmpty() && enabled) {
+                    val clearing = remember { MutableInteractionSource() }
                     Box(
                         Modifier
                             .sizeIn(minWidth = OuroMinTarget, minHeight = OuroMinTarget)
-                            .clickable(role = Role.Button, onClick = clear)
+                            .usedOnFill(clearing, descriptionColor, look.radius, inside = true)
+                            .clickable(interactionSource = clearing, indication = ouroIndication(), role = Role.Button, onClick = clear)
                             .clearAndSetSemantics {
                                 contentDescription = "Clear"
                                 role = Role.Button
@@ -263,10 +266,12 @@ internal fun TextFieldControl(
                     }
                 }
                 if (password) {
+                    val showing = remember { MutableInteractionSource() }
                     Box(
                         Modifier
                             .sizeIn(minWidth = OuroMinTarget, minHeight = OuroMinTarget)
-                            .clickable(enabled = enabled, role = Role.Button) { revealed = !revealed }
+                            .usedOnFill(showing, descriptionColor, look.radius, inside = true)
+                            .clickable(interactionSource = showing, indication = ouroIndication(), enabled = enabled, role = Role.Button) { revealed = !revealed }
                             .clearAndSetSemantics {
                                 contentDescription = "Show password"
                                 role = Role.Button

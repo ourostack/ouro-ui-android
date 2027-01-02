@@ -148,7 +148,7 @@ fun Gallery(setting: Setting, only: String? = null, long: Boolean = false, reope
                                 })
                             }
                             item {
-                                OuroItem("Leo", description = "2 hours ago", fill = "#51554d", media = { BasicText("🐸", style = TextStyle(fontSize = 30.sp)) }, actions = { OuroBadge("3", variant = OuroVariant.Outline) }) {
+                                OuroItem("Leo", description = "2 hours ago", fill = "#51554d", media = { BasicText("🐸", style = TextStyle(fontSize = 30.sp)) }, actions = { OuroBadge("3", variant = OuroVariant.Outline) }, content = {
                                     OuroCard(title = "Soup night", description = "Bring a bowl", size = OuroDensity.Sm) {
                                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                                             OuroBadge("Vegan", tone = OuroTone.Success)
@@ -161,7 +161,7 @@ fun Gallery(setting: Setting, only: String? = null, long: Boolean = false, reope
                                         OuroButton("Reply", onPress = {}, tone = OuroTone.Secondary, variant = OuroVariant.Soft)
                                         OuroButton("Hide", onPress = {}, tone = OuroTone.Destructive, variant = OuroVariant.Plain)
                                     }
-                                }
+                                })
                             }
                             item { OuroItem("Pantry list", description = "12 things") }
                             item { OuroItem("Equipment", description = "3 things") }

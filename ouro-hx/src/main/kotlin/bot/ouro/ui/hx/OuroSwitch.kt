@@ -25,6 +25,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -129,7 +130,7 @@ fun OuroSwitch(
                     .clearAndSetSemantics {}
                     .size(width = 44.dp, height = 26.dp)
                     .usedOnFill(interaction, if (checked) thumbOn else edge, CircleCorner)
-                    .background(if (checked) fill else c.muted, CircleShape)
+                    .background(if (checked) fill else if (filled == null) c.muted else Color.Transparent, CircleShape)
                     .border(if (focused && filled == null) 2.dp else 1.5.dp, if (focused && filled == null) OuroColor.push(c.ring, behind, line) else if (checked) fill else edge, CircleShape)
                     .padding(2.dp),
             ) {

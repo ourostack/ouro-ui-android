@@ -23,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -93,7 +94,7 @@ fun OuroReactionBar(
             val pressed by interaction.collectIsPressedAsState()
             val focused by interaction.collectIsFocusedAsState()
             val fill = when {
-                on != null -> if (r.mine) mineFill else behind
+                on != null -> if (r.mine) mineFill else Color.Transparent
                 pressed && r.mine -> lerp(c.accent, c.foreground, 0.12f)
                 r.mine -> c.accent
                 pressed -> c.muted
@@ -135,7 +136,7 @@ fun OuroReactionBar(
                     Modifier
                         .heightIn(min = 28.dp)
                         .usedOnFill(interaction, countColor, look.radius + 8.dp)
-                        .background(behind, shape)
+                        .background(if (on == null) behind else Color.Transparent, shape)
                         .border(if (focused && on == null) 2.dp else 1.dp, if (focused && on == null) OuroColor.push(c.ring, behind, line) else edge, shape)
                         .padding(horizontal = 10.dp),
                     contentAlignment = Alignment.Center,

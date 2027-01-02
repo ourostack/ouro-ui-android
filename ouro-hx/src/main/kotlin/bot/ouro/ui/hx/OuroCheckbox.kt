@@ -64,6 +64,7 @@ fun OuroCheckbox(
 ) {
     OuroNamed("OuroCheckbox", label)
     val look = Ouro.look
+    val onFill = LocalOuroOnFill.current != null
     val c = look.colors
     val behind = Ouro.surface
     val labelColor = OuroColor.readable(c.foreground, behind, look.textContrast)
@@ -119,7 +120,7 @@ fun OuroCheckbox(
             horizontalArrangement = Arrangement.spacedBy(12.dp, if (hideLabel) Alignment.CenterHorizontally else Alignment.Start),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Canvas(Modifier.size(20.dp).graphicsLayer { scaleX = scale; scaleY = scale }.clearAndSetSemantics {}) {
+            Canvas(Modifier.size(20.dp).graphicsLayer { scaleX = scale; scaleY = scale }.usedOnFill(interaction, if (state == ToggleableState.Off) edge else tick, 4.dp).clearAndSetSemantics {}) {
                 val r = CornerRadius(4.dp.toPx())
                 val w = 1.5.dp.toPx()
                 if (state == ToggleableState.Off) {
@@ -138,7 +139,7 @@ fun OuroCheckbox(
                         drawPath(path, tick, style = stroke)
                     }
                 }
-                if (focused) drawRoundRect(look.colors.ring, topLeft = Offset(-3.dp.toPx(), -3.dp.toPx()), size = Size(size.width + 6.dp.toPx(), size.height + 6.dp.toPx()), cornerRadius = CornerRadius(6.dp.toPx()), style = Stroke(2.dp.toPx()))
+                if (focused && !onFill) drawRoundRect(look.colors.ring, topLeft = Offset(-3.dp.toPx(), -3.dp.toPx()), size = Size(size.width + 6.dp.toPx(), size.height + 6.dp.toPx()), cornerRadius = CornerRadius(6.dp.toPx()), style = Stroke(2.dp.toPx()))
             }
             if (!hideLabel) {
                 BasicText(

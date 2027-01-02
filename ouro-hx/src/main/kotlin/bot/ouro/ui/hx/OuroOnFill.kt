@@ -1,6 +1,8 @@
 // How everything on a colour of the app's own is drawn: core's standard/hx/fills.md, in Compose.
 package bot.ouro.ui.hx
 
+import androidx.compose.foundation.Indication
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -108,20 +110,25 @@ internal val LocalOuroSwipeRow = compositionLocalOf<OuroSwipeRow?> { null }
 
 /**
  * How a control in a filled row shows it is used: under a pointer an edge inside it, in the colour of its words ([ink]);
- * with the keyboard's focus a ring outside it, with a gap. [corner] is its own, and [CircleCorner] a circle's. It goes
- * before any clip. Outside a filled row it does nothing.
+ * with the keyboard's focus a ring outside it, with a gap, or [inside] it for a row. [corner] is its own, and
+ * [CircleCorner] a circle's. It goes before any clip. Outside a filled row it does nothing.
  */
 @Composable
-internal fun Modifier.usedOnFill(interaction: MutableInteractionSource, ink: Color, corner: Dp): Modifier {
-    val on = LocalOuroOnFill.current ?: return this
+internal fun Modifier.usedOnFill(interaction: MutableInteractionSource, ink: Color, corner: Dp, inside: Boolean = false): Modifier {
+    // Heard without a fill too: one that comes while the control is in use has to show it.
     val hovered by interaction.collectIsHoveredAsState()
     val focused by interaction.collectIsFocusedAsState()
+    val on = LocalOuroOnFill.current ?: return this
     return drawWithContent {
         drawContent()
         if (hovered) ring(ink, corner, 0.dp)
-        if (focused) ring(on.words, corner, RingGap + RingWidth)
+        if (focused) ring(on.words, corner, if (inside) 0.dp else RingGap + RingWidth)
     }
 }
+
+/** What a press shows on a control that leaves it to the app's theme. In a filled row it would be a third colour, so there is none. */
+@Composable
+internal fun ouroIndication(): Indication? = if (LocalOuroOnFill.current == null) LocalIndication.current else null
 
 internal val CircleCorner = Dp.Infinity
 internal val RingWidth = 2.dp

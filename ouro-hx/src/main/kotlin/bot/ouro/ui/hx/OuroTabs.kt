@@ -181,7 +181,8 @@ private fun OuroTabItem(
                 scaleY = scale
                 alpha = if (tab.disabled) 0.5f else 1f
             }
-            .then(if (focused) Modifier.border(2.dp, look.colors.ring, shape) else Modifier)
+            .usedOnFill(interaction, unselectedColor, look.radius / 2)
+            .then(if (focused && LocalOuroOnFill.current == null) Modifier.border(2.dp, look.colors.ring, shape) else Modifier)
             .then(stop)
             .selectable(selected = selected, interactionSource = interaction, indication = null, enabled = !tab.disabled, role = Role.Tab, onClick = onSelect),
         contentAlignment = Alignment.Center,

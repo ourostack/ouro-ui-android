@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Box
@@ -181,6 +182,8 @@ private fun HeaderCell(
     val modifier = if (sortable) {
         base
             .heightIn(min = OuroMinTarget)
+            .hoverable(interaction)
+            .usedOnFill(interaction, color, look.radius, inside = true)
             .then(if (focused) Modifier.border(2.dp, c.ring, RoundedCornerShape(look.radius)) else Modifier)
             .focusable(interactionSource = interaction)
             .pointerInput(name, onSort) { detectTapGestures(onTap = { onSort(name) }) }
@@ -228,6 +231,8 @@ private fun TableRow(
     if (wash != null) modifier = modifier.background(wash)
     if (linked) {
         modifier = modifier
+            .hoverable(interaction)
+            .usedOnFill(interaction, color, look.radius, inside = true)
             .then(if (focused) Modifier.border(2.dp, c.ring, RoundedCornerShape(look.radius)) else Modifier)
             .focusable(interactionSource = interaction)
             .pointerInput(index, onRowPress) { detectTapGestures(onTap = { press() }) }
