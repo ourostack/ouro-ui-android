@@ -36,5 +36,16 @@
             android:authorities="bot.ouro.ui.app.test.other"
             android:exported="false"
             android:process=":other" />
+        <!-- Two that crash. Android may refuse to start one again soon after, so nothing else runs in them. -->
+        <provider
+            android:name="bot.ouro.ui.app.CrashesInKotlin"
+            android:authorities="bot.ouro.ui.app.test.kotlin"
+            android:exported="false"
+            android:process=":kotlin" />
+        <provider
+            android:name="bot.ouro.ui.app.CrashesInNative"
+            android:authorities="bot.ouro.ui.app.test.native"
+            android:exported="false"
+            android:process=":native" />
     </application>
 </manifest>
