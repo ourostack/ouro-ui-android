@@ -77,7 +77,8 @@ fun OuroButton(
     val look = Ouro.look
     OuroNamed("OuroButton", label)
     val under = Ouro.surface
-    val paint = remember(look, tone, variant, under) { OuroPaint.resolve(look.colors, tone, variant, look.textContrast, under) }
+    val on = LocalOuroOnFill.current
+    val paint = rememberOuroPaint(tone, variant)
     val interaction = remember { MutableInteractionSource() }
     val down by interaction.collectIsPressedAsState()
     val pressed = down && !busy
@@ -102,7 +103,7 @@ fun OuroButton(
         OuroSize.Lg -> PaddingValues(horizontal = 24.dp, vertical = 14.dp)
     }
     val edge = when {
-        focused -> Pair(2.dp, look.colors.ring)
+        focused && on == null -> Pair(2.dp, look.colors.ring)
         paint.edge != Color.Unspecified -> Pair(1.dp, paint.edge)
         else -> null
     }
@@ -114,6 +115,7 @@ fun OuroButton(
                 scaleY = scale
                 alpha = if (enabled || busy) 1f else 0.5f
             }
+            .usedOnFill(interaction, paint.label, look.radius)
             .clip(shape)
             .then(if (fill != Color.Unspecified) Modifier.background(fill, shape) else Modifier)
             .then(if (edge != null) Modifier.border(edge.first, edge.second, shape) else Modifier)
@@ -136,7 +138,7 @@ fun OuroButton(
         contentAlignment = Alignment.Center,
     ) {
         Row(Modifier.alpha(if (busy) 0f else 1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (icon != null) Box(Modifier.clearAndSetSemantics {}) { icon() }
+            if (icon != null) Box(Modifier.clearAndSetSemantics {}) { OuroDrawnOn(if (paint.fill == Color.Unspecified) on else on?.swap(), icon) }
             BasicText(label, style = TextStyle(color = paint.label, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center))
         }
         if (busy) OuroSpinner(paint.label)

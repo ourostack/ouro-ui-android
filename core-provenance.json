@@ -141,8 +141,8 @@
     },
     "vendor/core/components/item.spec.json": {
       "from": "dist/hx/components/item.spec.json",
-      "sha256": "85a12c26d08d1f93b8ffedd803f46783919db864c709bea6451654cee5741d0c",
-      "coreTag": "v1.18.13"
+      "sha256": "0a233d9af86442c57da9af298c76e91df47d40e9bc35610bba84bd12e6da7ccd",
+      "coreTag": "v1.18.44"
     },
     "vendor/core/components/checkbox.spec.json": {
       "from": "dist/hx/components/checkbox.spec.json",
@@ -208,7 +208,8 @@
     },
     "vendor/core/components/swipe-actions.spec.json": {
       "from": "dist/hx/components/swipe-actions.spec.json",
-      "sha256": "82495b1cf2446d87c47fda865ac91104ba2960ca3a58da4b75abbaf8c71fb118"
+      "sha256": "3af25e6961fd5c6539b7a1bea75fd5c1655b375b70b94eb6e712d5ceb4bf1d25",
+      "coreTag": "v1.18.44"
     },
     "vendor/core/components/reorderable.spec.json": {
       "from": "dist/hx/components/reorderable.spec.json",
@@ -417,6 +418,11 @@
       "coreTag": "v1.18.44"
     },
     "vendor/core/confirm-dialog.screens.cases.json": {
+      "from": "standard/hx/composed/screens/screens.cases.json",
+      "sha256": "e3e459ed52dcd1fbb75a2f29af68550c11d770d7dcd939ddcfd3c83f16b9a385",
+      "coreTag": "v1.18.44"
+    },
+    "vendor/core/fill.screens.cases.json": {
       "from": "standard/hx/composed/screens/screens.cases.json",
       "sha256": "e3e459ed52dcd1fbb75a2f29af68550c11d770d7dcd939ddcfd3c83f16b9a385",
       "coreTag": "v1.18.44"

@@ -64,10 +64,13 @@ fun OuroReactionBar(
     val look = Ouro.look
     val c = look.colors
     val behind = Ouro.surface
+    // In a filled row the person's own pill is a surface, which swaps the row's two colours.
+    val on = LocalOuroOnFill.current
+    val mineFill = on?.words ?: c.accent
     val line = OuroColor.INCREASED_LINE_CONTRAST
     val edge = OuroColor.push(c.input, behind, line)
     val countColor = OuroColor.readable(c.mutedForeground, behind, look.textContrast)
-    val mineText = OuroColor.readable(c.foreground, c.accent, look.textContrast)
+    val mineText = on?.around ?: OuroColor.readable(c.foreground, c.accent, look.textContrast)
     val shape = RoundedCornerShape(look.radius + 8.dp)
     FlowRow(
         modifier.semantics {
@@ -76,7 +79,7 @@ fun OuroReactionBar(
                 "kind" to "reaction-bar",
                 "count" to OuroColor.hex(countColor),
                 "mineText" to OuroColor.hex(mineText),
-                "mineFill" to OuroColor.hex(c.accent),
+                "mineFill" to OuroColor.hex(mineFill),
                 "edge" to OuroColor.hex(edge),
                 "behind" to OuroColor.hex(behind),
                 "spoken" to label,
@@ -90,6 +93,7 @@ fun OuroReactionBar(
             val pressed by interaction.collectIsPressedAsState()
             val focused by interaction.collectIsFocusedAsState()
             val fill = when {
+                on != null -> if (r.mine) mineFill else behind
                 pressed && r.mine -> lerp(c.accent, c.foreground, 0.12f)
                 r.mine -> c.accent
                 pressed -> c.muted
@@ -105,8 +109,9 @@ fun OuroReactionBar(
                 Row(
                     Modifier
                         .heightIn(min = 28.dp)
+                        .usedOnFill(interaction, if (r.mine) mineText else countColor, look.radius + 8.dp)
                         .background(fill, shape)
-                        .border(if (focused) 2.dp else 1.dp, if (focused) OuroColor.push(c.ring, behind, line) else edge, shape)
+                        .border(if (focused && on == null) 2.dp else 1.dp, if (focused && on == null) OuroColor.push(c.ring, behind, line) else edge, shape)
                         .padding(horizontal = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -129,8 +134,9 @@ fun OuroReactionBar(
                 Box(
                     Modifier
                         .heightIn(min = 28.dp)
+                        .usedOnFill(interaction, countColor, look.radius + 8.dp)
                         .background(behind, shape)
-                        .border(if (focused) 2.dp else 1.dp, if (focused) OuroColor.push(c.ring, behind, line) else edge, shape)
+                        .border(if (focused && on == null) 2.dp else 1.dp, if (focused && on == null) OuroColor.push(c.ring, behind, line) else edge, shape)
                         .padding(horizontal = 10.dp),
                     contentAlignment = Alignment.Center,
                 ) {

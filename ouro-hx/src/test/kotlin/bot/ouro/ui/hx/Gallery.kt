@@ -136,6 +136,39 @@ fun Gallery(setting: Setting, only: String? = null, long: Boolean = false, reope
                         )
                     }
                 }
+                // Rows in the app's own colour: a light one and a dark one in a list, then a row on its own.
+                if (only == "item-fill") {
+                    Column(Modifier.testTag("gallery-item-fill"), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        OuroItemGroup("Today") {
+                            item { OuroItem("Lemon orzo", description = "25 minutes") }
+                            item {
+                                OuroItem("Maya", description = "6 minutes ago", mediaSize = OuroMediaSize.Icon, fill = "#4eac63", media = { Box(Modifier.size(20.dp).background(LocalOuroContentColor.current, CircleShape)) }, actions = {
+                                    OuroBadge("New", tone = OuroTone.Destructive, variant = OuroVariant.Soft)
+                                    OuroReactionRing("React", emptyList(), {})
+                                })
+                            }
+                            item {
+                                OuroItem("Leo", description = "2 hours ago", fill = "#51554d", media = { BasicText("🐸", style = TextStyle(fontSize = 30.sp)) }, actions = { OuroBadge("3", variant = OuroVariant.Outline) }) {
+                                    OuroCard(title = "Soup night", description = "Bring a bowl", size = OuroDensity.Sm) {
+                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                                            OuroBadge("Vegan", tone = OuroTone.Success)
+                                            OuroButton("Like", onPress = {}, variant = OuroVariant.Outline)
+                                            OuroButton("Join", onPress = {})
+                                        }
+                                    }
+                                    OuroSeparator(label = "or", tone = OuroTone.Warning)
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OuroButton("Reply", onPress = {}, tone = OuroTone.Secondary, variant = OuroVariant.Soft)
+                                        OuroButton("Hide", onPress = {}, tone = OuroTone.Destructive, variant = OuroVariant.Plain)
+                                    }
+                                }
+                            }
+                            item { OuroItem("Pantry list", description = "12 things") }
+                            item { OuroItem("Equipment", description = "3 things") }
+                        }
+                        OuroItem("Sam", description = "Yesterday", variant = OuroFrame.Outline, fill = "#f2c14e", actions = { OuroButton("Open", onPress = {}, enabled = false) }, onPress = {})
+                    }
+                }
                 if (only == null || only == "checkbox") {
                     Column(Modifier.testTag("gallery-checkbox"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         OuroCheckbox(if (long) LONG else "I agree to the terms", checked = false, onCheckedChange = {}, Modifier.testTag("checkbox-case-terms"), required = true, description = if (long) LONG else null)

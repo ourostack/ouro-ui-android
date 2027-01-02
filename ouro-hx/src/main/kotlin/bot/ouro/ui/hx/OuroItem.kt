@@ -4,6 +4,7 @@ package bot.ouro.ui.hx
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -57,6 +58,10 @@ enum class OuroMediaSize { Icon, Sm, Md, Lg }
  * row is one button named by its title and description, at least 48 dp tall. A control in its content or actions is
  * pressed alone, and a tap on anything else presses the row. TalkBack reads plain words in the content together, after the
  * row; words that need a stop of their own take `Modifier.semantics(mergeDescendants = true) {}`.
+ *
+ * [fill] is a colour of the app's own behind the row, such as `#4eac63`, the same in light and dark. Everything on the row is
+ * then drawn in that colour and in black or white, whichever reads better on it, whatever its tone; pictures and emoji keep
+ * their colours. A Plain row is filled from side to side, and an Outline one has no border.
  */
 @Composable
 fun OuroItem(
@@ -66,6 +71,7 @@ fun OuroItem(
     variant: OuroFrame = OuroFrame.Plain,
     size: OuroDensity = OuroDensity.Md,
     mediaSize: OuroMediaSize = OuroMediaSize.Sm,
+    fill: String? = null,
     media: (@Composable () -> Unit)? = null,
     actions: (@Composable () -> Unit)? = null,
     content: (@Composable () -> Unit)? = null,
@@ -77,9 +83,17 @@ fun OuroItem(
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val pressed by interaction.collectIsPressedAsState()
-    val surface = if (onPress != null && (hovered || pressed)) c.accent else c.background
-    val titleColor = OuroColor.readable(c.foreground, surface, look.textContrast)
-    val descriptionColor = OuroColor.readable(c.mutedForeground, surface, look.textContrast)
+    val focused by interaction.collectIsFocusedAsState()
+    val fills = remember(fill, look.increasedContrast) { fill?.let { OuroFillColors.of(it, look.increasedContrast) } }
+    val on = fills?.let { OuroOnFill.of(it) }
+    val used = onPress != null && (hovered || pressed)
+    val surface = when {
+        fills != null -> OuroFillColors.color(if (!used) fills.fill else if (pressed) fills.pressed else fills.hover)
+        used -> c.accent
+        else -> c.background
+    }
+    val titleColor = on?.words ?: OuroColor.readable(c.foreground, surface, look.textContrast)
+    val descriptionColor = on?.words ?: OuroColor.readable(c.mutedForeground, surface, look.textContrast)
     val place = LocalOuroRowPlace.current
     val pressable = onPress != null
     DisposableEffect(place, pressable) {
@@ -90,14 +104,25 @@ fun OuroItem(
             if (pressable) place?.apply { this.pressable.intValue-- }
         }
     }
+    val filled = on != null
+    DisposableEffect(place, filled) {
+        if (filled) place?.apply { this.filled.intValue++ }
+        onDispose { if (filled) place?.apply { this.filled.intValue-- } }
+    }
+    val swipe = LocalOuroSwipeRow.current
+    DisposableEffect(swipe, on) {
+        swipe?.on = on
+        onDispose { swipe?.on = null }
+    }
     val inOutline = place?.outlined == true
     // On a page whose rows run from side to side, a plain row's colour reaches the window's edges, and its words don't.
     val sides = if (variant == OuroFrame.Plain && !inOutline) LocalPageColumn.current?.sides else null
-    val shape = if (inOutline) RectangleShape else RoundedCornerShape(look.radius / 2)
+    val corner = if (inOutline || (filled && variant == OuroFrame.Plain)) 0.dp else look.radius / 2
+    val shape = if (corner == 0.dp) RectangleShape else RoundedCornerShape(corner)
     val y = if (size == OuroDensity.Sm) 8.dp else 12.dp
     val x = {
         when {
-            variant == OuroFrame.Outline || inOutline || sides != null -> 16.dp
+            filled || variant == OuroFrame.Outline || inOutline || sides != null -> 16.dp
             pressable || (place != null && place.pressable.intValue > 0) -> OuroPressInset
             else -> 0.dp
         }
@@ -116,24 +141,27 @@ fun OuroItem(
     } else Modifier
         .clip(shape)
         .background(surface, shape)
-        .then(if (variant == OuroFrame.Outline && !inOutline) Modifier.border(1.dp, c.border, shape) else Modifier)
+        .then(if (variant == OuroFrame.Outline && !inOutline && !filled) Modifier.border(1.dp, c.border, shape) else Modifier)
+    val focusRing = if (on != null && focused) Modifier.drawBehind {
+        ring(on.words, corner, 0.dp, sides?.getLeft(this, layoutDirection)?.toFloat() ?: 0f, sides?.getRight(this, layoutDirection)?.toFloat() ?: 0f)
+    } else Modifier
     val press = if (onPress != null) {
         Modifier.heightIn(min = OuroMinTarget).pressable(interaction, onPress = onPress).semantics { isTraversalGroup = true; ouroReport = reported }
     } else {
         Modifier.semantics(mergeDescendants = true) { isTraversalGroup = true; ouroReport = reported }
     }
     OuroItemLayout(
-        modifier.then(frame).then(press).insetInLayout(x).padding(vertical = y),
+        modifier.then(frame).then(focusRing).then(press).insetInLayout(x).padding(vertical = y),
         stacked = large,
         // Beside more than a title, the media starts where the words do.
         mediaDrop = if (description == null && content == null) null else if (mediaSize == OuroMediaSize.Icon || mediaSize == OuroMediaSize.Sm) 3.dp else 0.dp,
         media = {
-            if (media != null) {
+            if (media != null) OuroDrawnOn(if (mediaSize == OuroMediaSize.Icon) on?.swap() else on) {
                 if (mediaSize == OuroMediaSize.Icon) {
-                    Box(Modifier.size(40.dp).background(c.muted, RoundedCornerShape(8.dp)).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(40.dp).background(on?.words ?: c.muted, RoundedCornerShape(8.dp)).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
                         val density = LocalDensity.current
                         CompositionLocalProvider(
-                            LocalOuroContentColor provides OuroColor.readable(c.mutedForeground, c.muted, 3.0),
+                            LocalOuroContentColor provides (on?.around ?: OuroColor.readable(c.mutedForeground, c.muted, 3.0)),
                             LocalDensity provides Density(density.density, 1f),
                             LocalOuroTextDensity provides density,
                         ) { media() }
@@ -158,12 +186,14 @@ fun OuroItem(
             }
         },
         content = {
-            if (content != null) CompositionLocalProvider(LocalOuroContentColor provides titleColor, LocalPageColumn provides null) {
-                Column(Modifier.ownNode(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
+            if (content != null) OuroDrawnOn(on) {
+                CompositionLocalProvider(LocalOuroContentColor provides titleColor, LocalPageColumn provides null, LocalOuroSwipeRow provides null) {
+                    Column(Modifier.ownNode(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
+                }
             }
         },
         actions = {
-            if (actions != null) {
+            if (actions != null) OuroDrawnOn(on) {
                 if (large) Column(Modifier.ownNode(2f), verticalArrangement = Arrangement.spacedBy(12.dp)) { actions() }
                 else Row(Modifier.ownNode(2f), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) { actions() }
             }

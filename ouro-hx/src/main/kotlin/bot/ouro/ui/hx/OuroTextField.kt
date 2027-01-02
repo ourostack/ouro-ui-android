@@ -126,6 +126,7 @@ internal fun TextFieldControl(
     OuroNamed("OuroTextField", spoken)
     val c = look.colors
     val behind = Ouro.surface
+    val on = LocalOuroOnFill.current
     val input = remember { FocusRequester() }
     val focus = LocalFocusManager.current
     val clear = {
@@ -224,15 +225,16 @@ internal fun TextFieldControl(
         )
         val hidden = if (password && !revealed) PasswordVisualTransformation() else VisualTransformation.None
         val decoration: @Composable (@Composable () -> Unit) -> Unit = { inner ->
-            val lineColor = if (focused) ring else edge
-            val lineWidth = if (focused) 2.dp else 1.dp
+            val ringed = focused && (plain || on == null)
+            val lineColor = if (ringed) ring else edge
+            val lineWidth = if (ringed) 2.dp else 1.dp
             val frame = if (plain) {
                 Modifier.drawBehind {
                     val y = this.size.height - lineWidth.toPx() / 2
                     drawLine(lineColor, Offset(0f, y), Offset(this.size.width, y), lineWidth.toPx())
                 }
             } else {
-                Modifier.background(behind, shape).border(lineWidth, lineColor, shape)
+                Modifier.usedOnFill(interaction, labelColor, look.radius).background(behind, shape).border(lineWidth, lineColor, shape)
             }
             Row(
                 frame.padding(start = if (plain) 0.dp else 12.dp, end = if (password || clearable) 0.dp else 12.dp),
