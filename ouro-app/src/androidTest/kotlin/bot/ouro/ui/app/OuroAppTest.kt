@@ -13,6 +13,7 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Process
 import androidx.activity.result.contract.ActivityResultContract
+import androidx.core.view.drawToBitmap
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.text.BasicText
@@ -121,11 +122,19 @@ class OuroAppTest {
                 else -> reply()
             }
         }
-        fun middle(): Int {
-            val at = phone.findObject(By.desc("From Sam")).visibleBounds
-            return InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot().getPixel(at.centerX(), at.centerY())
-        }
-        open().use {
+        open().use { screen ->
+            // The window is drawn by itself, because a screenshot of CI's emulator is empty.
+            fun middle(): Int {
+                val at = phone.findObject(By.desc("From Sam")).visibleBounds
+                var color = 0
+                screen.onActivity {
+                    val window = it.window.decorView
+                    val corner = IntArray(2).also(window::getLocationOnScreen)
+                    color = window.drawToBitmap().getPixel(at.centerX() - corner[0], at.centerY() - corner[1])
+                }
+                assertEquals("the window was drawn", 255, Color.alpha(color))
+                return color
+            }
             see("done: nothing")
             assertTrue(middle() != Color.RED)
             see("save").click()
