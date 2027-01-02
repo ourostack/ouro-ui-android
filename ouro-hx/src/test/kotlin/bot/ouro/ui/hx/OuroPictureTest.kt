@@ -27,6 +27,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.sp
 import bot.ouro.ui.hx.composed.ComposedJson
 import bot.ouro.ui.hx.composed.OuroScreenRules
 import java.io.ByteArrayOutputStream
@@ -139,7 +140,7 @@ class OuroPictureTest {
     private fun saveAndLook(bytes: ByteArray) {
         val before = reads.get()
         save(bytes)
-        rule.waitUntil(10_000) { reads.get() > before }
+        rule.waitUntil(10_000) { rule.waitForIdle(); reads.get() > before }
         runBlocking { pictures.at("a.png").look() }
         rule.waitForIdle()
     }
@@ -294,8 +295,11 @@ class OuroPictureTest {
                 OuroTheme(dark = false, increasedContrast = false) { OuroScreen(OuroScreenRules.screenCatalog(), tree, onEvent = {}) }
             }
         }
-        for ((size, side, tile) in listOf(Triple(1f, 26f, 26f), Triple(1.25f, 32.5f, 32.5f), Triple(2f, 52f, 40f))) {
+        for (size in listOf(1f, 1.3f, 2f)) {
             textSize = size
+            // Android makes large text grow less than small text, and a picture goes by the size of the body text, 16.
+            val side = 26f * with(Density(1f, size)) { 16.sp.toPx() } / 16
+            val tile = side.coerceAtMost(40f)
             rule.waitForIdle()
             assertEquals(side, at("sam").width, 1f)
             assertEquals(side, at("sam").height, 1f)
