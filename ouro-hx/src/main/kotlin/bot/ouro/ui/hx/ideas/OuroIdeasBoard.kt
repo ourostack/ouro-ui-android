@@ -65,6 +65,7 @@ import bot.ouro.ui.hx.OuroColor
 import bot.ouro.ui.hx.OuroItem
 import bot.ouro.ui.hx.OuroMediaSize
 import bot.ouro.ui.hx.OuroPageDrawing
+import bot.ouro.ui.hx.PageArrival
 import bot.ouro.ui.hx.OuroPageLayout
 import bot.ouro.ui.hx.OuroSpinner
 import bot.ouro.ui.hx.OuroVariant
@@ -134,7 +135,7 @@ fun OuroIdeasBoard(ideas: OuroIdeas?, modifier: Modifier = Modifier) {
     val screen = state.screen
     val first = remember { booleanArrayOf(true) }
     // Another screen takes the place of the one that held focus, so its title does, or the paper when that's what it is for.
-    val arrived = remember(screen) { if (first[0]) null else Any().takeIf { screen !is IdeasScreen.Rewording } }.also { first[0] = false }
+    val arrived = remember(screen) { if (first[0]) null else PageArrival().takeIf { screen !is IdeasScreen.Rewording } }.also { first[0] = false }
     Box(
         modifier.onPreviewKeyEvent {
             // The key that took focus off the paper has come up, so the person is somewhere else now.
@@ -146,7 +147,8 @@ fun OuroIdeasBoard(ideas: OuroIdeas?, modifier: Modifier = Modifier) {
             OuroPageDrawing(
                 title = if (screen is IdeasScreen.Board) IdeasWords.title else IdeasWords.yourIdea,
                 spoken = null, modifier = Modifier, fill = null, layout = OuroPageLayout.Inset,
-                onRefresh = null, refreshing = false, refreshLabel = "Refresh", refreshingLabel = "Refreshing", arrived = arrived,
+                onRefresh = null, refreshing = false, refreshLabel = "Refresh", refreshingLabel = "Refreshing",
+                hideTitle = false, footer = null, arrived = arrived, headed = null,
             ) {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(28.dp)) {
                     when (screen) {
