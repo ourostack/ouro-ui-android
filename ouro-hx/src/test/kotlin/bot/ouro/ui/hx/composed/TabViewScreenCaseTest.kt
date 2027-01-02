@@ -62,4 +62,15 @@ class TabViewScreenCaseTest {
         assertEquals(emptyList<TreeProblem>(), OuroScreenRules.screenEventProblems(catalog, OuroScreenRules.screenEventTree(without, source, "share"), event, source))
         assertEquals(listOf("/id"), OuroScreenRules.screenEventProblems(catalog, removed, event, source).map { it.path })
     }
+
+    @Test
+    fun retained_page_selection_does_not_walk_a_tree_that_exceeds_the_depth_limit() {
+        val source = (cases["screens"] as Map<*, *>)["tabs"]
+        var deep = ComposedNode("leaf", "Text", mapOf("text" to "Deep"), emptyList())
+        repeat(2000) { deep = ComposedNode("n$it", "Stack", emptyMap(), listOf(deep)) }
+        val event = mapOf("id" to "main", "event" to "select", "value" to mapOf("tab" to "me"))
+        val refused = listOf(TreeProblem("", "The newest screen and the one the person acted on are both trees that passed their check."))
+        assertEquals(refused, OuroScreenRules.screenEventProblems(catalog, OuroScreenRules.screenEventTree(deep, source, "main"), event, source))
+        assertEquals(refused, OuroScreenRules.screenEventProblems(catalog, OuroScreenRules.screenEventTree(source, deep, "main"), event, deep))
+    }
 }
