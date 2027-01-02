@@ -145,7 +145,7 @@ fun OuroItem(
                         else -> 40.dp
                     }
                     val place = remember { OuroMediaPlace() }
-                    Box(Modifier.size(side).graphicsLayer { clip = !place.whole; shape = RoundedCornerShape(8.dp) }) {
+                    Box(Modifier.size(side).graphicsLayer { clip = !place.whole; this.shape = RoundedCornerShape(8.dp) }) {
                         CompositionLocalProvider(LocalOuroMediaPlace provides place) { media() }
                     }
                 }

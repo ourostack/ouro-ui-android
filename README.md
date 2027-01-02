@@ -45,7 +45,7 @@ OuroScreen(
 - **Pass an `OuroScreenState` to move the focus** to a button or a part of yours (`state.focus("save")`; a part of yours says what takes it with `Modifier.focusRequester(focus)`) or to tell a part that something it sent wasn't taken (`state.refuse("title")`), which raises the part's `refused` so a field can put the person's words back.
 - **An agent's card can't use these parts.** A catalog for agents that names one is refused.
 
-`Screen.Item` is a row in a list. Its `media` and `actions` name the children that go before and after the words, and every other child goes under them, in order. With `pressable` a press anywhere but on a control inside it sends the row's own `press`, and each control sends its own. An emoji `Text` with `mediaSize` `icon` fills the tile. The native control is `OuroItem`, whose `content` is what goes under the words.
+`Screen.Item` is a row in a list. Its `media` and `actions` name the children that go before and after the words, and every other child goes under them, in order. With `pressable` a press anywhere but on a control inside it sends the row's own `press`, and each control sends its own. An emoji `Text` with `mediaSize` `icon` fills the tile, and a `Screen.Picture` can be the `media` too. The native control is `OuroItem`, whose `content` is what goes under the words.
 
 `Screen.TextField` shows what a person types at once, and sends `change` with the whole `text` and the number of the `edit` when they pause, when they leave, and before any other event. Keep both, and give them back in the field's `text` and `edit` (a string there):
 
@@ -66,14 +66,23 @@ reaction (otherwise the first), stays inside, and returns to the button. A ring 
 scrolling panel. `contentOnly` lets an app's own part require one kind of content too.
 
 The native controls are `OuroReactionRing` (with `OuroRingReaction` choices) and `OuroReaction`.
-These follow the emoji-only specs from core v1.18.13, individually pinned alongside their screen cases.
-The later file-backed pictures in reactions are tracked in [#274](https://github.com/ourostack/ouro-ui-android/issues/274).
+A reaction can show a picture from your app's own files instead of its emoji: give it `picture`, a path, and `paper` if it needs a colour behind it, as in `Screen.Picture`.
+
+`Screen.Picture` shows a small picture from your app's own files, such as a drawing somebody sent. Save it with a `file-write` job and give its path as `file`, with a spoken `label` and an `emoji`:
+
+```kotlin
+"Screen.Picture" to mapOf("label" to "A drawing from Sam", "file" to "pictures/7f3a.png", "emoji" to "👀", "paper" to "#f4e6d0")
+```
+
+The emoji shows until the file is there, and the picture then takes its place with nothing moving. The emoji stays if the picture is damaged, over 1024 pixels on a side, or anything but a PNG, a JPEG or a WebP. Use a new path for a new picture: a path keeps its first one until a `file-delete` job. `paper` is a colour behind the picture, the same in light and dark. In a row's `media` the picture is as big as the `mediaSize` says, and anywhere else it is as big as an emoji in the text.
+
+The native control is `OuroPicture`. It looks in the `OuroPictures` you provide as `LocalOuroPictures`, which you tell of each file you save or delete. `OuroAppScreen` does that for you. Without one, every picture shows its emoji.
 
 `Screen.Page` is a whole screen, so it is the root of its tree, or a tab's page: a bar with its `title`, and its children under it, which scroll. `fill` gives the bar a colour of your app's own, such as `#6b3f1d`, and what is on it is drawn black or white. `layout: "edge"` lets rows run from side to side. A `refreshable` page sends `refresh` when a person pulls it down, presses Ctrl-R or F5, or uses the action a screen reader finds on the title (named by `refreshLabel`). Its spinner turns until your app has answered, and for as long as you set `refreshing`. New rows above the one someone is reading don't move it.
 
 `footer` keeps a page's main button at the bottom: list the ids of the children that go there, such as `footer: ["order"]`, and leave them among the page's children. Each is a `Screen.Button` or a `Text`. Everything else scrolls above them. The footer sits on the keyboard while someone types. Where it would take too much of a short window, such as a phone on its side with large text, it scrolls after the rest instead. `hideTitle` takes the bar away from a page that opens with its own level 1 `Heading`; a screen reader still says the page's `title`. A page with `hideTitle` can't have `fill` or be `refreshable`, because both need the bar.
 
-`Screen.Centered` puts part of a page in the middle, such as the picture, the title and the words that open a welcome page. Give it those as children, and put what follows, such as cards, after it in the page. Only its own children are in the middle, with every line of a `Heading` or a `Text`: a card in it still fills the width, and the words in that card start where they always do. `gap` is the space between its children, as in a `Stack`; put one group in another for a different gap between some of them. For a picture, use a part of your app's own. The native control is `OuroCentered`. It moves whole blocks, so give your own words that can wrap `textAlign = TextAlign.Center`.
+`Screen.Centered` puts part of a page in the middle, such as the picture, the title and the words that open a welcome page. Give it those as children, and put what follows, such as cards, after it in the page. Only its own children are in the middle, with every line of a `Heading` or a `Text`: a card in it still fills the width, and the words in that card start where they always do. `gap` is the space between its children, as in a `Stack`; put one group in another for a different gap between some of them. The native control is `OuroCentered`. It moves whole blocks, so give your own words that can wrap `textAlign = TextAlign.Center`.
 
 The native control is `OuroPage`. Its footer is the `footer` slot. It fills the window and keeps clear of the system bars by itself, so call `enableEdgeToEdge()` and put no padding or scrolling around it. When the keyboard comes up, the page gets shorter; for that it sets its window to `adjustResize`, unless your app chose another `windowSoftInputMode`. Rows keep their place only on a page drawn from a tree, because that needs their ids. If you draw with `OuroScreenDrawing`, call `OuroScreenState.answer` or `refuse` for each event, or the spinner never stops.
 
