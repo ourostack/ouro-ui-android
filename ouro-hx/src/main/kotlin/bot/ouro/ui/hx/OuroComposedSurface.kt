@@ -396,7 +396,7 @@ private class ComposedContext(
 private fun Map<String, Any?>.text(key: String): String = this[key] as? String ?: ""
 
 private val TONES = mapOf("info" to OuroTone.Primary, "success" to OuroTone.Success, "warning" to OuroTone.Warning, "danger" to OuroTone.Destructive)
-private val GAPS = mapOf("none" to 0.dp, "small" to 8.dp, "medium" to 16.dp, "large" to 24.dp)
+internal val GAPS = mapOf("none" to 0.dp, "small" to 8.dp, "medium" to 16.dp, "large" to 24.dp)
 private val ASPECTS = mapOf("landscape" to 4f / 3f, "square" to 1f, "portrait" to 3f / 4f, "wide" to 16f / 9f)
 
 @Composable
@@ -422,10 +422,10 @@ private fun Node(node: ComposedNode, ctx: ComposedContext) {
     }
 }
 
-/** The parts a card and an app's own screen share. */
+/** The parts a card and an app's own screen share. [centered] says it is a child of a `Screen.Centered`, which has words and a row's lines in the middle. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun ComposedPart(node: ComposedNode, tag: Modifier, image: OuroComposedImage, children: @Composable () -> Unit) {
+internal fun ComposedPart(node: ComposedNode, tag: Modifier, image: OuroComposedImage, centered: Boolean = false, children: @Composable () -> Unit) {
     val p = node.props
     val look = Ouro.look
     val c = look.colors
@@ -437,7 +437,7 @@ internal fun ComposedPart(node: ComposedNode, tag: Modifier, image: OuroComposed
         "Stack" -> {
             val gap = GAPS[p["gap"]] ?: 16.dp
             if (p["direction"] == "horizontal") {
-                FlowRow(tag, horizontalArrangement = Arrangement.spacedBy(gap), verticalArrangement = Arrangement.spacedBy(gap), itemVerticalAlignment = Alignment.CenterVertically) { children() }
+                FlowRow(tag, horizontalArrangement = if (centered) Arrangement.spacedBy(gap, Alignment.CenterHorizontally) else Arrangement.spacedBy(gap), verticalArrangement = Arrangement.spacedBy(gap), itemVerticalAlignment = Alignment.CenterVertically) { children() }
             } else {
                 Column(tag, verticalArrangement = Arrangement.spacedBy(gap)) { children() }
             }
@@ -451,19 +451,19 @@ internal fun ComposedPart(node: ComposedNode, tag: Modifier, image: OuroComposed
             val color = OuroColor.readable(c.foreground, behind, look.textContrast)
             BasicText(
                 p.text("text"),
-                tag.semantics {
+                tag.then(if (centered) centeredWords() else Modifier).semantics {
                     heading()
                     ouroReport = report("kind" to "composed-heading", "text" to OuroColor.hex(color), "behind" to OuroColor.hex(behind))
                 },
-                style = TextStyle(color = color, fontSize = size, lineHeight = size * 1.3f, fontWeight = FontWeight.SemiBold),
+                style = TextStyle(color = color, fontSize = size, lineHeight = size * 1.3f, fontWeight = FontWeight.SemiBold, textAlign = if (centered) TextAlign.Center else TextAlign.Unspecified),
             )
         }
         "Text" -> {
             val color = OuroColor.readable(if (p["tone"] == "muted") c.mutedForeground else c.foreground, behind, look.textContrast)
             BasicText(
                 p.text("text"),
-                tag.semantics { ouroReport = report("kind" to "composed-text", "text" to OuroColor.hex(color), "behind" to OuroColor.hex(behind)) },
-                style = TextStyle(color = color, fontSize = 16.sp, lineHeight = 22.sp, textAlign = if (LocalInFooter.current) TextAlign.Center else TextAlign.Unspecified),
+                tag.then(if (centered) centeredWords() else Modifier).semantics { ouroReport = report("kind" to "composed-text", "text" to OuroColor.hex(color), "behind" to OuroColor.hex(behind)) },
+                style = TextStyle(color = color, fontSize = 16.sp, lineHeight = 22.sp, textAlign = if (centered || LocalInFooter.current) TextAlign.Center else TextAlign.Unspecified),
             )
         }
         "Image" -> image(

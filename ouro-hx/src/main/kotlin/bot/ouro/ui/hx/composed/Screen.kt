@@ -81,7 +81,7 @@ object OuroScreenRules {
             if (spec.containsKey("showsOnly") && !((spec["showsOnly"] as? List<*>)?.all { slots?.contains(it) == true } == true)) out += "$at: showsOnly lists some of its slots."
             if (spec.containsKey("contentOnly")) {
                 val only = spec["contentOnly"]
-                val known = only is String && (only in listOf("Screen.Button", "Screen.TextField", "Screen.Item", "Screen.Reaction", "Screen.ReactionRing") || all.containsKey(only))
+                val known = only is String && (screenParts.containsKey(only) || all.containsKey(only))
                 if (!known || kindOf("children") != "children") out += "$at: contentOnly is the name of a screen part, one of core's or the app's own, such as Screen.Button, and it has a children prop."
             }
             for (kind in listOf("colors", "alsoSpoken")) {
@@ -225,6 +225,14 @@ object OuroScreenRules {
         "events" to mapOf("press" to mapOf("description" to "A person pressed the row, not a control in it.")),
     )
 
+    private val centered = mapOf(
+        "description" to "Part of a page with everything in the middle, such as the picture, the title and the words that open a welcome page. It fills the width. What isn't in it, such as the cards under it, stays as it is.",
+        "props" to linkedMapOf(
+            "gap" to screenChoice("Space between its children, as in a Stack.", "medium", "none", "small", "medium", "large"),
+            "children" to screenProp("children", "What it holds, from the top down, as in a vertical Stack, except that each child that keeps its own width is in the middle, and so is every line of a Heading or a Text. Only its own children: what is inside one of them, such as the words in a Card or a vertical Stack, stays as it was.", true),
+        ),
+    )
+
     private val page = mapOf(
         "description" to "A whole screen: a bar with its title, under it what it holds, which scrolls and can be refreshed, and a footer that stays at the bottom. It is the root of its tree.",
         "namedBy" to "title",
@@ -256,17 +264,23 @@ object OuroScreenRules {
         return ScreenPart(ComposedComponent(raw["description"] as String, props), raw)
     }
 
+    /** Core's own screen parts, in core's order. */
+    private val screenParts = linkedMapOf<String, Map<String, Any?>>(
+        "Screen.Button" to button,
+        "Screen.TextField" to textField,
+        "Screen.Item" to item,
+        "Screen.Centered" to centered,
+        "Screen.Reaction" to reaction,
+        "Screen.ReactionRing" to reactionRing,
+        "Screen.Page" to page,
+    )
+
     fun screenCatalog(parts: Map<String, Any?> = emptyMap()): ScreenCatalog {
         val problems = screenPartProblems(parts)
         require(problems.isEmpty()) { problems.joinToString(" ") }
         val components = linkedMapOf<String, ScreenPart>()
         for ((name, component) in OuroComposed.COMPONENTS) if (name !in OuroComposed.INPUT_COMPONENTS) components[name] = ScreenPart(component, emptyMap())
-        components["Screen.Button"] = part(button)
-        components["Screen.TextField"] = part(textField)
-        components["Screen.Item"] = part(item)
-        components["Screen.Reaction"] = part(reaction)
-        components["Screen.ReactionRing"] = part(reactionRing)
-        components["Screen.Page"] = part(page)
+        for ((name, value) in screenParts) components[name] = part(value)
         for ((name, value) in parts) components[name] = part(obj(value)!!)
         return ScreenCatalog(components)
     }
