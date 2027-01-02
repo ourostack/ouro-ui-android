@@ -8,6 +8,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Color
 import android.net.Uri
 import android.os.Process
 import androidx.activity.result.contract.ActivityResultContract
@@ -18,6 +20,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.core.net.MailTo
+import androidx.core.view.drawToBitmap
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -26,6 +29,7 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.lang.ref.WeakReference
 import java.util.UUID
@@ -94,6 +98,59 @@ class OuroAppTest {
         }
         old.mapNotNull { it.get() }.groupBy { it.javaClass.name }.forEach { (name, them) -> println("still here: ${them.size} $name") }
         return old.count(::isHere)
+    }
+
+    // ---- Pictures from the app's own files
+
+    @Test fun a_picture_takes_its_emojis_place_once_its_file_is_saved_and_goes_with_it() {
+        fun square(color: Int) = ByteArrayOutputStream().also { out ->
+            Bitmap.createBitmap(200, 200, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }.toByteArray()
+        val path = "pictures/sam.png"
+        val jobs = mapOf(
+            "save" to job("save", "file-write", mapOf("path" to path, "bytes" to square(Color.RED))),
+            "again" to job("again", "file-write", mapOf("path" to path, "bytes" to square(Color.BLUE))),
+            "forget" to job("forget", "file-delete", mapOf("path" to path)),
+            "anew" to job("anew", "file-write", mapOf("path" to path, "bytes" to square(Color.BLUE))),
+        )
+        var done = "nothing"
+        val app = app { m ->
+            val tree = { node("all", "Stack", emptyMap(), text("done", "done: $done"), node("sam", "Screen.Picture", mapOf("label" to "From Sam", "file" to path, "emoji" to "👀")), *jobs.keys.map { button(it, it) }.toTypedArray()) }
+            when (m["type"]) {
+                "event" -> reply("jobs" to listOf(jobs.getValue(m["id"] as String)))
+                "answer" -> { done = m["id"] as String; reply("tree" to tree()) }
+                "start" -> reply("tree" to tree())
+                else -> reply()
+            }
+        }
+        open().use { screen ->
+            // The window is drawn by itself, because a screenshot of CI's emulator is empty.
+            fun middle(): Int {
+                val at = phone.findObject(By.desc("From Sam")).visibleBounds
+                var color = 0
+                screen.onActivity {
+                    val window = it.window.decorView
+                    val corner = IntArray(2).also(window::getLocationOnScreen)
+                    color = window.drawToBitmap().getPixel(at.centerX() - corner[0], at.centerY() - corner[1])
+                }
+                assertEquals("the window was drawn", 255, Color.alpha(color))
+                return color
+            }
+            see("done: nothing")
+            assertTrue(middle() != Color.RED)
+            see("save").click()
+            soon("the picture is there") { middle() == Color.RED }
+            see("done: save")
+            see("again").click()
+            see("done: again")
+            assertEquals("a path keeps the picture it had", Color.RED, middle())
+            see("forget").click()
+            soon("the emoji is back") { middle().let { it != Color.RED && it != Color.BLUE } }
+            see("done: forget")
+            see("anew").click()
+            soon("the picture saved after that is there") { middle() == Color.BLUE }
+        }
+        assertEquals(emptyList<OuroAppProblem>(), problems)
     }
 
     // ---- Nothing left behind

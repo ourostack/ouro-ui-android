@@ -24,8 +24,8 @@ internal object TestVault : KeyVault {
     }
 }
 
-internal fun storeIn(folder: File, version: String = "1", syncFolder: (File) -> Unit = {}) =
-    HostStore(File(folder, "data"), File(folder, "control"), TestVault, version, syncFolder)
+internal fun storeIn(folder: File, version: String = "1", syncFolder: (File) -> Unit = {}, watch: FileWatch? = null) =
+    HostStore(File(folder, "data"), File(folder, "control"), TestVault, version, syncFolder, watch)
 
 internal fun reasonOf(what: () -> Unit): String = try {
     what()
@@ -40,6 +40,38 @@ class HostStoreTest {
     private fun opened(version: String = "1") = storeIn(folder.root, version).also {
         assertTrue(it.tryLock())
         it.read(::fail)
+    }
+
+    @Test fun `each file that is saved or gone is told of, and so is what another process may have changed`() {
+        val heard = mutableListOf<Pair<String?, Boolean>>()
+        val watch = FileWatch { path, saved -> heard += path to saved }
+        var syncs = true
+        fun open() = storeIn(folder.root, syncFolder = { if (!syncs) throw IOException("full") }, watch = watch).also {
+            assertTrue(it.tryLock())
+            it.read(::fail)
+        }
+        fun told(what: () -> Unit): List<Pair<String?, Boolean>> {
+            heard.clear()
+            what()
+            return heard.toList()
+        }
+        var store = open()
+        assertEquals(listOf("a" to true), told { store.writeFile("a", ByteArray(1), Save()) })
+        assertEquals(listOf("a" to false), told { store.deleteFile("a", Save()) })
+        assertEquals(listOf("a" to false), told { reasonOf { store.deleteFile("a", Save()) } })
+        assertEquals(emptyList<Any>(), told { reasonOf { store.writeFile("a", ByteArray(1), Save().also(store::stop)) } })
+        store.writeFile("a", ByteArray(1), Save())
+        syncs = false
+        assertEquals("it went, and something after that failed", listOf("a" to false), told { runCatching { store.deleteFile("a", Save()) } })
+        syncs = true
+        store.writeSetting("theme", "dark", Save())
+        store.unlock()
+
+        assertEquals("nobody else has been there", emptyList<Any>(), told { store = open() })
+        store.unlock()
+        opened().apply { writeFile("a", ByteArray(2), Save()) }.unlock()
+        assertEquals(listOf(null to false), told { store = open() })
+        store.unlock()
     }
 
     @Test fun `what is saved is there for the next brain`() {

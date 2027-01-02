@@ -2,6 +2,7 @@ package bot.ouro.ui.hx
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -161,6 +162,17 @@ fun Gallery(setting: Setting, only: String? = null, long: Boolean = false, reope
                     Column(Modifier.testTag("gallery-ring"), verticalArrangement = Arrangement.spacedBy(24.dp)) {
                         OuroRing("Size", "m", {}, listOf("XS", "S", "M", "L", "XL", "2XL", "3XL").map { OuroRingOption(it.lowercase(), it) })
                         OuroRing("Reaction", "party", {}, listOf(OuroRingOption("love", "Love", "❤️"), OuroRingOption("thanks", "Thank you"), OuroRingOption("party", "Celebrate", "🎉"), OuroRingOption("no", "No thanks")))
+                    }
+                }
+                if (only == "picture") CompositionLocalProvider(LocalOuroPictures provides PictureFiles.ready) {
+                    Column(Modifier.testTag("gallery-picture"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        for ((file, paper, name) in listOf(Triple("none.png", null, "Waiting"), Triple("sticker.png", null, "Sticker"), Triple("drawing.png", PictureFiles.PAPER, "Drawing"))) {
+                            OuroItem(name, media = { OuroPicture("A picture from Sam", file, "👀", Modifier.fillMaxSize(), paper) }, actions = {
+                                OuroPicture("A picture from Sam", file, "👀", paper = paper)
+                                OuroReaction("Your picture", "👀", {}, mine = paper != null, picture = file, paper = paper)
+                            })
+                            OuroItem(name, mediaSize = OuroMediaSize.Icon, media = { OuroPicture("A picture from Sam", file, "👀", paper = paper) })
+                        }
                     }
                 }
                 if (only == null || only == "select") {

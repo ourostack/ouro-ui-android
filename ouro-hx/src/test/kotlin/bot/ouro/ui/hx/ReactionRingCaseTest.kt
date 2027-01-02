@@ -51,7 +51,7 @@ class ReactionRingCaseTest(private val id: String) {
         rule.setContent {
             OuroTheme {
                 Box(Modifier.fillMaxSize()) {
-                    if (kind == "reaction") OuroReaction(label, p["emoji"] as String, { calls += "press" }, mine = p["mine"] == true, disabled = p["disabled"] == true)
+                    if (kind == "reaction") OuroReaction(label, p["emoji"] as String, { calls += "press" }, mine = p["mine"] == true, disabled = p["disabled"] == true, picture = p["picture"] as? String, paper = p["paper"] as? String)
                     else OuroReactionRing(
                         label, listOf(OuroRingReaction("hands", "Raised hands", "+"), OuroRingReaction("fire", "Fire", "*")), { calls += it },
                         closeLabel = p["closeLabel"] as? String ?: "Close", open = p["open"] == true, disabled = p["disabled"] == true,

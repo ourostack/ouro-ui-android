@@ -27,6 +27,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.IntrinsicMeasurable
 import androidx.compose.ui.layout.IntrinsicMeasureScope
 import androidx.compose.ui.layout.Layout
@@ -134,6 +135,7 @@ fun OuroItem(
                         CompositionLocalProvider(
                             LocalOuroContentColor provides OuroColor.readable(c.mutedForeground, c.muted, 3.0),
                             LocalDensity provides Density(density.density, 1f),
+                            LocalOuroTextDensity provides density,
                         ) { media() }
                     }
                 } else {
@@ -142,7 +144,10 @@ fun OuroItem(
                         OuroMediaSize.Lg -> 112.dp
                         else -> 40.dp
                     }
-                    Box(Modifier.size(side).clip(RoundedCornerShape(8.dp))) { media() }
+                    val place = remember { OuroMediaPlace() }
+                    Box(Modifier.size(side).graphicsLayer { clip = !place.whole; this.shape = RoundedCornerShape(8.dp) }) {
+                        CompositionLocalProvider(LocalOuroMediaPlace provides place) { media() }
+                    }
                 }
             }
         },

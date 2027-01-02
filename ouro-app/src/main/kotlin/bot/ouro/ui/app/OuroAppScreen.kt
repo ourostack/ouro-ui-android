@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -52,6 +53,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.util.Consumer
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import bot.ouro.ui.hx.LocalOuroPictures
 import bot.ouro.ui.hx.Ouro
 import bot.ouro.ui.hx.OuroButton
 import bot.ouro.ui.hx.OuroPageHeader
@@ -128,15 +130,17 @@ fun OuroAppScreen(
             is HostScreen.Tree -> {
                 // A whole page, the kit's or the app's own, runs under the bars and scrolls by itself; anything else keeps clear of them.
                 val ownPage = (screen.tree["component"] as String).let { it == "Screen.Page" || it == "Screen.TabView" || it.startsWith("App.") }
-                OuroScreenDrawing(
-                    screen.tree, app.setup.renderers,
-                    onEvent = { event ->
-                        runtime?.event(event.id, event.name, HostMessages.obj(event.message["value"]), event.message["origin"] as? String, HostMessages.obj(event.drawn)!!)
-                    },
-                    if (ownPage) Modifier else Modifier.fillMaxSize().verticalScroll(rememberScrollState()).safeDrawingPadding().padding(16.dp),
-                    state,
-                    catalog = app.setup.rules.catalog,
-                )
+                CompositionLocalProvider(LocalOuroPictures provides app.host.pictures) {
+                    OuroScreenDrawing(
+                        screen.tree, app.setup.renderers,
+                        onEvent = { event ->
+                            runtime?.event(event.id, event.name, HostMessages.obj(event.message["value"]), event.message["origin"] as? String, HostMessages.obj(event.drawn)!!)
+                        },
+                        if (ownPage) Modifier else Modifier.fillMaxSize().verticalScroll(rememberScrollState()).safeDrawingPadding().padding(16.dp),
+                        state,
+                        catalog = app.setup.rules.catalog,
+                    )
+                }
             }
             is HostScreen.Fallback -> trouble(
                 OuroAppTrouble(
