@@ -147,7 +147,10 @@ internal class HostJobs(
             "file-delete" -> nothing { store.deleteFile(text("path"), item.save) }
             "file-list" -> store.listFiles(text("folder"))
             "setting-read" -> store.readSetting(text("key"))
-            "setting-write" -> nothing { store.writeSetting(text("key"), fields["value"], item.save) }
+            "setting-write" -> nothing {
+                store.writeSetting(text("key"), fields["value"], item.save)
+                CrashWatch.current?.saved(text("key"))
+            }
             "setting-delete" -> nothing { store.deleteSetting(text("key"), item.save) }
             "key-read" -> store.readKey(text("key"))
             "key-write" -> nothing { store.writeKey(text("key"), bytes(), item.save) }

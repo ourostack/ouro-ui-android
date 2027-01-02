@@ -17,6 +17,7 @@ import bot.ouro.ui.hx.composed.ComposedJson
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -32,7 +33,7 @@ abstract class Crashes : ContentProvider() {
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
         OuroApp(context!!, STORE, crashReports = OuroCrashReports("https://127.0.0.1:9/", OFF)) { brain { reply() } }
-        // Android's log of ended apps counts in milliseconds, and the app writes down when it last looked there.
+        // The app first writes down what Android already knows about.
         Thread.sleep(1_000)
         crash()
         Thread.sleep(20_000)
@@ -74,13 +75,12 @@ class CrashReportsTest {
     }
 
     private fun crash(where: String) {
+        // Unstable, or Android would end this process along with the one that crashes.
+        val client = context.contentResolver.acquireUnstableContentProviderClient("bot.ouro.ui.app.test.$where")!!
         try {
-            context.contentResolver.call(Uri.parse("content://bot.ouro.ui.app.test.$where"), "crash", null, null)
-            error("nothing crashed")
-        } catch (_: DeadObjectException) {
-        } catch (gone: RuntimeException) {
-            // What a provider that ends without an answer looks like depends on the version of Android.
-            if (gone is IllegalStateException) throw gone
+            assertThrows(DeadObjectException::class.java) { client.call("crash", null, null) }
+        } finally {
+            client.close()
         }
     }
 
@@ -100,11 +100,10 @@ class CrashReportsTest {
         assumeTrue("Android tells an app this from version 11", Build.VERSION.SDK_INT >= 30)
         crash("native")
         var tries = 0
-        // Android can write its log a moment after the app is gone. Each look is from where the last one began.
-        val looked = File(context.noBackupFilesDir, "ouro-app/crashes/looked")
-        val before = looked.readText()
-        while (waiting().isEmpty() && tries++ < 40) {
-            looked.writeText(before)
+        // Android can write its log a moment after the app is gone.
+        val seen = File(context.noBackupFilesDir, "ouro-app/crashes/seen")
+        val before = seen.readText()
+        while (waiting().isEmpty() && tries++ < 80) {
             watch.sendWaiting()
             Thread.sleep(250)
         }
@@ -113,8 +112,15 @@ class CrashReportsTest {
         if (Build.VERSION.SDK_INT >= 31) assertTrue("$report", ".so" in "${report["frames"]}")
 
         save(true)
-        looked.writeText(before)
+        seen.writeText(before)
         watch.sendWaiting()
         assertEquals(emptyList<Json>(), waiting())
+    }
+
+    @Test fun a_report_has_only_the_letters_every_server_takes() {
+        // Android's own \w takes every alphabet's letters, which a test on a computer can't show.
+        watch.box.keep(Crash(listOf(CrashFrame(file = "Größe.kt")), "com.app.Größe"), 0, about = mapOf("deviceModel" to "Größe 9"))
+        val report = waiting().single()
+        assertEquals(listOf("com.app.Gr__e", "Gr__e 9", listOf(mapOf("file" to "Gr__e.kt"))), listOf("exceptionType", "deviceModel", "frames").map(report::get))
     }
 }

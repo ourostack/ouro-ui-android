@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.os.Build
+import androidx.annotation.RequiresApi
 import bot.ouro.ui.hx.composed.ComposedJson
 import java.io.File
 import java.io.IOException
@@ -65,14 +66,14 @@ internal object CrashReading {
         val frames = main.mapNotNull { line ->
             JAVA_STEP.matchEntire(line)?.destructured?.let { (function, file, at) -> CrashFrame(function, file.takeIf { ' ' !in it }, at.toIntOrNull()) }
                 ?: NATIVE_STEP.find(line)?.destructured?.let { (offset, file, function, build) ->
-                    CrashFrame(function.ifEmpty { null }, file, offset = offset.toLongOrNull(16), buildId = build.ifEmpty { null })
+                    CrashFrame(function.ifEmpty { null }, file, offset = offset.toULongOrNull(16)?.toLong(), buildId = build.ifEmpty { null })
                 }
         }
         return Crash(frames.take(MOST_FRAMES).toList(), froze = true)
     }
 
     private val JAVA_STEP = Regex("""\s+at ([^\s(]+)\(([^:)]*)(?::(\d+))?\)""")
-    private val NATIVE_STEP = Regex("""^\s+native: #\d+ pc ([0-9a-f]+)\s+(\S+)(?: \((?!BuildId)(.+?)(?:\+\d+)?\))?(?: \(BuildId: ([0-9a-f]+)\))?$""")
+    private val NATIVE_STEP = Regex("""^\s+native: #\d+ pc ([0-9a-f]+)\s+(\S+)(?: \(offset [0-9a-f]+\))?(?: \((?!BuildId)(.+?)(?:\+\d+)?\))?(?: \(BuildId: ([0-9a-f]+)\))?$""")
 
     /**
      * The thread that crashed, from Android's tombstone. That also holds the log and the memory, which aren't read.
@@ -148,21 +149,27 @@ internal class CrashBox(
 
     fun waiting(): List<File> = folder.listFiles { file -> file.name.endsWith(KEPT) }.orEmpty().sortedBy { it.name }
 
+    /** Deletes what waits once the person has turned reports off. */
+    @Synchronized
+    fun emptyIfOff() { if (isOff()) waiting().forEach { it.delete() } }
+
     /** Sends the oldest first. [post] gives the server's status, or null when it couldn't be reached. */
     fun send(post: (ByteArray) -> Int?) {
         for (report in waiting()) {
             if (isOff()) break
-            val status = post(report.readBytes())
+            // Another process of the app, or a newer report, can have taken its place since.
+            val bytes = try { report.readBytes() } catch (_: IOException) { continue }
+            val status = post(bytes)
             // The server may take it later. Any other answer is its last word.
-            if (status == null || status == 408 || status == 429 || status >= 500) return
+            if (status == null || status == 408 || status == 429 || status >= 500) break
             report.delete()
         }
-        if (isOff()) waiting().forEach { it.delete() }
+        emptyIfOff()
     }
 
     private fun written(crash: Crash, at: Long, id: String, about: Map<String, String?>): String {
         val report = linkedMapOf<String, Any?>("kind" to if (crash.froze) "hang" else "crash", "diagnosticId" to id, "platform" to "android")
-        for ((name, value) in about) if (value != null) report[name] = value.replace(NOT_PLAIN, "_").take(80)
+        for ((name, value) in about) if (value != null) report[name] = value.replace(if (name in VERSIONS) NOT_A_VERSION else NOT_PLAIN, "_").take(80)
         report["timestampEnd"] = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.ROOT).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date(at))
         crash.type?.let { report["exceptionType"] = it.replace(NOT_A_NAME, "_").take(200) }
         crash.signal?.let { report["signal"] = it.toLong() }
@@ -179,19 +186,26 @@ internal class CrashBox(
         // Only its name: a library's path holds the phone's own folders.
         frame.file?.substringAfterLast('/')?.substringAfterLast('!')?.ifEmpty { null }?.let { put("file", it.replace(NOT_A_FILE, "_").take(200)) }
         frame.line?.let { put("line", it.toLong()) }
-        frame.offset?.let { put("offset", it) }
-        frame.buildId?.takeIf { it.isNotEmpty() }?.let { put("buildId", it.replace(NOT_A_FILE, "_").take(80)) }
+        // A jump to a place that isn't code can be further than a JSON number can say.
+        frame.offset?.takeIf { it in 0..MOST_EXACT }?.let { put("offset", it) }
+        frame.buildId?.takeIf { it.isNotEmpty() }?.let { put("buildId", it.replace(NOT_A_BUILD, "_").take(80)) }
     }
 
     private companion object {
         const val KEPT = ".report"
         const val MOST_WAITING = 50
         const val MOST_LETTERS = 16_000
-        val NOT_PLAIN = Regex("""[^\w .,:()+-]""")
-        val NOT_A_NAME = Regex("""[^\w.$]""")
+        /** The largest whole number every JSON reader gets right. */
+        const val MOST_EXACT = 9_007_199_254_740_991L
+        val VERSIONS = setOf("appVersion", "buildNumber")
+        // Written out, because Android's \w takes every alphabet's letters, and a server's may not.
+        val NOT_A_VERSION = Regex("""[^A-Za-z0-9_.+-]""")
+        val NOT_PLAIN = Regex("""[^A-Za-z0-9_ .,:()+-]""")
+        val NOT_A_NAME = Regex("""[^A-Za-z0-9_.$]""")
         /** What an address or a sentence has, and a function's name doesn't need. */
         val NOT_A_FUNCTION = Regex("""[/#\r\n\u2028\u2029]|: """)
-        val NOT_A_FILE = Regex("""[^\w.$+-]""")
+        val NOT_A_FILE = Regex("""[^A-Za-z0-9_.$+-]""")
+        val NOT_A_BUILD = Regex("""[^A-Za-z0-9_-]""")
     }
 }
 
@@ -222,41 +236,52 @@ internal class CrashWatch(private val context: Context, private val reports: Our
 
     fun sendWaiting() {
         runCatching { lookBack() }
-        box.send { report ->
-            val sent = mapOf("url" to reports.address, "method" to "POST", "headers" to mapOf("Content-Type" to "application/json"), "body" to report)
-            runCatching { (HttpRequests().send(sent) {}["status"] as Long).toInt() }.getOrNull()
-        }
+        runCatching { box.send(::post) }
+    }
+
+    /** The shared code saved a setting, which may be the one that turns reports off. */
+    fun saved(setting: String) {
+        if (setting == reports.offSetting) runCatching { box.emptyIfOff() }
+    }
+
+    private fun post(report: ByteArray): Int? {
+        val sent = mapOf("url" to reports.address, "method" to "POST", "headers" to mapOf("Content-Type" to "application/json"), "body" to report)
+        return runCatching { (HttpRequests().send(sent) {}["status"] as Long).toInt() }.getOrNull()
     }
 
     /** A crash in native code, or a freeze, ends the app before it can say anything. Android tells the next start about it. */
     private fun lookBack() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
-        val looked = File(folder, "looked")
-        val before = runCatching { looked.readText().toLong() }.getOrNull()
-        val now = System.currentTimeMillis()
-        // What happened before the app had reports, nobody was told about.
-        if (before != null) {
-            val ends = context.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, 0)
-            for (end in ends) if (end.timestamp > before) runCatching { keep(end) }
-        }
+        val seen = File(folder, "seen")
+        // What happened before the app had reports, or while they were off, stays untold.
+        val untold = !seen.exists() || isOff()
+        val before = if (untold) emptySet() else seen.readLines().toSet()
+        val ends = context.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, 0)
+            .associateBy { UUID.nameUUIDFromBytes("${it.pid} ${it.timestamp}".toByteArray()).toString() }
+        // Android can list one only after the app has started again, so each is known by its name and not by when it was.
+        val settled = ends.filter { (id, end) -> untold || id in before || runCatching { keep(end, id) }.getOrDefault(true) }
         folder.mkdirs()
-        looked.writeText("$now")
+        seen.writeText(settled.keys.joinToString("\n"))
     }
 
-    @androidx.annotation.RequiresApi(Build.VERSION_CODES.R)
-    private fun keep(end: ApplicationExitInfo) {
+    /** Whether there is nothing more to learn about it. */
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun keep(end: ApplicationExitInfo, id: String): Boolean {
         val read: (InputStream) -> Crash = when (end.reason) {
             ApplicationExitInfo.REASON_CRASH_NATIVE -> { trace -> CrashReading.ofTombstone(trace.readBytes()) }
             ApplicationExitInfo.REASON_ANR -> CrashReading::ofFreeze
-            else -> return
+            else -> return true
         }
+        val traced = runCatching { end.traceInputStream?.use(read) }.getOrNull()
+        // Android writes a trace a moment after the app is gone. The next start finds it.
+        if (traced == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && System.currentTimeMillis() - end.timestamp in 0..60_000) return false
         // Android 11 has no trace of a native crash, and a later one can have thrown it away.
-        val crash = runCatching { end.traceInputStream?.use(read) }.getOrNull()
-            ?: Crash(emptyList(), signal = end.status.takeIf { it > 0 }, froze = end.reason == ApplicationExitInfo.REASON_ANR)
+        val crash = traced ?: Crash(emptyList(), signal = end.status.takeIf { it > 0 }, froze = end.reason == ApplicationExitInfo.REASON_ANR)
         val installed = installed()
         // An update since then means it was another version, and Android doesn't say which.
         val about = about(installed) - if (installed.lastUpdateTime > end.timestamp) setOf("appVersion", "buildNumber") else emptySet()
-        box.keep(crash, end.timestamp, UUID.nameUUIDFromBytes("${end.pid} ${end.timestamp}".toByteArray()).toString(), about)
+        box.keep(crash, end.timestamp, id, about)
+        return true
     }
 
     /** A setting that can't be read is off: the person may have said so. */
