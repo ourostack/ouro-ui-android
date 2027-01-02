@@ -237,6 +237,25 @@ class OuroIdeasTest {
     }
 
     @Test
+    fun a_first_send_that_comes_after_its_words_were_changed_makes_no_second_idea() = runTest {
+        val store = FakeIdeas()
+        val asked = mutableListOf<String>()
+        val ideas = ideas(object : OuroIdeasStore by store {
+            override suspend fun send(id: String, words: String, photo: ByteArray?): OuroIdeaMine {
+                asked += id
+                return store.send(id, words, photo)
+            }
+        })
+        ideas.refresh()
+        store.loseCall("send")
+        ideas.write("a hat")
+        ideas.write("a red hat")
+        assertTrue("the late one is refused", runCatching { store.send(asked.first(), "a hat", null) }.exceptionOrNull() is OuroIdeasRefusal)
+        ideas.refresh()
+        assertEquals(listOf("a red hat"), ideas.yours.map { it.words })
+    }
+
+    @Test
     fun a_picture_taken_off_after_a_lost_reply_is_never_sent_again() = runTest {
         val store = FakeIdeas()
         val ideas = ideas(store)
@@ -356,6 +375,22 @@ class OuroIdeasTest {
     }
 
     @Test
+    fun refused_words_and_their_reason_stay_when_the_board_shuts() = runTest {
+        val store = FakeIdeas(OuroIdeasPage(yours = listOf(mine("m"))))
+        val ideas = ideas(store)
+        ideas.refresh()
+        ideas.changeWords("m")
+        store.refuse("changeWords", "It's too late.")
+        store.page = store.page.copy(open = false)
+        ideas.write("a red hat")
+        assertFalse(ideas.isOpen)
+        assertTrue(ideas.hasPaper)
+        assertEquals("a red hat", ideas.state.paper.draft)
+        assertEquals("It's too late.", ideas.state.paper.sendFailure)
+        assertFalse(ideas.canSend)
+    }
+
+    @Test
     fun a_picture_still_opening_goes_on_the_paper_it_was_picked_for() = runTest {
         val store = FakeIdeas(OuroIdeasPage(yours = listOf(mine("m"))))
         val ideas = ideas(store)
@@ -429,6 +464,48 @@ class OuroIdeasTest {
         store.loseCall("takeAllBack")
         assertFalse(ideas.takeAllBack())
         assertEquals(IdeasWords.didNotGoThrough, ideas.problem(null))
+    }
+
+    @Test
+    fun nothing_is_sent_while_everything_is_being_taken_back_and_an_agent_hears_why() = runTest {
+        val store = FakeIdeas(OuroIdeasPage(yours = listOf(mine("m")), others = listOf(other("o"))))
+        val ideas = ideas(store)
+        ideas.refresh()
+        val gate = store.hold("want")
+        val wanting = launch { ideas.want("o", true) }
+        runCurrent()
+        val back = async { ideas.takeAllBack() }
+        runCurrent()
+        ideas.write("a scarf")
+        for (call in listOf(OuroIdeasCall.TakeAllBack, OuroIdeasCall.Send("a hat"))) {
+            assertEquals("Their ideas are being taken back. Try again when that's done.", runCatching { ideas.agent.run(call) }.exceptionOrNull()?.message)
+        }
+        assertEquals(0, store.count("send"))
+        gate.complete(Unit)
+        wanting.join()
+        assertTrue(back.await())
+        assertEquals(1, store.count("takeAllBack"))
+        assertEquals("a scarf", ideas.state.paper.draft)
+        ideas.send()
+        assertEquals(listOf("a scarf"), store.page.yours.map { it.words })
+    }
+
+    @Test
+    fun a_crowded_board_keeps_what_they_read_or_stopped_wanting_until_the_row_is_pressed_again() = runTest {
+        val first = List(12) { other("i$it") }
+        val store = FakeIdeas(OuroIdeasPage(others = first + other("wanted", wanted = true) + other("news", unseen = true)))
+        val ideas = ideas(store)
+        fun shown() = ideas.sections.ideas.map { it.id }
+        val all = store.page.others.map { it.id }
+        ideas.refresh()
+        assertEquals(all, shown())
+        ideas.saw(listOf("news"))
+        ideas.want("wanted", false)
+        assertEquals(all, shown())
+        ideas.refresh()
+        assertEquals(all, shown())
+        ideas.open()
+        assertEquals(first.map { it.id }, shown())
     }
 
     @Test
