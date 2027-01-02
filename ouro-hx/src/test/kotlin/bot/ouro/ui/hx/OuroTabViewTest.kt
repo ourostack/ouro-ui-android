@@ -91,6 +91,9 @@ class OuroTabViewTest {
         assertEquals(before, rule.onNodeWithTag("screen.feed-30").fetchSemanticsNode().positionInRoot.y, 1f)
         rule.onNodeWithTag("screen.feed-30").performTouchInput { click() }
         assertSame(original, calls.last().drawn)
+        val page = page("feed")
+        latest = tree("me", feed = page.copy(children = listOf(ComposedNode("new-row", "Text", mapOf("text" to "New today"), emptyList())) + page.children))
+        assertEquals("the same row stays put when its page comes back in a later tree", before, rule.onNodeWithTag("screen.feed-30").fetchSemanticsNode().positionInRoot.y, 1f)
         rule.onNodeWithTag("screen.feed").performTouchInput { click() }
         rule.onNodeWithTag("screen.feed-1").assertIsDisplayed()
         assertEquals(listOf("select", "select", "press"), calls.map { it.name })
@@ -98,6 +101,27 @@ class OuroTabViewTest {
         rule.onNodeWithTag("screen.feed").assertIsSelected()
         rule.runOnIdle { state.refuse("main") }
         rule.onNodeWithTag("screen.me").assertIsSelected()
+    }
+
+    @Test
+    fun pressing_the_newly_visible_tab_again_does_not_send_a_second_select() {
+        val calls = mutableListOf<OuroScreenEvent>()
+        rule.setContent { OuroTheme { OuroScreenDrawing(tree(), emptyMap(), { calls += it }, catalog = catalog) } }
+        val click = rule.onNodeWithTag("screen.me").fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+        rule.runOnIdle { click(); click() }
+        rule.onNodeWithTag("screen.me").assertIsSelected()
+        assertEquals(listOf("me"), calls.map { it.value["tab"] })
+    }
+
+    @Test
+    fun removing_the_pending_tab_uses_the_new_trees_current_tab() {
+        var latest by mutableStateOf(tree())
+        rule.setContent { OuroTheme { OuroScreenDrawing(latest, emptyMap(), {}, catalog = catalog) } }
+        rule.onNodeWithTag("screen.me").performTouchInput { click() }
+        val other = ComposedNode("pals", "Screen.Tab", mapOf("label" to "Pals", "icon" to "people"), emptyList())
+        latest = tree().copy(children = listOf(tree().children.first(), other))
+        rule.onNodeWithTag("screen.feed").assertIsSelected()
+        rule.onNodeWithTag("screen.me").assertDoesNotExist()
     }
 
     @Test
