@@ -56,7 +56,7 @@ internal class TabPageTop {
 
 internal val LocalTabPageTop = compositionLocalOf<TabPageTop?> { null }
 
-internal data class NativeTab(val id: String, val label: String, val icon: String)
+internal data class NativeTab(val id: String, val label: String, val icon: String, val spoken: String? = null)
 
 /** Android's own navigation controls; the content's call site stays the same when the window changes width. */
 @Composable
@@ -86,7 +86,10 @@ internal fun OuroTabView(
                     var focused by remember { mutableStateOf(false) }
                     val item = Modifier.testTag("screen.${tab.id}").onFocusChanged { focused = it.isFocused }
                         .then(if (focused) Modifier.border(2.dp, c.ring, RoundedCornerShape(8.dp)) else Modifier)
-                        .semantics { onClick { onSelect(tab.id, OuroPressOrigin.AssistiveTechnology); true } }
+                        .semantics {
+                            if (tab.spoken != null) contentDescription = tab.spoken
+                            onClick { onSelect(tab.id, OuroPressOrigin.AssistiveTechnology); true }
+                        }
                     val press = { onSelect(tab.id, if (mode.inputMode == InputMode.Keyboard) OuroPressOrigin.Keyboard else OuroPressOrigin.Pointer) }
                     val icon: @Composable () -> Unit = { Icon(tabIcon(tab.icon, selected), contentDescription = null) }
                     val words = OuroColor.readable(if (selected) c.foreground else c.mutedForeground, c.background, Ouro.look.textContrast)

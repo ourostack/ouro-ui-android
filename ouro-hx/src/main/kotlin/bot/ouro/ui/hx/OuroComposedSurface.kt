@@ -670,6 +670,7 @@ private fun HandoffArrow(color: Color) {
  */
 @Composable
 internal fun ConfirmSheet(sheet: OuroComposed.ConfirmSheet, onConfirm: () -> Unit, onCancel: () -> Unit) {
+    if (!LocalPageInUse.current) return
     Dialog(onDismissRequest = onCancel) {
         TitleSaidFirst()
         val look = Ouro.look

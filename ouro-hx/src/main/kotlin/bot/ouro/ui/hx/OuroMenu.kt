@@ -44,6 +44,7 @@ import androidx.compose.ui.window.PopupProperties
  */
 @Composable
 internal fun OuroMenu(labels: List<String>, minWidth: Dp, onClose: () -> Unit, onChoose: (Int) -> Unit, prefer: ((SemanticsNode) -> Boolean)? = null) {
+    if (!LocalPageInUse.current) return
     OuroFocusReturn(prefer)
     val look = Ouro.look
     val c = look.colors

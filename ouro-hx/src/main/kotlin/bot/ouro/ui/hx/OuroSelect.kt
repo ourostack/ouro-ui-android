@@ -185,7 +185,7 @@ fun OuroSelect(
                     drawPath(path, hintColor, style = Stroke(1.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
                 }
             }
-            if (open) {
+            if (open && LocalPageInUse.current) {
                 OuroFocusReturn()
                 val first = remember { FocusRequester() }
                 val close = { open = false }

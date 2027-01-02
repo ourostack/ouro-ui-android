@@ -158,6 +158,8 @@ class OuroScreenPart internal constructor(
     val refused: Int,
     /** Give it to what should have the focus when the app moves it here: `Modifier.focusRequester(focus)`. */
     val focus: FocusRequester,
+    /** Whether its page is visible. Guard a separate window of your own with this; the kit's modal controls do so themselves. */
+    val inUse: Boolean,
     /** Draws the parts inside this one. */
     val children: @Composable () -> Unit,
     private val sending: (event: String, value: Map<String, Any?>?) -> Unit,
@@ -544,7 +546,7 @@ private fun ScreenNode(node: ComposedNode, within: ComposedNode?, ctx: ScreenCon
             val showing = remember(node, exact, ctx) { Showing(node, exact, ctx) }
             // Derived, so that a refusal elsewhere doesn't draw this part again.
             val refused by remember(node.id, ctx) { derivedStateOf { ctx.state.refused[node.id] ?: 0 } }
-            val part = OuroScreenPart(node.id, props, refused, focusFor(node.id, ctx.state), children) { event, value ->
+            val part = OuroScreenPart(node.id, props, refused, focusFor(node.id, ctx.state), LocalPageInUse.current, children) { event, value ->
                 ctx.send(node.id, event, value, OuroPress.origin, showing.tree)
             }
             // A button of the app's own is named by the words in it, so the part decides how they are read.
@@ -735,7 +737,7 @@ private fun ScreenTabView(node: ComposedNode, ctx: ScreenContext) {
         }
     }
     OuroTabView(
-        tabs.map { NativeTab(it.id, (it.props["@label"] ?: it.props["label"]) as String, it.props["icon"] as? String ?: "list") },
+        tabs.map { NativeTab(it.id, it.props["label"] as String, it.props["icon"] as? String ?: "list", it.props["@label"] as? String) },
         current, (node.props["@label"] ?: node.props["label"]) as String, select,
     ) {
         for (tab in tabs) key(tab.id) {

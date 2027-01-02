@@ -143,19 +143,51 @@ class OuroTabViewTest {
 
     @Test
     fun an_empty_tab_waits_a_second_before_announcing_loading() {
-        rule.mainClock.autoAdvance = false
         rule.setContent { OuroTheme(reduceMotion = true) { OuroScreenDrawing(tree(me = null), emptyMap(), {}, catalog = catalog) } }
-        rule.mainClock.advanceTimeByFrame()
         rule.onNodeWithTag("screen.me").performSemanticsAction(SemanticsActions.OnClick) { it() }
-        rule.mainClock.advanceTimeByFrame()
+        rule.onNodeWithTag("screen.me").assertIsSelected()
+        rule.mainClock.autoAdvance = false
         rule.mainClock.advanceTimeBy(500)
         rule.onNodeWithTag("screen.me").assertIsSelected()
         rule.onNodeWithContentDescription("Loading").assertDoesNotExist()
         rule.mainClock.advanceTimeBy(700)
         rule.onNodeWithContentDescription("Loading").assertExists()
-        rule.onNodeWithTag("screen.feed").performSemanticsAction(SemanticsActions.OnClick) { it() }
         rule.mainClock.autoAdvance = true
+        rule.onNodeWithTag("screen.feed").performSemanticsAction(SemanticsActions.OnClick) { it() }
         rule.onNodeWithTag("screen.feed").assertIsSelected()
+    }
+
+    @Test
+    fun a_spoken_override_does_not_change_the_words_under_the_symbol() {
+        val original = tree()
+        val feed = original.children.first().copy(props = original.children.first().props + ("@label" to "Feed, latest posts"))
+        rule.setContent { OuroTheme { OuroScreenDrawing(original.copy(children = listOf(feed, original.children.last())), emptyMap(), {}, catalog = catalog) } }
+        rule.onNodeWithText("Feed").assertExists()
+        rule.onNodeWithContentDescription("Feed, latest posts").assertIsSelected()
+        rule.onNodeWithText("Feed, latest posts").assertDoesNotExist()
+    }
+
+    @Test
+    fun a_retained_pages_dialog_does_not_open_over_another_tab() {
+        val parts = mapOf("App.Question" to mapOf(
+            "description" to "A question over its page.", "namedBy" to "title", "covers" to true,
+            "props" to mapOf("title" to mapOf("description" to "Its name.", "required" to true, "type" to mapOf("kind" to "string"))),
+        ))
+        val c = OuroScreenRules.screenCatalog(parts)
+        val question = ComposedNode("question", "App.Question", mapOf("title" to "Delete this page?"), emptyList())
+        var latest by mutableStateOf(tree(me = page("me").copy(children = listOf(question))))
+        rule.setContent {
+            OuroTheme { OuroScreenDrawing(latest, mapOf("App.Question" to {
+                OuroConfirmDialog(open = true, onConfirm = {}, onClose = {}, title = props["title"] as String, confirmLabel = "Delete")
+            }), {}, catalog = c) }
+        }
+        rule.onNodeWithText("Delete this page?").assertDoesNotExist()
+        rule.onNodeWithText("feed row 1").assertIsDisplayed()
+        latest = latest.copy(props = latest.props + ("current" to "me"))
+        rule.onNodeWithText("Delete this page?").assertExists()
+        latest = latest.copy(props = latest.props + ("current" to "feed"))
+        rule.onNodeWithText("Delete this page?").assertDoesNotExist()
+        rule.onNodeWithText("feed row 1").assertIsDisplayed()
     }
 
     @Test
