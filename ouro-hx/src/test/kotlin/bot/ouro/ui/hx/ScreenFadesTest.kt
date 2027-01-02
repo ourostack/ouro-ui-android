@@ -21,7 +21,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsNode
@@ -51,7 +54,6 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
-import androidx.test.platform.app.InstrumentationRegistry
 import bot.ouro.ui.hx.composed.ComposedJson
 import bot.ouro.ui.hx.composed.OuroScreenRules
 import java.io.File
@@ -179,10 +181,13 @@ class ScreenFadesTest {
     private fun page(id: String, vararg children: Any?) = node(id, "Screen.Page", mapOf("title" to id, "fadesIn" to true), *children)
     private fun painted(id: String, colour: String) = page(id, node("$id-paint", "App.Paint", mapOf("colour" to colour)))
 
+    private lateinit var inputMode: InputModeManager
+
     private fun show(first: Any?, direction: LayoutDirection = LayoutDirection.Ltr) {
         tree = first
         rule.mainClock.autoAdvance = false
         rule.setContent {
+            inputMode = LocalInputModeManager.current
             OuroTheme(dark = false, increasedContrast = false, reduceMotion = false) {
                 CompositionLocalProvider(LocalLayoutDirection provides direction) {
                     Box(Modifier.testTag("behind").background(Color.Magenta)) {
@@ -202,6 +207,11 @@ class ScreenFadesTest {
         // With the clock held, the new tree is only taken up here.
         rule.waitForIdle()
         frames(ms)
+    }
+    /** A real key ends touch mode, in which no button takes the focus; one sent by a test doesn't. */
+    private fun tab() {
+        rule.runOnIdle { assertTrue("a keyboard is in use", inputMode.requestInputMode(InputMode.Keyboard)) }
+        rule.onRoot().performKeyInput { pressKey(Key.Tab, pressDurationMillis = 0) }
     }
     private fun centre(tag: String): Offset = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.center
     private fun tap(at: Offset) {
@@ -248,7 +258,6 @@ class ScreenFadesTest {
 
     @Test
     fun a_part_of_the_old_page_notices_neither_a_press_nor_the_keyboard() {
-        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
         show(page("one", node("probe", "App.Probe", emptyMap())))
         val probe = centre("probe")
         rule.onRoot().performTouchInput { down(probe) }
@@ -259,8 +268,9 @@ class ScreenFadesTest {
         frames(16)
         assertEquals("a press that began before the fade", emptyList<String>(), noticed)
         repeat(4) {
-            rule.onRoot().performKeyInput { pressKey(Key.Tab, pressDurationMillis = 0) }
+            tab()
             frames(16)
+            rule.onNodeWithTag("screen.yes").assertIsFocused()
         }
         assertTrue("still fading", rule.onAllNodes(hasTestTag("screen.fading.one")).fetchSemanticsNodes().isNotEmpty())
         assertEquals("Tab", emptyList<String>(), noticed)
@@ -416,14 +426,13 @@ class ScreenFadesTest {
 
     @Test
     fun a_page_with_no_bar_is_named_once_and_keeps_its_name_without_being_a_stop_for_tab() {
-        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
         val told = screenReader()
         show(join)
         val before = told()
         go(screens["last question with no bar, fading in"], 1500)
         assertEquals("the page's name, once", before + 1, told())
         rule.onNode(isFocused()).assert(hasContentDescription("One more thing"))
-        rule.onRoot().performKeyInput { pressKey(Key.Tab, pressDurationMillis = 0) }
+        tab()
         frames(64)
         rule.onNodeWithTag("screen.yes").assertIsFocused()
         rule.onNode(hasContentDescription("One more thing")).assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Focused))
