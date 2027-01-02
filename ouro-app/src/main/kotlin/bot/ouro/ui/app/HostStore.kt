@@ -27,6 +27,15 @@ internal class Save {
 }
 
 /**
+ * Hears of each change to a store's files, in the order they happen and before anyone else can change that file again:
+ * the path, and whether there is a file now. A null path means another process may have changed any of them. Keep it
+ * from one [HostStore] to the next on the same folders, because it knows the revision its listener has seen.
+ */
+internal class FileWatch(val changed: (path: String?, saved: Boolean) -> Unit) {
+    var revision: Long? = null
+}
+
+/**
  * One store: files, settings and keys, and beside them its lock, its revision, the count of starts and the inbox.
  *
  * Everything written is written whole somewhere else first, then moved into place. The revision moves just before the save
@@ -42,6 +51,7 @@ internal class HostStore(
     private val appVersion: String,
     /** Makes a finished move outlast a power cut. */
     private val syncFolder: (File) -> Unit = {},
+    private val watch: FileWatch? = null,
 ) {
     private val files = File(data, "files")
 
@@ -109,6 +119,10 @@ internal class HostStore(
     fun read(unwritten: Map<String, InboxEntry>, problem: (String) -> Unit): StoreState {
         val saved = runCatching { HostMessages.obj(ComposedJson.parse(state.readText())) }.getOrNull().orEmpty()
         revision = saved["revision"] as? Long ?: 0
+        if (watch != null && watch.revision != revision) {
+            watch.changed(null, false)
+            watch.revision = revision
+        }
         starts = (saved["starts"] as? Long ?: 0).toInt()
         // Left by a process that ended while it was preparing a save.
         making.listFiles()?.forEach { it.delete() }
@@ -135,11 +149,9 @@ internal class HostStore(
     /** What is saved under [path] for the screen to draw, or null. It needs no lock, because a file is always moved into place whole. */
     fun pictureAt(path: String): ByteArray? = fileAt(path).takeIf { it.exists() }?.readBytes()
 
-    fun holds(path: String): Boolean = fileAt(path).exists()
+    fun writeFile(path: String, bytes: ByteArray, save: Save) = write(fileAt(path), bytes, save, { keepPath(path) }) { watch?.changed(path, true) }
 
-    fun writeFile(path: String, bytes: ByteArray, save: Save) = write(fileAt(path), bytes, save) { keepPath(path) }
-
-    fun deleteFile(path: String, save: Save) = delete(fileAt(path), save) { File(paths, nameFor(path)).delete() }
+    fun deleteFile(path: String, save: Save) = delete(fileAt(path), save, { watch?.changed(path, false) }) { File(paths, nameFor(path)).delete() }
 
     /** The path is there before its file is, so a process that ends between the two leaves no file without one. */
     private fun keepPath(path: String) {
@@ -182,21 +194,27 @@ internal class HostStore(
         return file.readBytes()
     }
 
-    private fun write(target: File, bytes: ByteArray, save: Save, before: () -> Unit = {}) {
+    private fun write(target: File, bytes: ByteArray, save: Save, before: () -> Unit = {}, after: () -> Unit = {}) {
         val made = prepare(making, bytes, sync = true)
         try {
             land(save) {
                 before()
                 move(made, target)
+                after()
             }
         } finally {
             made.delete()
         }
     }
 
-    private fun delete(target: File, save: Save, after: () -> Unit = {}) = land(save) {
-        if (!target.exists()) throw JobFailed("missing")
+    /** [gone] is called as soon as it isn't there, even if something after that fails or it was gone before. */
+    private fun delete(target: File, save: Save, gone: () -> Unit = {}, after: () -> Unit = {}) = land(save) {
+        if (!target.exists()) {
+            gone()
+            throw JobFailed("missing")
+        }
         if (!target.delete()) throw JobFailed("refused")
+        gone()
         syncFolder(target.parentFile!!)
         after()
     }
@@ -211,6 +229,7 @@ internal class HostStore(
         try {
             change()
             revision = before + 1
+            watch?.revision = revision
         } catch (failure: Exception) {
             saveState(before, starts)
             throw failure

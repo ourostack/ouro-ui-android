@@ -182,6 +182,13 @@ internal class StoreHost private constructor(private val context: Context, priva
 
     /** The pictures in this store's files, kept while the process lives, so that a screen drawn again has them at once. */
     val pictures = lazy { openStore(context, store) }.let { files -> OuroPictures { files.value.pictureAt(it) } }
+    private val watch = FileWatch { path, saved ->
+        when {
+            path == null -> pictures.forget()
+            saved -> pictures.saved(path)
+            else -> pictures.deleted(path)
+        }
+    }
     private val main = Handler(Looper.getMainLooper())
     private val left = Runnable { if (windows == 0) current.value?.background() }
 
@@ -330,7 +337,7 @@ internal class StoreHost private constructor(private val context: Context, priva
     private data class Window(val activity: ComponentActivity?)
 
     private fun make(setup: OuroApp.Setup): HostRuntime {
-        val files = openStore(context, store)
+        val files = openStore(context, store, watch)
         val jobs = setup.jobs.mapValues { (_, run) ->
             AppJob { input, asking -> named { plain(OuroAppJobScope(this, asking).run(input)) } }
         } + mapOf("share" to sends(SendPages::share), "compose" to sends(SendPages::compose))
@@ -343,9 +350,7 @@ internal class StoreHost private constructor(private val context: Context, priva
             problem = { what, cause -> tell(setup, what, cause) },
             after = ending,
         ) { host, scope ->
-            HostJobs(scope, Dispatchers.IO, files, HttpRequests(), action, jobs, emptyMap(), host::tell, host::jobResult, host::jobTimeout) { path, saved ->
-                if (saved) pictures.saved(path) else pictures.deleted(path)
-            }
+            HostJobs(scope, Dispatchers.IO, files, HttpRequests(), action, jobs, emptyMap(), host::tell, host::jobResult, host::jobTimeout)
         }
     }
 
@@ -380,12 +385,12 @@ internal class StoreHost private constructor(private val context: Context, priva
             hosts.getOrPut(store) { StoreHost(context.applicationContext, store) }
         }
 
-        fun openStore(app: Context, store: String): HostStore {
+        fun openStore(app: Context, store: String, watch: FileWatch? = null): HostStore {
             require(store.isNotBlank()) { "A store needs a name. Fix: leave it out, or give the account's id." }
             val name = URLEncoder.encode(store, "UTF-8")
             val folder = "ouro-app/s-$name"
             val installed = app.packageManager.getPackageInfo(app.packageName, 0).lastUpdateTime
-            return HostStore(File(app.filesDir, folder), File(app.noBackupFilesDir, folder), KeystoreVault(name), "$installed", ::syncFolder)
+            return HostStore(File(app.filesDir, folder), File(app.noBackupFilesDir, folder), KeystoreVault(name), "$installed", ::syncFolder, watch)
         }
     }
 }

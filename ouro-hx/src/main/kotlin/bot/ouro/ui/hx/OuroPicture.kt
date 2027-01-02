@@ -87,7 +87,7 @@ class OuroPictures(private val read: (path: String) -> ByteArray?) {
         }
     }
 
-    // A picture can take 4 MB while it is read, so a long list of them is read two at a time.
+    // A picture can take 4 MB besides its file while it is read, so a long list of them is read two at a time.
     private val few = Dispatchers.IO.limitedParallelism(2)
 
     private val places = HashMap<String, Place>()
@@ -103,6 +103,9 @@ class OuroPictures(private val read: (path: String) -> ByteArray?) {
     /** Call it after each delete of a file, whether or not it is a picture. */
     fun deleted(path: String) { synchronized(places) { places[path] }?.deleted() }
 
+    /** Call it when any file may have been saved or deleted unseen, such as by another process. What is shown is read again. */
+    fun forget() { synchronized(places) { places.values.toList() }.forEach { it.deleted() } }
+
     internal fun at(path: String): Place = synchronized(places) { places.getOrPut(path) { Place(path) } }
 
     internal fun imageOf(kept: Kept): ImageBitmap? = drawn.get(kept) ?: try {
@@ -115,7 +118,7 @@ class OuroPictures(private val read: (path: String) -> ByteArray?) {
         val bytes = read(path)
         val facts = bytes?.let(PictureBytes::factsOf)
         if (facts == null) null
-        else Kept(if (facts.end == bytes.size) bytes else bytes.copyOf(facts.end), facts).takeIf { imageOf(it) != null }
+        else PictureBytes.small(if (facts.end == bytes.size) bytes else bytes.copyOf(facts.end), facts)?.let { (few, its) -> Kept(few, its) }?.takeIf { imageOf(it) != null }
     } catch (_: Exception) {
         null
     } catch (_: OutOfMemoryError) {

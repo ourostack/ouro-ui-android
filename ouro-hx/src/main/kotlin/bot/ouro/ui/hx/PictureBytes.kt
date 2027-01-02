@@ -3,7 +3,11 @@ package bot.ouro.ui.hx
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
+import java.io.ByteArrayOutputStream
 import java.util.zip.CRC32
+
+/** A file with more bytes than this is saved afresh to be kept, because a small picture can have any amount of other data in it. */
+private const val MANY_BYTES = 1 shl 20
 
 /** How many pixels a side a picture from the app's files may have. */
 private const val MOST_PIXELS = 1024
@@ -31,6 +35,14 @@ internal object PictureBytes {
         // So that one drawn far smaller than it is stays smooth.
         turned.setHasMipMap(true)
         return turned
+    }
+
+    /** The picture to keep: [bytes], or its pixels alone when those are many. Null when Android can't draw it. */
+    fun small(bytes: ByteArray, facts: PictureFacts): Pair<ByteArray, PictureFacts>? {
+        if (bytes.size <= MANY_BYTES) return bytes to facts
+        val drawn = draw(bytes, facts) ?: return null
+        val png = ByteArrayOutputStream().also { drawn.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        return if (png.size < bytes.size) factsOf(png)?.let { png to it } else bytes to facts
     }
 
     private fun turn(orientation: Int): Matrix? = if (orientation == 1) null else Matrix().apply {

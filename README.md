@@ -74,9 +74,9 @@ A reaction can show a picture from your app's own files instead of its emoji: gi
 "Screen.Picture" to mapOf("label" to "A drawing from Sam", "file" to "pictures/7f3a.png", "emoji" to "👀", "paper" to "#f4e6d0")
 ```
 
-The emoji shows until the file is there, and the picture then takes its place with nothing moving. The emoji stays if the picture is damaged, over 1024 pixels on a side, or anything but a PNG, a JPEG or a WebP. Use a new path for a new picture: a path keeps its first one until a `file-delete` job. `paper` is a colour behind the picture, the same in light and dark. In a row's `media` the picture is as big as the `mediaSize` says, and anywhere else it is as big as an emoji in the text.
+The emoji shows until the file is there, and the picture then takes its place with nothing moving. The emoji stays if the picture is damaged, over 1024 pixels on a side, or anything but a PNG, a JPEG or a WebP. Use a new path for a new picture: a path keeps its first one until a `file-delete` job. `paper` is a colour behind the picture, the same in light and dark. In a row's `media` the picture is as big as the `mediaSize` says. With `icon`, and anywhere else, it is as big as an emoji in the text, and a screen reader doesn't read one in an icon tile.
 
-The native control is `OuroPicture`. It looks in the `OuroPictures` you provide as `LocalOuroPictures`, which you tell of each file you save or delete. `OuroAppScreen` does that for you. Without one, every picture shows its emoji.
+The native control is `OuroPicture`. It looks in the `OuroPictures` you provide as `LocalOuroPictures`, which you tell of each file you save or delete (`saved`, `deleted`). `OuroAppScreen` does that for you. Without one, every picture shows its emoji.
 
 `Screen.Page` is a whole screen, so it is the root of its tree, or a tab's page: a bar with its `title`, and its children under it, which scroll. `fill` gives the bar a colour of your app's own, such as `#6b3f1d`, and what is on it is drawn black or white. `layout: "edge"` lets rows run from side to side. A `refreshable` page sends `refresh` when a person pulls it down, presses Ctrl-R or F5, or uses the action a screen reader finds on the title (named by `refreshLabel`). Its spinner turns until your app has answered, and for as long as you set `refreshing`. New rows above the one someone is reading don't move it.
 

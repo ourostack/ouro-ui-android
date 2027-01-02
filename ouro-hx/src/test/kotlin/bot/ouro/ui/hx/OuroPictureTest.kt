@@ -35,6 +35,7 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.zip.CRC32
 import kotlin.math.abs
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -66,13 +67,26 @@ internal object PictureFiles {
         drawRect(40f, 0f, 80f, 40f, Paint().apply { color = BLUE })
     }
 
-    /** A JPEG with EXIF data that turns it, and a whole small JPEG inside that. */
+    /** The colours of [turned]'s corners before it is turned: the top left, the top right, the bottom left and the bottom right. */
+    val corners = listOf(RED, BLUE, 0xFF00FF00.toInt(), 0xFF000000.toInt())
+
+    /** A JPEG of four colours with EXIF data that turns it, and a whole small JPEG inside that. */
     fun turned(orientation: Int): ByteArray {
-        val jpeg = halves(Bitmap.CompressFormat.JPEG)
+        val jpeg = bytes(Bitmap.CompressFormat.JPEG, 80, 40) {
+            corners.forEachIndexed { i, its -> drawRect(40f * (i % 2), 20f * (i / 2), 40f * (i % 2) + 40, 20f * (i / 2) + 20, Paint().apply { color = its }) }
+        }
         val small = bytes(Bitmap.CompressFormat.JPEG, 8, 8) { drawColor(BLUE) }
         val exif = "Exif\u0000\u0000MM\u0000*".toByteArray(Charsets.ISO_8859_1) +
             ByteBuffer.allocate(22).putInt(8).putShort(1).putShort(0x0112).putShort(3).putInt(1).putShort(orientation.toShort()).putShort(0).putInt(0).array() + small
         return jpeg.copyOf(2) + ByteBuffer.allocate(4).putShort(0xFFE1.toShort()).putShort((exif.size + 2).toShort()).array() + exif + jpeg.drop(2)
+    }
+
+    /** A small picture with a megabyte and more of something else in it. */
+    fun stuffed(): ByteArray {
+        val png = png()
+        val chunk = "teXt".toByteArray() + ByteArray(1_500_000)
+        val sum = CRC32().apply { update(chunk) }.value.toInt()
+        return png.copyOf(33) + ByteBuffer.allocate(4).putInt(1_500_000).array() + chunk + ByteBuffer.allocate(4).putInt(sum).array() + png.drop(33)
     }
 
     /** A sticker and a drawing, read already, and nothing under any other path. */
@@ -203,6 +217,18 @@ class OuroPictureTest {
         rule.waitUntil(10_000) { !near(pixel(at("sam")), red) }
         save(PictureFiles.png(blue))
         untilItShows(blue)
+
+        files["a.png"] = PictureFiles.png()
+        pictures.forget()
+        untilItShows(red)
+    }
+
+    @Test
+    fun a_small_picture_in_a_large_file_is_kept_without_the_rest() {
+        files["a.png"] = PictureFiles.stuffed()
+        screen { picture() }
+        untilItShows(red)
+        assertTrue(pictures.at("a.png").kept!!.bytes.size < 10_000)
     }
 
     @Test
@@ -255,13 +281,16 @@ class OuroPictureTest {
         var path by mutableStateOf("1")
         for (i in 1..8) files["$i"] = PictureFiles.turned(i) + byteArrayOf(0, 1, 2)
         draw { Box { OuroPicture("A drawing from Sam", path, "\uD83D\uDC40", Modifier.fillMaxSize()) } }
-        // Where red and blue come after each turn: from the left, or from the top.
+        // EXIF's own table: which corner of what is saved comes at the top left, the top right, the bottom left and the bottom right.
+        val turns = listOf("0123", "1032", "3210", "2301", "0213", "2031", "3120", "1302")
+        val box = Rect(0f, (891 - 411) / 2f, 411f, (891 + 411) / 2f)
         for (i in 1..8) {
             path = "$i"
-            val redFirst = i in listOf(1, 4, 5, 6)
-            val box = Rect(0f, (891 - 411) / 2f, 411f, (891 + 411) / 2f)
-            val (one, other) = if (i < 5) (0.1f to 0.5f) to (0.9f to 0.5f) else (0.5f to 0.1f) to (0.5f to 0.9f)
-            rule.waitUntil("orientation $i", 10_000) { near(pixel(box, one.first, one.second), if (redFirst) red else blue) && near(pixel(box, other.first, other.second), if (redFirst) blue else red) }
+            val (x, y) = if (i < 5) 0.1f to 0.35f else 0.35f to 0.1f
+            rule.waitUntil("orientation $i", 10_000) {
+                val drawn = listOf(pixel(box, x, y), pixel(box, 1 - x, y), pixel(box, x, 1 - y), pixel(box, 1 - x, 1 - y))
+                drawn.zip(turns[i - 1].map { PictureFiles.corners[it.digitToInt()] }).all { (one, other) -> near(one, other) }
+            }
         }
     }
 
