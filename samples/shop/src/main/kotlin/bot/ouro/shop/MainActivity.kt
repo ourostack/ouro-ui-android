@@ -122,8 +122,12 @@ class MainActivity : ComponentActivity() {
         if (intent.getBooleanExtra("photo", false) && (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
             window.decorView.postDelayed({
                 val picture = window.decorView.drawToBitmap()
-                File(filesDir, "photo.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
-            }, 3000)
+                // Under another name until it is whole: CI takes photo.png as soon as it is there.
+                val making = File(filesDir, "photo.part")
+                making.outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                making.renameTo(File(filesDir, "photo.png"))
+                // The agent's cards come from calls to another process, and nothing here says when the last one is there.
+            }, if (first == "agent") 3000 else 1500)
         }
         // CI moves TalkBack's focus the way a person's swipe does, by asking the view for accessibility focus on a node, and
         // presses a node the way a double tap does, by asking for its click.
