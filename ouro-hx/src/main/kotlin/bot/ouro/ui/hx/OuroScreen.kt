@@ -363,7 +363,10 @@ fun OuroScreenDrawing(
                         .then(if (fading) Modifier.graphicsLayer {}.drawWithContent { page.layer?.record { this@drawWithContent.drawContent() } } else Modifier)
                         .then(if (inUse) Modifier else Modifier.standsBack(it.root.id))
                         .then(if (fading || it.root.component == "Screen.Page") Modifier.pressedOnlyInUse(page) else Modifier),
-                ) { ScreenNode(it.root, null, context, it.arrived) }
+                ) {
+                    ScreenNode(it.root, null, context, it.arrived)
+                    ScreenQuestions(it.root, context)
+                }
             }
         }
     }
@@ -531,7 +534,7 @@ private class Showing(val node: ComposedNode, val exact: ComposedNode?, private 
 
 @Composable
 private fun ScreenNode(node: ComposedNode, within: ComposedNode?, ctx: ScreenContext, arrived: PageArrival? = null, centered: Boolean = false) {
-    // It takes no gap either, so nothing may be there.
+    // It takes no gap either, so nothing may be there. A question opens from ScreenQuestions.
     if (node.holdsNothing()) return
     val props = node.props
     // When it changes, everything in it is drawn again, so that a press from before keeps the tree it was made on.
@@ -669,8 +672,70 @@ private val LocalArrival = compositionLocalOf<HeadingArrival?> { null }
 private fun ComposedNode.levelOne(): ComposedNode? =
     if (component == "Heading" && (props["level"] as? Number)?.toDouble() == 1.0) this else children.firstNotNullOfOrNull { it.levelOne() }
 
-/** A centred group with nothing in it, or only others like it. */
-private fun ComposedNode.holdsNothing(): Boolean = component == "Screen.Centered" && children.all { it.holdsNothing() }
+/** What takes no space where it is: a question, which opens over the screen, and a centred group with nothing else in it. */
+private fun ComposedNode.holdsNothing(): Boolean = component == QUESTION || component == "Screen.Centered" && children.all { it.holdsNothing() }
+
+private const val QUESTION = "Screen.ConfirmDialog"
+
+/** A question, the outermost exact part it is in, and the ids of what else covers the screen and comes before it. */
+private class Question(val node: ComposedNode, val exact: ComposedNode?, val over: Set<String>)
+
+/** The questions to open. The last cover in a tree is the top one, so a question waits while one of the app's own comes after it. */
+private fun questionsIn(root: ComposedNode, ctx: ScreenContext): List<Question> {
+    val found = mutableListOf<Question>()
+    val covers = mutableSetOf<String>()
+    fun look(node: ComposedNode, within: ComposedNode?) {
+        // Each tab's page opens its own.
+        if (node.component == "Screen.TabView") return
+        val exact = ctx.exactFor(node, within)
+        if (node.component == QUESTION) {
+            found += Question(node, exact, covers.toSet())
+            covers += node.id
+        } else if (ctx.catalog?.components?.get(node.component)?.raw?.get("covers") == true) {
+            // One that waits hasn't a window yet, so those after it must open again once it does.
+            covers -= found.map { it.node.id }.toSet()
+            found.clear()
+            covers += node.id
+        }
+        for (child in node.children) look(child, exact)
+    }
+    look(root, null)
+    return found
+}
+
+/** The questions anywhere in [root], each in a window over the screen. They open from here, so that none takes space where it is in the tree. */
+@Composable
+private fun ScreenQuestions(root: ComposedNode, ctx: ScreenContext) {
+    val questions = remember(root, ctx) { questionsIn(root, ctx) }
+    for (question in questions) key(question.node.id) { ScreenQuestion(question, ctx) }
+}
+
+@Composable
+private fun ScreenQuestion(question: Question, ctx: ScreenContext) {
+    val node = question.node
+    val props = node.props
+    // What is in a window is drawn after the screen behind it, so a press can still be about the tree before.
+    val showing = remember(node, question.exact, ctx) { Showing(node, question.exact, ctx) }
+    val window = remember { object { var over = question.over; var number = 0 } }
+    // Android puts a new window on top, so this one opens again when something has come before it in the tree.
+    if (!window.over.containsAll(question.over)) window.number++
+    window.over = question.over
+    key(window.number) {
+        OuroConfirmWindow(
+            onConfirm = { ctx.send(node.id, "confirm", null, OuroPress.origin ?: OuroPressOrigin.Pointer, showing.tree) },
+            // Nothing says how somebody went back.
+            onClose = { ctx.send(node.id, "close", null, OuroPress.origin, showing.tree) },
+            title = props["title"] as String,
+            confirmLabel = props["confirmLabel"] as String,
+            modifier = Modifier.testTag("screen.${node.id}"),
+            description = (props["description"] as? String)?.ifEmpty { null },
+            cancelLabel = props["cancelLabel"] as? String ?: "Cancel",
+            tone = named(props["tone"], OuroTone.Primary),
+            busy = props["busy"] == true,
+            spoken = props["@label"] as? String,
+        )
+    }
+}
 
 private fun ComposedNode.find(id: String): ComposedNode? = if (this.id == id) this else children.firstNotNullOfOrNull { it.find(id) }
 
@@ -772,7 +837,10 @@ private fun ScreenTabView(node: ComposedNode, ctx: ScreenContext) {
                                 layout(placeable.width, placeable.height) { if (inUse) placeable.placeRelative(0, 0) }
                             },
                         propagateMinConstraints = true,
-                    ) { ScreenNode(kept.root, null, context) }
+                    ) {
+                        ScreenNode(kept.root, null, context)
+                        ScreenQuestions(kept.root, context)
+                    }
                 }
             }
         }
@@ -798,9 +866,9 @@ private fun ScreenItem(node: ComposedNode, exact: ComposedNode?, ctx: ScreenCont
     val props = node.props
     val title = props["title"] as String
     val description = props["description"] as? String
-    val media = node.children.firstOrNull { it.id == props["media"] }
+    val media = node.children.firstOrNull { it.id == props["media"] && !it.holdsNothing() }
     val after = (props["actions"] as? List<*>).orEmpty()
-    val actions = after.mapNotNull { id -> node.children.firstOrNull { it.id == id } }
+    val actions = after.mapNotNull { id -> node.children.firstOrNull { it.id == id && !it.holdsNothing() } }
     val content = node.children.filter { it !== media && it.id !in after && !it.holdsNothing() }
     val mediaSize = named(props["mediaSize"], OuroMediaSize.Sm)
     val kids: @Composable (List<ComposedNode>) -> Unit = { nodes ->
@@ -868,7 +936,7 @@ private fun undrawable(tree: Any?, parts: Map<String, ScreenPartRenderer>): List
     val problems = mutableListOf<TreeProblem>()
     fun look(node: ComposedNode, at: String) {
         val name = node.component
-        val drawn = name in parts || name in setOf("Screen.Button", "Screen.TextField", "Screen.Item", "Screen.Centered", "Screen.Picture", "Screen.Reaction", "Screen.ReactionRing", "Screen.Page", "Screen.TabView", "Screen.Tab") || (name in OuroComposed.COMPONENTS && name !in OuroComposed.INPUT_COMPONENTS)
+        val drawn = name in parts || name in setOf("Screen.Button", "Screen.TextField", "Screen.Item", "Screen.Centered", QUESTION, "Screen.Picture", "Screen.Reaction", "Screen.ReactionRing", "Screen.Page", "Screen.TabView", "Screen.Tab") || (name in OuroComposed.COMPONENTS && name !in OuroComposed.INPUT_COMPONENTS)
         if (!drawn) problems += TreeProblem("$at/component", if (name.startsWith("App.")) "$name has no app part renderer." else "$name has no screen renderer.")
         node.children.forEachIndexed { i, child -> look(child, "$at/children/$i") }
     }

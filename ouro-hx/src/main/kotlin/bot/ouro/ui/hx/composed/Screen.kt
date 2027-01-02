@@ -248,6 +248,26 @@ object OuroScreenRules {
         ),
     )
 
+    private val confirmDialog = mapOf(
+        "description" to "A question over the screen before something happens, with Cancel and one button that does it. It takes no space where it is in the tree, nor a gap or a line, and stays until a tree leaves it out.",
+        "namedBy" to "title",
+        "covers" to true,
+        "exact" to true,
+        "alsoSpoken" to listOf("confirmLabel", "cancelLabel"),
+        "props" to linkedMapOf(
+            "title" to screenProp("string", "The question, such as Delete recipe?", true),
+            "description" to screenProp("string", "A line under it. It is read out when the question opens and again when it changes, so it is also where to say that the action failed."),
+            "confirmLabel" to screenProp("string", "What the button does, such as Delete, and never OK.", true),
+            "cancelLabel" to screenProp("string", "The other button's words, when Cancel isn't right."),
+            "tone" to screenChoice("The colour role of the button that does it; destructive for what can't be undone.", "primary", "primary", "destructive"),
+            "busy" to screenProp("boolean", "What it started is still running: it keeps its width and can't be pressed again. Cancel still works."),
+        ),
+        "events" to linkedMapOf(
+            "confirm" to mapOf("description" to "A person said yes. Leave the question out of the next tree, or set busy until it is done."),
+            "close" to mapOf("description" to "A person said no, with Cancel, Escape or the system's back. It counts even when the question has changed since they saw it."),
+        ),
+    )
+
     private val page = mapOf(
         "description" to "A whole screen: a bar with its title, under it what it holds, which scrolls and can be refreshed, and a footer that stays at the bottom. It is the root of its tree.",
         "namedBy" to "title",
@@ -314,6 +334,7 @@ object OuroScreenRules {
         "Screen.Item" to item,
         "Screen.Centered" to centered,
         "Screen.Picture" to picture,
+        "Screen.ConfirmDialog" to confirmDialog,
         "Screen.Reaction" to reaction,
         "Screen.ReactionRing" to reactionRing,
         "Screen.Page" to page,
@@ -587,6 +608,7 @@ object OuroScreenRules {
             val props = obj(n["props"])!!
             if (props["disabled"] == true) return no("/id", "${json(id)} is disabled.")
             if (component == "Screen.Button" && props["busy"] == true) return no("/id", "${json(id)} is busy.")
+            if (component == "Screen.ConfirmDialog" && eventName == "confirm" && props["busy"] == true) return no("/id", "${json(id)} is busy.")
             if (component == "Screen.Item" && props["pressable"] != true) return no("/id", "${json(id)} isn't pressable.")
             if (component == "Screen.Page" && props["refreshable"] != true) return no("/id", "${json(id)} isn't refreshable.")
             if (component == "Screen.Page" && props["refreshing"] == true) return no("/id", "${json(id)} is refreshing.")
@@ -598,7 +620,9 @@ object OuroScreenRules {
             if (before.lastOrNull()?.get("component") != component) return no("/id", "${json(id)} wasn't on the screen the person acted on.")
             val now = path.firstOrNull(::exact)
             val then = before.firstOrNull(::exact)
-            if ((now != null || then != null) && !(now != null && then != null && sameToThem(catalog, now, then))) return no("/id", "${json((now ?: then)!!["id"])} changed after the person acted.")
+            // Saying no is safe whatever the question has become, and a no that did nothing would leave the person stuck in it.
+            val saidNo = component == "Screen.ConfirmDialog" && eventName == "close"
+            if (!saidNo && (now != null || then != null) && !(now != null && then != null && sameToThem(catalog, now, then))) return no("/id", "${json((now ?: then)!!["id"])} changed after the person acted.")
         }
         val value = if (e.containsKey("value")) obj(e["value"]) ?: return no("/value", "value is an object of the event's fields.") else emptyMap()
         val fields = fields(declared)
