@@ -50,7 +50,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  * throws [OuroJobFailed]. Each has 30 seconds, not counting [OuroAppJobScope.ask].
  * @param actions runs a declared action the brain asks for, given its id, its input and how the person's press arrived;
  * that is null when no press asked for it.
- * @param onProblem is told each fault, from any thread. Pass it to your error report.
+ * @param onProblem is told each fault, from any thread.
+ * @param crashReports tells your server when the app crashes or freezes, or its shared code stops. For a crash while the app
+ * starts, make this [OuroApp] in your `Application`'s `onCreate`. Give it to one [OuroApp] of your app.
  */
 class OuroApp(
     context: Context,
@@ -59,6 +61,7 @@ class OuroApp(
     jobs: Map<String, suspend OuroAppJobScope.(input: Any?) -> Any?> = emptyMap(),
     actions: (suspend (id: String, input: Any?, origin: OuroPressOrigin?) -> Any?)? = null,
     onProblem: (OuroAppProblem) -> Unit = {},
+    crashReports: OuroCrashReports? = null,
     brain: () -> OuroBrain,
 ) {
     internal class Setup(
@@ -79,6 +82,8 @@ class OuroApp(
 
     internal val setup = Setup(parts, jobs, actions, onProblem, brain)
     internal val host = StoreHost.of(context, store)
+
+    init { crashReports?.let(host::report) }
 
     /**
      * Gives the brain something from outside the app's screen, such as a push notification's data, a press on a widget or
@@ -338,10 +343,17 @@ internal class StoreHost private constructor(private val context: Context, priva
         }
     }
 
+    /** Sends what earlier crashes left, and listens for the next one. */
+    fun report(crashes: OuroCrashReports) {
+        val watch = CrashWatch.start(context, crashes) { openStore(context, store) } ?: return
+        scope.launch(Dispatchers.IO) { watch.sendWaiting() }
+    }
+
     private fun tell(setup: OuroApp.Setup, what: String, cause: Throwable?) {
         val found = OuroAppProblem(what, cause)
         Log.w("OuroApp", what, cause)
         if (showsProblems) problem.value = found
+        if (cause != null) CrashWatch.current?.handled(cause)
         setup.onProblem(found)
     }
 
