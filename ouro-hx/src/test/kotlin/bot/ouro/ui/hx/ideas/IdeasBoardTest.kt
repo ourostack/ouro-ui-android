@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -288,7 +289,7 @@ class IdeasBoardTest {
         rule.waitForIdle()
         rule.onNodeWithText(IdeasWords.shut).assertExists()
         rule.onNodeWithText("a timer").assertExists()
-        rule.onNodeWithText("Send").performClick()
+        rule.onNodeWithText("Send").assertIsNotEnabled().performClick()
         rule.waitForIdle()
         assertEquals(0, store.count("send"))
     }
