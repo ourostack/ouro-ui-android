@@ -35,7 +35,7 @@ class TabViewScreenCaseTest {
         val toast = ScreenPart(ComposedComponent("A notification.", emptyMap()), mapOf(
             "floats" to true, "events" to mapOf("action" to mapOf("description" to "Undo.")),
         ))
-        val c = catalog.copy(components = catalog.components + mapOf("Screen.Sheet" to cover, "Screen.ConfirmDialog" to cover, "Screen.Toast" to toast))
+        val c = catalog.copy(components = catalog.components + mapOf("Screen.Sheet" to cover, "Screen.Toast" to toast))
         val events = list("events").filter { hasTabs(screens[it["screen"]]) }
         assertEquals(14, events.size)
         for (event in events) assertEquals(

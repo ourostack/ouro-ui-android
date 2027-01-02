@@ -37,7 +37,7 @@ import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(qualifiers = "w411dp-h6000dp-xxhdpi")
+@Config(qualifiers = "w411dp-h7000dp-xxhdpi")
 class ClaimsTest {
     // Before the activity opens: a window opened as if by a finger has no focus to move.
     @get:Rule(order = 0)

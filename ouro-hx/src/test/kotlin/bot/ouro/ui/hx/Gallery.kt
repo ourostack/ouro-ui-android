@@ -237,6 +237,7 @@ fun Gallery(setting: Setting, only: String? = null, long: Boolean = false, reope
                 if (only == "confirm-dialog" || (only == null && overlays)) {
                     Column(Modifier.testTag("gallery-confirm-dialog"), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         OuroConfirmPanel(if (long) LONG else "Delete recipe?", if (long) LONG else "This can't be undone.", "Delete", "Cancel", OuroTone.Destructive, false, {}, {}, Modifier.testTag("confirm-dialog-case-delete-recipe"))
+                        OuroConfirmPanel(if (long) LONG else "Delete recipe?", null, "Delete", "Cancel", OuroTone.Destructive, true, {}, {}, Modifier.testTag("confirm-dialog-case-deleting"))
                         OuroConfirmPanel("Share shopping list", "Share your list with this person? They will be able to see it and change it.", "Share", "Cancel", OuroTone.Primary, false, {}, {}, Modifier.testTag("confirm-dialog-case-consequential-action"))
                     }
                 }

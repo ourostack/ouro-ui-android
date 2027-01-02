@@ -35,6 +35,7 @@ const MAP = {
   "vendor/core/tab-view.screens.cases.json": "standard/hx/composed/screens/screens.cases.json",
   "vendor/core/centered.screens.cases.json": "standard/hx/composed/screens/screens.cases.json",
   "vendor/core/picture.screens.cases.json": "standard/hx/composed/screens/screens.cases.json",
+  "vendor/core/confirm-dialog.screens.cases.json": "standard/hx/composed/screens/screens.cases.json",
   "vendor/core/text-field.screens.cases.json": "standard/hx/composed/screens/screens.cases.json",
   "vendor/core/ouro-mcp-app.mts": "dist/composed/ouro-mcp-app.mts",
   "vendor/core/ouro-a2ui.mts": "dist/a2ui/ouro-a2ui.mts",

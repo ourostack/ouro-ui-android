@@ -28,7 +28,7 @@ class PageScreenCaseTest {
     fun every_released_page_tree_and_event_case() {
         // Tabs have their own pinned cases; the rest need more and show (#280), two pages (#305), sheets and toasts.
         val trees = list("trees").filter { holdsPage(it["tree"]) && kitHas(it["tree"]) }
-        assertEquals(11, trees.size)
+        assertEquals(14, trees.size)
         val good = list("trees").filter { expected(it["problems"]).isEmpty() }.map { it["tree"] }
         for (c in trees) {
             assertEquals(c["why"] as String, expected(c["problems"]), OuroScreenRules.screenTreeProblems(catalog, c["tree"]))
@@ -36,7 +36,7 @@ class PageScreenCaseTest {
         }
         val screens = cases["screens"] as Map<*, *>
         val events = list("events").filter { holdsPage(screens[it["screen"]]) && kitHas(screens[it["screen"]]) && kitHas(screens[it["drawn"]]) }
-        assertEquals(3, events.size)
+        assertEquals(14, events.size)
         for (c in events) assertEquals(c["why"] as String, expected(c["problems"]), OuroScreenRules.screenEventProblems(catalog, screens[c["screen"]], c["event"], screens[c["drawn"] ?: c["screen"]]))
     }
 

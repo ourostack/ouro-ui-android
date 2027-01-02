@@ -14,7 +14,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
+import bot.ouro.ui.hx.composed.ComposedNode
+import bot.ouro.ui.hx.composed.OuroScreenRules
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.github.takahirom.roborazzi.captureScreenRoboImage
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -22,6 +26,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
+@OptIn(ExperimentalRoborazziApi::class)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "w411dp-h6000dp-xxhdpi")
@@ -109,6 +114,36 @@ class SnapshotTest {
             setting = s
             rule.waitForIdle()
             runCatching { rule.onNodeWithTag("gallery-screen").captureRoboImage("src/test/snapshots/screen-${s.id}.png") }.onFailure { wrong += it }
+        }
+        failWith(wrong)
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xxhdpi")
+    fun a_question_over_a_page_at_rest_and_busy() = questionOverAPage(LIGHT, DARK)
+
+    /** A window of its own takes its text size from the device, not from the page under it, so the device is set here. */
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-xxhdpi", fontScale = 2f)
+    fun a_question_over_a_page_in_the_largest_text() = questionOverAPage(TEXT_200)
+
+    private fun questionOverAPage(vararg settings: Setting) {
+        var setting by mutableStateOf(settings.first())
+        var busy by mutableStateOf(false)
+        val catalog = OuroScreenRules.screenCatalog()
+        val rows = listOf("Lemon orzo", "Tomato soup", "Plum cake").map { ComposedNode(it, "Screen.Item", mapOf("title" to it, "description" to "Saved last week"), emptyList()) }
+        val wrong = mutableListOf<Throwable>()
+        rule.setContent {
+            OuroTheme(setting.theme, dark = setting.dark, increasedContrast = setting.increasedContrast, reduceMotion = true) {
+                val question = ComposedNode("sure", "Screen.ConfirmDialog", mapOf("title" to "Delete recipe?", "description" to "This can't be undone.", "confirmLabel" to "Delete", "tone" to "destructive", "busy" to busy), emptyList())
+                OuroScreen(catalog, ComposedNode("recipes", "Screen.Page", mapOf("title" to "Recipes"), rows + question), onEvent = {})
+            }
+        }
+        for ((name, now) in listOf("screen-confirm-dialog" to false, "screen-confirm-dialog-busy" to true)) for (s in settings) {
+            busy = now
+            setting = s
+            rule.waitForIdle()
+            runCatching { captureScreenRoboImage("src/test/snapshots/$name-${s.id}.png") }.onFailure { wrong += it }
         }
         failWith(wrong)
     }

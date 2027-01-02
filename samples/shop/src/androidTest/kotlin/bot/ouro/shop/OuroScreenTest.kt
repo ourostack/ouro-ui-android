@@ -170,6 +170,75 @@ class OuroScreenTest {
     }
 
     @Test
+    fun a_question_is_answered_by_touch_keyboard_and_android_accessibility_and_once_while_busy() {
+        val calls = CopyOnWriteArrayList<Map<String, Any?>>()
+        lateinit var inputMode: InputModeManager
+        val opener = button("delete", "Delete this recipe")
+        fun asking(busy: Boolean) = ComposedNode("recipes", "Screen.Page", mapOf("title" to "Recipes"), listOf(
+            opener, ComposedNode("sure", "Screen.ConfirmDialog", mapOf("title" to "Delete recipe?", "confirmLabel" to "Delete", "tone" to "destructive", "busy" to busy), emptyList()),
+        ))
+        val plain = ComposedNode("recipes", "Screen.Page", mapOf("title" to "Recipes"), listOf(opener))
+        val tree = mutableStateOf(plain)
+        compose.setContent {
+            inputMode = LocalInputModeManager.current
+            OuroTheme {
+                OuroScreen(catalog, tree.value, onEvent = {
+                    calls += it.message
+                    when (it.name) { "press" -> tree.value = asking(false); "close" -> tree.value = plain }
+                })
+            }
+        }
+        val trigger = compose.onNodeWithTag("screen.delete")
+        fun answered(count: Int) { await { calls.size == count }; compose.waitForIdle() }
+
+        trigger.performTouchInput { click() }
+        answered(1)
+        compose.onNodeWithTag("confirm-dialog.confirm").performTouchInput { click() }
+        answered(2)
+        compose.onNodeWithTag("confirm-dialog.cancel").performTouchInput { click() }
+        answered(3)
+        compose.onNodeWithTag("screen.sure").assertDoesNotExist()
+
+        compose.runOnIdle { inputMode.requestInputMode(InputMode.Keyboard) }
+        trigger.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+        trigger.performKeyInput { pressKey(Key.Enter) }
+        answered(4)
+        compose.onNodeWithTag("confirm-dialog.cancel").assertIsFocused().performKeyInput { pressKey(Key.Tab) }
+        compose.onNodeWithTag("confirm-dialog.confirm").assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+        answered(5)
+        compose.runOnIdle { tree.value = asking(true) }
+        compose.onNodeWithTag("confirm-dialog.confirm").assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+        compose.onNodeWithTag("confirm-dialog.confirm").performTouchInput { click() }
+        compose.waitForIdle()
+        assertEquals("a second yes does nothing while it is busy", 5, calls.size)
+        compose.onNodeWithTag("confirm-dialog.confirm").performKeyInput { pressKey(Key.Escape) }
+        answered(6)
+        trigger.assertIsFocused()
+
+        assertTrue(pollAccessibilityButton("Delete this recipe").performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        answered(7)
+        assertTrue(pollAccessibilityButton("Delete").performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        answered(8)
+        assertTrue(pollAccessibilityButton("Cancel").performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        answered(9)
+
+        trigger.performSemanticsAction(SemanticsActions.OnClick)
+        answered(10)
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        answered(11)
+        compose.onNodeWithTag("screen.sure").assertDoesNotExist()
+
+        assertEquals(
+            listOf("press", "confirm", "close", "press", "confirm", "close", "press", "confirm", "close", "press", "close"),
+            calls.map { it["event"] },
+        )
+        assertEquals(
+            listOf("pointer", "pointer", "pointer", "keyboard", "keyboard", "keyboard") + List(4) { "assistive-technology" } + listOf(null),
+            calls.map { it["origin"] },
+        )
+    }
+
+    @Test
     fun a_page_is_refreshed_once_by_a_pull_a_key_and_an_accessibility_action() {
         val calls = CopyOnWriteArrayList<Map<String, Any?>>()
         val page = ComposedNode("today", "Screen.Page", mapOf("title" to "Today", "refreshable" to true, "refreshLabel" to "Look for new ones"), listOf(ComposedNode("maya", "Screen.Item", mapOf("title" to "Maya"), emptyList())))

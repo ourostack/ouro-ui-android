@@ -91,7 +91,7 @@ fun OuroUpdateSurface(update: OuroUpdate, modifier: Modifier = Modifier, present
 
 /** [line] for a moment after it changes, and "" otherwise. What a screen opens with is read there, and a rotation changes nothing. */
 @Composable
-private fun changeToSay(line: String): String {
+internal fun changeToSay(line: String): String {
     var said by remember { mutableStateOf("") }
     var last by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(line) {

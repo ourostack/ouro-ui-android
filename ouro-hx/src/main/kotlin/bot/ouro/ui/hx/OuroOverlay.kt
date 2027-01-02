@@ -2,6 +2,8 @@
 // modal window that holds it, and the entrance. Nothing here is public; the three components are.
 package bot.ouro.ui.hx
 
+import android.app.Dialog as AndroidDialog
+import android.view.KeyEvent as AndroidKeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
@@ -66,6 +68,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.dismiss
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.isTraversalGroup
@@ -86,6 +89,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.zIndex
+import bot.ouro.ui.actions.OuroPressOrigin
 import bot.ouro.ui.hx.tokens.OuroTokens
 import kotlinx.coroutines.delay
 
@@ -99,7 +103,7 @@ enum class OuroSide { Top, Bottom, Left, Right }
  * The panel every overlay draws: its words, a Close button when [closeLabel] is set, its [content] and its [footer]. Close
  * is drawn beside the words (under them in large text) and comes last for the keyboard and TalkBack, as in core's specs.
  * As it opens in its own window, TalkBack says the title and then the description. [onDismiss] is TalkBack's own dismiss,
- * which means what Escape does: "never mind", not a press on Close.
+ * which means what Escape does: "never mind", not a press on Close. [spoken] is what a screen reader says for the title.
  */
 @Composable
 internal fun OuroPanel(
@@ -115,6 +119,7 @@ internal fun OuroPanel(
     scroll: ScrollState? = null,
     footer: (@Composable () -> Unit)? = null,
     content: (@Composable () -> Unit)? = null,
+    spoken: String? = null,
 ) {
     val look = Ouro.look
     val c = look.colors
@@ -129,7 +134,7 @@ internal fun OuroPanel(
     CompositionLocalProvider(LocalOuroSurface provides surface, LocalOuroContentColor provides titleColor, LocalPageColumn provides null) {
         val words: @Composable () -> Unit = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (!hideTitle) BasicText(title, Modifier.semantics { heading() }, style = TextStyle(color = titleColor, fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold))
+                if (!hideTitle) BasicText(title, Modifier.semantics { heading(); if (spoken != null) contentDescription = spoken }, style = TextStyle(color = titleColor, fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold))
                 if (description != null) BasicText(description, style = TextStyle(color = descriptionColor, fontSize = 14.sp, lineHeight = 20.sp))
             }
         }
@@ -150,8 +155,8 @@ internal fun OuroPanel(
             modifier = modifier
                 .semantics {
                     isTraversalGroup = true
-                    paneTitle = title
-                    dismiss(closeLabel) { onDismiss(); true }
+                    paneTitle = spoken ?: title
+                    dismiss(closeLabel) { OuroPress.by(OuroPressOrigin.AssistiveTechnology, onDismiss); true }
                     ouroReport = report(
                         "kind" to kind,
                         "title" to OuroColor.hex(titleColor),
@@ -231,6 +236,7 @@ internal fun OuroModalWindow(onEscape: () -> Unit, onOutside: (() -> Unit)?, ali
     ) {
         val view = LocalView.current
         SideEffect { (view.parent as? DialogWindowProvider)?.window?.setDimAmount(0f) }
+        EscapeWithNoFocus(onEscape)
         TitleSaidFirst()
         val enter = rememberEnter()
         val inside = LocalView.current
@@ -278,9 +284,25 @@ private class NoEventForWindowFocus(private val view: View) : ViewTreeObserver.O
     }
 }
 
+/** Escape in this window calls [onEscape] when nothing in it has focus, as after it opened by touch: no key reaches its content then. */
+@Composable
+private fun EscapeWithNoFocus(onEscape: () -> Unit) {
+    val escape by rememberUpdatedState(onEscape)
+    val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+    DisposableEffect(window) {
+        val dialog = window?.callback as? AndroidDialog
+        dialog?.setOnKeyListener { _, code, event ->
+            val pressed = code == AndroidKeyEvent.KEYCODE_ESCAPE && event.action == AndroidKeyEvent.ACTION_DOWN
+            if (pressed && event.repeatCount == 0) OuroPress.by(OuroPressOrigin.Keyboard) { escape() }
+            pressed
+        }
+        onDispose { dialog?.setOnKeyListener(null) }
+    }
+}
+
 /** Escape in what this holds calls [onEscape]. */
 internal fun Modifier.closesOnEscape(onEscape: () -> Unit): Modifier = onPreviewKeyEvent { e ->
-    (e.type == KeyEventType.KeyDown && e.key == Key.Escape).also { if (it) onEscape() }
+    (e.type == KeyEventType.KeyDown && e.key == Key.Escape).also { if (it) OuroPress.by(OuroPressOrigin.Keyboard, onEscape) }
 }
 
 /**

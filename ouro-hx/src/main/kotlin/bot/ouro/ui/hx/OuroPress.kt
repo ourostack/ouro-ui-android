@@ -34,7 +34,7 @@ import bot.ouro.ui.actions.OuroPressOrigin
 object OuroPress {
     /**
      * The origin of the press whose callback is running: an [OuroButton]'s, a pressable [OuroItem]'s, an [OuroSwitch]'s, an
-     * [OuroSwipeAction]'s, or a dialog's button. Null at any other time and in other components' callbacks, where nothing
+     * [OuroSwipeAction]'s, or a dialog's button, Escape in a dialog or a screen reader's dismiss. Null at any other time and in other components' callbacks, where nothing
      * says how the press arrived.
      */
     var origin: OuroPressOrigin? = null

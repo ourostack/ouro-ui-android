@@ -83,7 +83,7 @@ private fun DrawOverlay(c: SpecCase, open: Boolean, sheetModifier: Modifier, onC
     when (c.kind) {
         "dialog" -> OuroDialog(open, { onClose() }, title, hideTitle = c.props.optBoolean("hideTitle"), description = c.text("description"), closeLabel = c.text("closeLabel") ?: "Close", footer = footer, content = content)
         "sheet" -> OuroSheet(open, { onClose() }, title, modifier = sheetModifier, side = if (c.text("side") == "right") OuroSide.Right else OuroSide.Bottom, modal = !c.beside, footer = footer, content = content)
-        else -> OuroConfirmDialog(open, onConfirm = onClose, onClose = onClose, title = title, confirmLabel = c.props.getString("confirmLabel"), description = c.text("description"), tone = if (c.text("tone") == "destructive") OuroTone.Destructive else OuroTone.Primary)
+        else -> OuroConfirmDialog(open, onConfirm = onClose, onClose = onClose, title = title, confirmLabel = c.props.getString("confirmLabel"), description = c.text("description"), cancelLabel = c.text("cancelLabel") ?: "Cancel", tone = if (c.text("tone") == "destructive") OuroTone.Destructive else OuroTone.Primary, busy = c.props.optBoolean("busy"))
     }
 }
 
