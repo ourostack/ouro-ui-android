@@ -16,8 +16,8 @@
     },
     "vendor/core/ouro-screen.mts": {
       "from": "src/screen.mts",
-      "sha256": "f453f5cdff7c2d699d70c4d3557d1b4a7af0692b958293cbdc929de70de9c437",
-      "coreTag": "v1.18.42"
+      "sha256": "4a7806025ade20afac75e6cac49a779900d30f65d98248e9fb32fbf82e1d2fb6",
+      "coreTag": "v1.18.43"
     },
     "vendor/core/screens.cases.json": {
       "from": "standard/hx/composed/screens/screens.cases.json",
@@ -379,6 +379,16 @@
       "from": "dist/hx/components/page.spec.json",
       "sha256": "35d2bf9fafca6bc3050bdaa8b65e769e74c675c6f3d6274c88db60f8fd1fac82",
       "coreTag": "v1.18.42"
+    },
+    "vendor/core/centered.screens.cases.json": {
+      "from": "standard/hx/composed/screens/screens.cases.json",
+      "sha256": "e3e459ed52dcd1fbb75a2f29af68550c11d770d7dcd939ddcfd3c83f16b9a385",
+      "coreTag": "v1.18.43"
+    },
+    "vendor/core/components/centered.spec.json": {
+      "from": "dist/hx/components/centered.spec.json",
+      "sha256": "51c919d573e9c70e3b4ab420c030ff7ceb06e3f566c9ae6a65f52ac79010bbc2",
+      "coreTag": "v1.18.43"
     }
   }
 }

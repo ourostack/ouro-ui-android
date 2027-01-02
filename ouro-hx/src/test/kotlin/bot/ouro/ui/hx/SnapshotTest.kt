@@ -146,6 +146,22 @@ class SnapshotTest {
     }
 
     @Test
+    @Config(qualifiers = "w411dp-h891dp-xxhdpi")
+    fun a_page_that_opens_with_everything_in_the_middle() {
+        var setting by mutableStateOf(LIGHT)
+        var rtl by mutableStateOf(false)
+        val wrong = mutableListOf<Throwable>()
+        rule.setContent { Box(Modifier.testTag("page-gallery")) { PageCenteredGallery(setting, rtl) } }
+        for ((name, s) in listOf(LIGHT, DARK, CONTRAST, CONTRAST_DARK, TEXT_200).map { it.id to it } + ("rtl" to LIGHT)) {
+            rtl = name == "rtl"
+            setting = s
+            rule.waitForIdle()
+            runCatching { rule.onNodeWithTag("page-gallery").captureRoboImage("src/test/snapshots/page-centered-$name.png") }.onFailure { wrong += it }
+        }
+        failWith(wrong)
+    }
+
+    @Test
     fun an_app_screens_fields_in_light_dark_contrast_and_large_text() {
         var setting by mutableStateOf(LIGHT)
         val wrong = mutableListOf<Throwable>()

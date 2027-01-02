@@ -519,14 +519,16 @@ private class Showing(val node: ComposedNode, val exact: ComposedNode?, private 
 }
 
 @Composable
-private fun ScreenNode(node: ComposedNode, within: ComposedNode?, ctx: ScreenContext, arrived: PageArrival? = null) {
+private fun ScreenNode(node: ComposedNode, within: ComposedNode?, ctx: ScreenContext, arrived: PageArrival? = null, centered: Boolean = false) {
+    // It takes no gap either, so nothing may be there.
+    if (node.holdsNothing()) return
     val props = node.props
     // When it changes, everything in it is drawn again, so that a press from before keeps the tree it was made on.
     val exact = ctx.exactFor(node, within)
-    val drawn: @Composable () -> Unit = { for (child in node.children) key(child.id) { ScreenNode(child, exact, ctx) } }
+    val drawn: @Composable () -> Unit = { for (child in node.children) key(child.id) { ScreenNode(child, exact, ctx, centered = node.component == "Screen.Centered") } }
     val column = LocalPageColumn.current
-    // A page's column goes on through the vertical stacks in it, and nothing else in it reaches the page's sides.
-    val children: @Composable () -> Unit = if (column == null || node.component == "Stack" && props["direction"] != "horizontal") drawn else ({ CompositionLocalProvider(LocalPageColumn provides null, content = drawn) })
+    // A page's column goes on through the vertical stacks and the centred groups in it, and nothing else in it reaches the page's sides.
+    val children: @Composable () -> Unit = if (column == null || node.component == "Screen.Centered" || node.component == "Stack" && props["direction"] != "horizontal") drawn else ({ CompositionLocalProvider(LocalPageColumn provides null, content = drawn) })
     val own = ctx.parts[node.component]
     when {
         own != null -> {
@@ -544,6 +546,7 @@ private fun ScreenNode(node: ComposedNode, within: ComposedNode?, ctx: ScreenCon
         }
         node.component == "Screen.Page" -> ScreenPage(node, exact, ctx, arrived)
         node.component == "Screen.TextField" -> ScreenTextField(node, ctx)
+        node.component == "Screen.Centered" -> OuroCentered(Modifier.testTag("screen.${node.id}"), gap = GAPS[props["gap"]] ?: 16.dp, content = children)
         node.component == "Screen.Item" -> ScreenItem(node, exact, ctx)
         node.component == "Screen.ReactionRing" -> {
             val middle = node.children.firstOrNull { it.id == props["centre"] }
@@ -587,9 +590,9 @@ private fun ScreenNode(node: ComposedNode, within: ComposedNode?, ctx: ScreenCon
             (if (node.children.isEmpty()) Modifier.pageRow(node.id) else Modifier)
                 .testTag("screen.${node.id}")
                 .then(if (node.component == "Heading") Modifier.focusOnArrival(LocalArrival.current?.takeIf { it.id == node.id }?.arrived) else Modifier)
-                .then(if (column != null && node.component == "Card") Modifier.fillMaxWidth() else Modifier)
+                .then(if (column != null && node.component == "Card" || centered && node.component !in OWN_WIDTH) Modifier.fillMaxWidth() else Modifier)
                 .then(if (LocalInRow.current && node.component in SAYS) OwnStop else Modifier),
-            ctx.image, children,
+            ctx.image, centered, children,
         )
     }
 }
@@ -642,6 +645,8 @@ private fun ScreenTextField(node: ComposedNode, ctx: ScreenContext) {
 /** Whether this is drawn inside a row, where words with no node of their own would be read as one. */
 private val LocalInRow = staticCompositionLocalOf { false }
 private val SAYS = setOf("Text", "Heading", "Badge", "Image")
+/** What is as wide as its words in a centred group. The rest fills it, so that what it holds starts where it would anywhere else. */
+private val OWN_WIDTH = setOf("Text", "Heading", "Badge")
 private val OwnStop = Modifier.semantics(mergeDescendants = true) {}
 
 /** That the heading [id] takes the focus for [arrived], on a page with no bar. */
@@ -650,6 +655,9 @@ private val LocalArrival = compositionLocalOf<HeadingArrival?> { null }
 
 private fun ComposedNode.levelOne(): ComposedNode? =
     if (component == "Heading" && (props["level"] as? Number)?.toDouble() == 1.0) this else children.firstNotNullOfOrNull { it.levelOne() }
+
+/** A centred group with nothing in it, or only others like it. */
+private fun ComposedNode.holdsNothing(): Boolean = component == "Screen.Centered" && children.all { it.holdsNothing() }
 
 private fun ComposedNode.find(id: String): ComposedNode? = if (this.id == id) this else children.firstNotNullOfOrNull { it.find(id) }
 
@@ -752,7 +760,7 @@ private fun undrawable(tree: Any?, parts: Map<String, ScreenPartRenderer>): List
     val problems = mutableListOf<TreeProblem>()
     fun look(node: ComposedNode, at: String) {
         val name = node.component
-        val drawn = name in parts || name in setOf("Screen.Button", "Screen.TextField", "Screen.Item", "Screen.Reaction", "Screen.ReactionRing", "Screen.Page") || (name in OuroComposed.COMPONENTS && name !in OuroComposed.INPUT_COMPONENTS)
+        val drawn = name in parts || name in setOf("Screen.Button", "Screen.TextField", "Screen.Item", "Screen.Centered", "Screen.Reaction", "Screen.ReactionRing", "Screen.Page") || (name in OuroComposed.COMPONENTS && name !in OuroComposed.INPUT_COMPONENTS)
         if (!drawn) problems += TreeProblem("$at/component", if (name.startsWith("App.")) "$name has no app part renderer." else "$name has no screen renderer.")
         node.children.forEachIndexed { i, child -> look(child, "$at/children/$i") }
     }

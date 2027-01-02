@@ -23,11 +23,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import bot.ouro.ui.hx.composed.ComposedCatalog
@@ -531,6 +536,40 @@ fun PageFooterGallery(setting: Setting, bare: Boolean) {
             else (1..14).map { node("r$it", "Screen.Item", "title" to "Flavour $it", "description" to "A scoop or two") }
             val props = mapOf("title" to if (bare) "Reminders" else "Flavours", "hideTitle" to bare, "footer" to footer.map { it.id })
             OuroScreen(OuroScreenRules.screenCatalog(), ComposedNode("page", "Screen.Page", props, rest + footer), onEvent = {})
+        }
+    }
+}
+
+private val ART = OuroScreenRules.screenCatalog(
+    mapOf("App.Art" to mapOf("description" to "The app's own picture.", "namedBy" to "label", "props" to mapOf("label" to mapOf("description" to "What it shows.", "required" to true, "type" to mapOf("kind" to "string"))))),
+)
+
+/** The page an app opens with: a picture, a title on two lines, words and a button in the middle, and a card and a line under them that aren't. */
+@Composable
+fun PageCenteredGallery(setting: Setting, rtl: Boolean) {
+    val density = LocalDensity.current
+    OuroTheme(setting.theme, dark = setting.dark, increasedContrast = setting.increasedContrast, reduceMotion = setting.reduceMotion) {
+        CompositionLocalProvider(LocalDensity provides Density(density.density, setting.fontScale), LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+            fun words(english: String, arabic: String) = if (rtl) arabic else english
+            fun node(id: String, component: String, props: Map<String, Any?>, vararg children: ComposedNode) = ComposedNode(id, component, props, children.toList())
+            val art: Map<String, ScreenPartRenderer> = remember {
+                mapOf("App.Art" to {
+                    Box(Modifier.size(120.dp).background(Ouro.look.colors.muted, CircleShape).semantics { contentDescription = props["label"] as String }, Alignment.Center) { BasicText("\uD83C\uDF4B", style = TextStyle(fontSize = 48.sp)) }
+                })
+            }
+            val tree = node(
+                "welcome", "Screen.Page", mapOf("title" to words("Welcome", "أهلاً بك"), "hideTitle" to true),
+                node(
+                    "intro", "Screen.Centered", emptyMap(),
+                    node("art", "App.Art", mapOf("label" to words("A lemon", "ليمونة"))),
+                    node("title", "Heading", mapOf("text" to words("How would you like to be reminded to cook dinner?", "كيف تحب أن نذكرك بتحضير العشاء كل يوم في البيت؟"), "level" to 1)),
+                    node("words", "Text", mapOf("text" to words("You can change this later in Settings, as often as you like.", "يمكنك تغيير هذا لاحقاً من الإعدادات، كلما أردت ذلك."))),
+                    node("later", "Screen.Button", mapOf("label" to words("Not now", "ليس الآن"), "variant" to "plain")),
+                ),
+                node("card", "Card", emptyMap(), node("why", "Text", mapOf("text" to words("Most people like the evening.", "يفضل معظم الناس المساء.")))),
+                node("note", "Text", mapOf("text" to words("It takes a minute.", "يستغرق الأمر دقيقة."), "tone" to "muted")),
+            )
+            OuroScreen(ART, tree, art, onEvent = {})
         }
     }
 }
