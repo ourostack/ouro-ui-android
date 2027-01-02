@@ -214,10 +214,16 @@ jobs:
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
       - name: Build the app and its tests before the emulator starts
+        # Meanwhile, what the emulator and the film need is downloaded: one after the other, this took minutes. Gradle's daemon
+        # stays for tools/emulator.sh. If the SDK download fails, the emulator's action tries it again.
         run: |
-          ./gradlew --no-daemon :samples:shop:assembleDebug :samples:shop:assembleDebugAndroidTest :samples:list:assembleDebug :samples:list:assembleDebugAndroidTest :ouro-app:assembleDebugAndroidTest :ouro-feel:assembleDebugAndroidTest
+          flock -o "$RUNNER_TEMP/ffmpeg.lock" sh -c 'sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg' > "$RUNNER_TEMP/ffmpeg.log" 2>&1 &
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install emulator 'system-images;android-37.0;google_atd;x86_64' > "$RUNNER_TEMP/sdk.log" 2>&1 < /dev/null &
+          sdk=$!
+          ./gradlew --parallel :samples:shop:assembleDebug :samples:shop:assembleDebugAndroidTest :samples:list:assembleDebug :samples:list:assembleDebugAndroidTest :ouro-app:assembleDebugAndroidTest :ouro-feel:assembleDebugAndroidTest
           mkdir -p "$EV"
           unzip -l samples/shop/build/outputs/apk/debug/shop-debug.apk | grep -iE "app_function|\.xsd" | tee "$EV/apk-appfunction-files.txt"
+          wait "$sdk" || { echo "::warning::the SDK download failed"; tail -5 "$RUNNER_TEMP/sdk.log"; }
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           # The action names the SDK platform after api-level and has no android-37 package, so the image is set apart.

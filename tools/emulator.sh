@@ -14,7 +14,8 @@ for _ in $(seq 1 60); do
 done
 sleep 20
 
-./gradlew --no-daemon --continue :samples:shop:connectedDebugAndroidTest :ouro-app:connectedDebugAndroidTest :samples:list:connectedDebugAndroidTest :ouro-feel:connectedDebugAndroidTest
+# One module at a time: they share the one emulator.
+./gradlew --no-parallel --continue :samples:shop:connectedDebugAndroidTest :ouro-app:connectedDebugAndroidTest :samples:list:connectedDebugAndroidTest :ouro-feel:connectedDebugAndroidTest
 code=$?
 cp -r samples/shop/build/outputs/androidTest-results "$EV/" 2>/dev/null || true
 cp -r samples/shop/build/reports/androidTests "$EV/" 2>/dev/null || true
@@ -51,7 +52,11 @@ shot() {
   adb shell am force-stop bot.ouro.shop
   adb shell run-as bot.ouro.shop rm -f files/photo.png
   adb shell am start -W -n bot.ouro.shop/.MainActivity --ez photo true "$@" > /dev/null
-  sleep 6
+  # The app puts the picture there whole, once it is drawn.
+  for _ in $(seq 1 60); do
+    adb shell run-as bot.ouro.shop ls files/photo.png > /dev/null 2>&1 && break
+    sleep 0.25
+  done
   # The app draws its own window: the host has no screenshot of the test image, and screencap aborts in it.
   adb exec-out run-as bot.ouro.shop cat files/photo.png > "$EV/$name.png"
   [ "$(head -c 4 "$EV/$name.png" | tail -c 3)" = "PNG" ] || echo "::warning::no picture of $name"
@@ -72,6 +77,8 @@ shot gallery-large-text --es screen gallery --ez dark false --ez contrast false
 adb shell settings put system font_scale 1.0
 # RingFilmTest saves what the app drew on each frame, as real touches turned the ring: screenrecord can't film the test image.
 film=$(find samples/shop/build/outputs/connected_android_test_additional_output -name ring-film.txt | head -1)
+# CI has been installing ffmpeg since before the emulator started; this waits for that to end.
+[ -z "${RUNNER_TEMP:-}" ] || flock "$RUNNER_TEMP/ffmpeg.lock" true
 command -v ffmpeg > /dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null; }
 if [ -n "$film" ] && ffmpeg -hide_banner -loglevel error -y -f concat -safe 0 -i "$film" -vf "fps=60,pad=ceil(iw/2)*2:ceil(ih/2)*2" -c:v libx264 -pix_fmt yuv420p "$EV/ring.mp4"; then
   cp "$film" "$EV/ring-film.txt"
