@@ -97,6 +97,7 @@ fun OuroTable(
     val text = OuroColor.readable(c.foreground, surface, look.textContrast)
     val quiet = OuroColor.readable(c.mutedForeground, surface, look.textContrast)
     val stripe = c.muted
+    val onFill = LocalOuroOnFill.current != null
     val onStripe = OuroColor.readable(c.foreground, stripe, look.textContrast)
     val scroll = rememberScrollState()
     val rowHeight: Dp = if (dense) 32.dp else 40.dp
@@ -145,7 +146,7 @@ fun OuroTable(
                 } else {
                     rows.forEachIndexed { r, cells ->
                         val shaded = striped && r % 2 == 1
-                        TableRow(cells, r, colW, if (shaded) onStripe else text, if (shaded) stripe else null, rowHeight, onRowPress)
+                        TableRow(cells, r, colW, if (shaded) onStripe else text, if (shaded && !onFill) stripe else null, rowHeight, onRowPress)
                     }
                 }
             }

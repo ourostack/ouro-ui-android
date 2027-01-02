@@ -219,6 +219,37 @@ class OuroItemFillTest {
     }
 
     @Test
+    fun a_field_under_a_pointer_has_an_edge() {
+        show { OuroItem("Maya", fill = GREEN, content = {
+            for (kind in OuroTextFieldVariant.entries) OuroTextField("Note", "", {}, Modifier.testTag(kind.name), hideLabel = true, variant = kind)
+        }) }
+        for (kind in OuroTextFieldVariant.entries) {
+            rule.onNodeWithTag(kind.name).performMouseInput { moveTo(center) }
+            rule.waitForIdle()
+            val field = picture(kind.name)
+            assertColor(kind.name, Color.Black, field[1, field.height / 2])
+            assertColor("inside it", color(GREEN), field[4, field.height / 2])
+        }
+    }
+
+    @Test
+    fun a_table_and_a_composer_have_no_third_colour_when_used() {
+        show {
+            OuroItem("Maya", Modifier.testTag("row"), fill = GREEN, onPress = {}, content = {
+                OuroTable("Pantry", listOf("Food", "Amount"), listOf(listOf("Rice", "2"), listOf("Beans", "3")), Modifier.testTag("table"), striped = true)
+                OuroComposer("Message", "Hello", {}, {}, Modifier.testTag("composer"))
+            })
+        }
+        rule.runOnIdle { modes.requestInputMode(InputMode.Keyboard) }
+        rule.onNodeWithContentDescription("Send").performSemanticsAction(SemanticsActions.RequestFocus)
+        rule.waitForIdle()
+        assertEquals(emptySet<String>(), strays(picture("composer"), color(GREEN), Color.Black))
+        rule.onNodeWithTag("row").performMouseInput { moveTo(topLeft + Offset(3f, 3f)) }
+        rule.waitForIdle()
+        assertEquals(emptySet<String>(), strays(picture("table"), color(fill(GREEN).hover), Color.Black))
+    }
+
+    @Test
     fun a_fill_that_comes_while_a_control_has_focus_shows_it() {
         var fill by mutableStateOf<String?>(null)
         show { OuroItem("Maya", Modifier.testTag("row"), fill = fill, content = { OuroButton("Like", onPress = {}, Modifier.testTag("like")) }) }

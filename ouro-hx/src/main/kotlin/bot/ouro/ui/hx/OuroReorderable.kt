@@ -33,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -181,7 +182,7 @@ fun OuroReorderable(
                         .onSizeChanged { heights[row.id] = it.height }
                         .zIndex(if (isLifted) 1f else 0f)
                         .graphicsLayer { translationY = if (isLifted) offset else if (lifted == null) 0f else slide }
-                        .background(if (isLifted) c.accent else under)
+                        .background(if (isLifted) c.accent else if (LocalOuroOnFill.current == null) under else Color.Transparent)
                         .pointerInput(row.id, locked) {
                             if (!locked) detectDragGesturesAfterLongPress(
                                 onDragStart = { lifted = row.id; offset = 0f },

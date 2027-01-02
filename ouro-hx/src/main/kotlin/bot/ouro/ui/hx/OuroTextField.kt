@@ -4,6 +4,7 @@ package bot.ouro.ui.hx
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -187,6 +188,7 @@ internal fun TextFieldControl(
             .fillMaxWidth()
             .heightIn(min = if (large) 56.dp else OuroMinTarget)
             .focusRequester(input)
+            .hoverable(interaction, enabled = enabled)
             .then(if (singleLine) Modifier else Modifier.tabMovesFocus(focus))
             .semantics {
                 contentDescription = name
@@ -226,11 +228,11 @@ internal fun TextFieldControl(
         )
         val hidden = if (password && !revealed) PasswordVisualTransformation() else VisualTransformation.None
         val decoration: @Composable (@Composable () -> Unit) -> Unit = { inner ->
-            val ringed = focused && (plain || on == null)
+            val ringed = focused && on == null
             val lineColor = if (ringed) ring else edge
             val lineWidth = if (ringed) 2.dp else 1.dp
             val frame = if (plain) {
-                Modifier.drawBehind {
+                Modifier.usedOnFill(interaction, labelColor, look.radius).drawBehind {
                     val y = this.size.height - lineWidth.toPx() / 2
                     drawLine(lineColor, Offset(0f, y), Offset(this.size.width, y), lineWidth.toPx())
                 }

@@ -5,6 +5,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -30,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -92,6 +94,7 @@ fun OuroComposer(
     disabled: Boolean = false,
 ) {
     val look = Ouro.look
+    val on = LocalOuroOnFill.current
     OuroNamed("OuroComposer", label)
     OuroNamed("OuroComposer", sendLabel, "sendLabel")
     val focus = LocalFocusManager.current
@@ -136,8 +139,10 @@ fun OuroComposer(
         Row(
             Modifier
                 .fillMaxWidth()
-                .background(behind, shape)
-                .border(if (focused) 2.dp else 1.dp, if (focused) ring else edge, shape)
+                .usedOnFill(interaction, textColor, look.radius + 8.dp)
+                .hoverable(interaction, enabled = !disabled)
+                .background(if (on == null) behind else Color.Transparent, shape)
+                .border(if (focused && on == null) 2.dp else 1.dp, if (focused && on == null) ring else edge, shape)
                 .padding(start = 12.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
@@ -188,7 +193,7 @@ fun OuroComposer(
                 contentAlignment = Alignment.Center,
             ) {
                 Box(
-                    Modifier.heightIn(min = 40.dp).then(if (sendFocused) Modifier.border(2.dp, OuroColor.push(c.ring, c.primary, line), shape).padding(2.dp) else Modifier).background(c.primary, shape).padding(horizontal = 14.dp),
+                    Modifier.heightIn(min = 40.dp).usedOnFill(sendInteraction, sendText, look.radius + 8.dp).then(if (sendFocused && on == null) Modifier.border(2.dp, OuroColor.push(c.ring, c.primary, line), shape).padding(2.dp) else Modifier).background(c.primary, shape).padding(horizontal = 14.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (sending) {
