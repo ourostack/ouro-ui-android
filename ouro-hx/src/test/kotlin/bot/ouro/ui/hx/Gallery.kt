@@ -148,7 +148,7 @@ fun Gallery(setting: Setting, only: String? = null, long: Boolean = false, reope
                                 })
                             }
                             item {
-                                OuroItem("Leo", description = "2 hours ago", fill = "#51554d", media = { BasicText("🐸", style = TextStyle(fontSize = 30.sp)) }, actions = { OuroBadge("3", variant = OuroVariant.Outline) }, content = {
+                                OuroItem("Leo", description = "2 hours ago", mediaSize = OuroMediaSize.Icon, fill = "#51554d", media = { BasicText("🐸", style = TextStyle(fontSize = 20.sp)) }, actions = { OuroBadge("3", variant = OuroVariant.Outline) }, content = {
                                     OuroCard(title = "Soup night", description = "Bring a bowl", size = OuroDensity.Sm) {
                                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                                             OuroBadge("Vegan", tone = OuroTone.Success)

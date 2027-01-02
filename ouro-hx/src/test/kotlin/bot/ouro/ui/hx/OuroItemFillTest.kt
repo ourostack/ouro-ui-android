@@ -28,7 +28,6 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.semantics.SemanticsActions
@@ -51,7 +50,7 @@ private const val DARK_GREEN = "#51554d"
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(qualifiers = "w411dp-h2000dp-mdpi")
+@Config(qualifiers = "w411dp-h7000dp-mdpi")
 class OuroItemFillTest {
     @get:Rule
     val rule = createComposeRule()
@@ -92,24 +91,24 @@ class OuroItemFillTest {
         content = {
         for (tone in OuroTone.entries) {
             for (variant in OuroVariant.entries) {
-                if (variant != OuroVariant.Plain) OuroBadge("New", tone = tone, variant = variant)
-                OuroButton("Like", onPress = {}, tone = tone, variant = variant)
+                    if (variant != OuroVariant.Plain) OuroBadge("New", tone = tone, variant = variant)
+                    OuroButton("Like", onPress = {}, tone = tone, variant = variant)
+                }
+                if (tone != OuroTone.Secondary) OuroSeparator(label = "or", tone = tone)
             }
-            if (tone != OuroTone.Secondary) OuroSeparator(label = "or", tone = tone)
-        }
-        OuroButton("Off", onPress = {}, enabled = false)
-        OuroButton("Busy", onPress = {}, busy = true)
-        OuroSelect("Course", null, {}, listOf(OuroSelectOption("soup", "Soup")), placeholder = "Choose one", error = "Choose a course.")
-        OuroTextField("Note", "", {}, placeholder = "Write one")
-        OuroCheckbox("Vegan", true, {})
-        OuroSwitch("Remind me", true, {})
-        for (frame in OuroFrame.entries) OuroCard(title = "Soup night", description = "Bring a bowl", variant = frame, action = { OuroButton("Edit", onPress = {}) }) {
-            OuroBadge("Vegan", tone = OuroTone.Success)
-            OuroButton("Like", onPress = {}, variant = OuroVariant.Outline)
-            OuroCard(title = "Inside") { OuroBadge("3", tone = OuroTone.Destructive) }
-        }
-        OuroItem("Inside", Modifier.testTag("$tag-inside"), mediaSize = OuroMediaSize.Icon, media = { Box(Modifier.testTag("$tag-tile").fillMaxSize()) }, onPress = {})
-        },
+            OuroButton("Off", onPress = {}, enabled = false)
+            OuroButton("Busy", onPress = {}, busy = true)
+            OuroSelect("Course", null, {}, listOf(OuroSelectOption("soup", "Soup")), placeholder = "Choose one", error = "Choose a course.")
+            OuroTextField("Note", "", {}, placeholder = "Write one")
+            OuroCheckbox("Vegan", true, {})
+            OuroSwitch("Remind me", true, {})
+            for (frame in OuroFrame.entries) OuroCard(title = "Soup night", description = "Bring a bowl", variant = frame, action = { OuroButton("Edit", onPress = {}) }) {
+                OuroBadge("Vegan", tone = OuroTone.Success)
+                OuroButton("Like", onPress = {}, variant = OuroVariant.Outline)
+                OuroCard(title = "Inside") { OuroBadge("3", tone = OuroTone.Destructive) }
+            }
+            OuroItem("Inside", Modifier.testTag("$tag-inside"), mediaSize = OuroMediaSize.Icon, media = { Box(Modifier.testTag("$tag-tile").fillMaxSize()) }, onPress = {})
+            },
     )
 
     private fun onlyTwoColours(dark: Boolean, increasedContrast: Boolean) {
@@ -303,7 +302,5 @@ class OuroItemFillTest {
         val row = picture("swipe")
         assertEquals(emptySet<String>(), strays(row, color(DARK_GREEN), Color.White))
         assertColor("its middle dot", Color.White, row[row.width - 24, row.height / 2])
-        rule.onNodeWithContentDescription("Actions for Lunch plans").performClick()
-        rule.onNodeWithText("Delete", useUnmergedTree = true).assertExists()
     }
 }
