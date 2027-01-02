@@ -224,7 +224,7 @@ class OuroItemFillTest {
             for (kind in OuroTextFieldVariant.entries) OuroTextField("Note", "", {}, Modifier.testTag(kind.name), hideLabel = true, variant = kind)
         }) }
         for (kind in OuroTextFieldVariant.entries) {
-            rule.onNodeWithTag(kind.name).performMouseInput { moveTo(center) }
+            rule.onNodeWithTag(kind.name, useUnmergedTree = true).performMouseInput { moveTo(center) }
             rule.waitForIdle()
             val field = picture(kind.name)
             assertColor(kind.name, Color.Black, field[1, field.height / 2])
