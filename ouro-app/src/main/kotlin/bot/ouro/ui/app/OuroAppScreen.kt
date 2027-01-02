@@ -127,7 +127,7 @@ fun OuroAppScreen(
             HostScreen.Nothing -> waiting()
             is HostScreen.Tree -> {
                 // A whole page, the kit's or the app's own, runs under the bars and scrolls by itself; anything else keeps clear of them.
-                val ownPage = (screen.tree["component"] as String).let { it == "Screen.Page" || it.startsWith("App.") }
+                val ownPage = (screen.tree["component"] as String).let { it == "Screen.Page" || it == "Screen.TabView" || it.startsWith("App.") }
                 OuroScreenDrawing(
                     screen.tree, app.setup.renderers,
                     onEvent = { event ->

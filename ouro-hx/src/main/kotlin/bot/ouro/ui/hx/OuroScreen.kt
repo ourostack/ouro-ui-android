@@ -230,7 +230,7 @@ fun OuroScreen(
             // It was sent again in case the app had lost it, and it hadn't.
             if (typed && !gone && OuroScreenRules.answered(shown.raw, event.message)) return false
             val again = gone && held.lastWords[event.id] == field to event.value
-            if (again || OuroScreenRules.screenEventProblems(shown.catalog, if (gone) event.drawn else shown.raw, event.message, event.drawn).isNotEmpty()) {
+            if (again || OuroScreenRules.screenEventProblems(shown.catalog, if (gone) event.drawn else OuroScreenRules.screenEventTree(shown.raw, event.drawn, event.id), event.message, event.drawn).isNotEmpty()) {
                 told.refuse(event.id)
                 return false
             }
@@ -453,6 +453,7 @@ private class ScreenContext(
 ) {
     val fields: ScreenFields get() = page.fields
     val inUse: Boolean get() = page.inUse
+    fun tell(event: OuroScreenEvent) = tell.invoke(event)
 
     /** The app's own parts on the screen. */
     val showing = mutableSetOf<Showing>()
@@ -545,6 +546,7 @@ private fun ScreenNode(node: ComposedNode, within: ComposedNode?, ctx: ScreenCon
             }
         }
         node.component == "Screen.Page" -> ScreenPage(node, exact, ctx, arrived)
+        node.component == "Screen.TabView" -> ScreenTabView(node, ctx)
         node.component == "Screen.TextField" -> ScreenTextField(node, ctx)
         node.component == "Screen.Centered" -> OuroCentered(Modifier.testTag("screen.${node.id}"), gap = GAPS[props["gap"]] ?: 16.dp, content = children)
         node.component == "Screen.Item" -> ScreenItem(node, exact, ctx)
@@ -760,7 +762,7 @@ private fun undrawable(tree: Any?, parts: Map<String, ScreenPartRenderer>): List
     val problems = mutableListOf<TreeProblem>()
     fun look(node: ComposedNode, at: String) {
         val name = node.component
-        val drawn = name in parts || name in setOf("Screen.Button", "Screen.TextField", "Screen.Item", "Screen.Centered", "Screen.Reaction", "Screen.ReactionRing", "Screen.Page") || (name in OuroComposed.COMPONENTS && name !in OuroComposed.INPUT_COMPONENTS)
+        val drawn = name in parts || name in setOf("Screen.Button", "Screen.TextField", "Screen.Item", "Screen.Centered", "Screen.Reaction", "Screen.ReactionRing", "Screen.Page", "Screen.TabView", "Screen.Tab") || (name in OuroComposed.COMPONENTS && name !in OuroComposed.INPUT_COMPONENTS)
         if (!drawn) problems += TreeProblem("$at/component", if (name.startsWith("App.")) "$name has no app part renderer." else "$name has no screen renderer.")
         node.children.forEachIndexed { i, child -> look(child, "$at/children/$i") }
     }
