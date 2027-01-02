@@ -46,6 +46,21 @@ class CenteredTest {
     }
 
     @Test
+    fun a_group_with_nothing_in_it_leaves_a_row_as_it_was() {
+        fun row(id: String, vararg children: Any?) = CenteredScreens.node(id, "Screen.Item", mapOf("title" to "Maya"), *children)
+        CenteredScreens.show(rule, CenteredScreens.node("root", "Stack", emptyMap(), row("without"), row("with", group("empty"))), width = 320)
+        assertEquals(at("without").size, at("with").size)
+    }
+
+    @Test
+    fun an_app_part_can_hold_only_centred_groups_or_any_other_part_of_cores() {
+        for (name in listOf("Screen.Centered", "Screen.Page")) {
+            val part = mapOf("description" to "A welcome.", "contentOnly" to name, "props" to mapOf("children" to mapOf("description" to "What it holds.", "type" to mapOf("kind" to "children"))))
+            assertEquals(emptyList<String>(), OuroScreenRules.screenPartProblems(mapOf("App.Welcome" to part)))
+        }
+    }
+
+    @Test
     fun words_use_the_whole_width_at_the_largest_text_size() {
         CenteredScreens.show(rule, group("intro", text("words", "Your first week has a dinner for every evening, and each one starts from what is in your kitchen already.")), width = 1024, largest = true)
         assertTrue("${at("words").size.width} wide", at("words").size.width > 560)

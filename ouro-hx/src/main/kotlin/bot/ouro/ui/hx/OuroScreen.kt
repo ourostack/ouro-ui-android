@@ -703,7 +703,7 @@ private fun ScreenItem(node: ComposedNode, exact: ComposedNode?, ctx: ScreenCont
     val media = node.children.firstOrNull { it.id == props["media"] }
     val after = (props["actions"] as? List<*>).orEmpty()
     val actions = after.mapNotNull { id -> node.children.firstOrNull { it.id == id } }
-    val content = node.children.filter { it !== media && it.id !in after }
+    val content = node.children.filter { it !== media && it.id !in after && !it.holdsNothing() }
     val mediaSize = named(props["mediaSize"], OuroMediaSize.Sm)
     val kids: @Composable (List<ComposedNode>) -> Unit = { nodes ->
         CompositionLocalProvider(LocalInRow provides true, LocalPageColumn provides null) { for (child in nodes) key(child.id) { ScreenNode(child, exact, ctx) } }
