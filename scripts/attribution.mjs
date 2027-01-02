@@ -10,6 +10,8 @@
 // - one more author passes: Ouro Current (ouro-current[bot]), the project's own update app and no AI, only on a pull
 //   request it opened (PR_AUTHOR, from GitHub) and only with GitHub as the committer. Git lets anyone who can push to that
 //   pull request's branch write those names on a commit, so this keeps out mistakes, not a forger;
+// - and so does Merge Keeper (ouro-merge-keeper[bot]), no AI either, which brings main into a waiting pull request: only in a
+//   merge of main that GitHub committed and that adds nothing its parents lack (isMergeOfMain);
 // - carries AI attribution in its message: a `*-by:` trailer (Co-authored-by, Assisted-by, ...)
 //   naming an AI tool or any [bot] but github-actions[bot], a "generated with/by" line naming an AI tool, or the robot
 //   emoji's "Generated with" footer. Every match ignores case. One line
@@ -27,6 +29,8 @@ export const MAINTAINER = { name: "Ari Mendelow", email: "16390116+arimendelow@u
 export const RELEASE_BOT = "41898282+github-actions[bot]@users.noreply.github.com";
 /** Ouro Current, which opens the pull requests that move core's files here (ourostack/ouro-ui#7224). */
 export const OURO_CURRENT = "357084126+ouro-current[bot]@users.noreply.github.com";
+/** Merge Keeper, which brings main into a pull request whose failure main has since fixed. */
+export const MERGE_KEEPER = "372926578+ouro-merge-keeper[bot]@users.noreply.github.com";
 /** GitHub, which commits squash merges. */
 export const GITHUB = "noreply@github.com";
 export const AUTHORS = [MAINTAINER.email, RELEASE_BOT];
@@ -55,16 +59,17 @@ export const REWORD = `remove the line from the pull request's commit messages: 
 export const UNCREDIT = `remove the line from the pull request's commit messages (git rebase -i origin/main, "reword"), and re-author its commits, since the squash credits every other commit author: ${identity} git rebase origin/main --exec 'git commit --amend --no-edit --reset-author'; then git push --force-with-lease.`;
 
 /**
- * The problems with these commits (`{ sha, authorName, authorEmail, committerName, committerEmail, message }`),
- * each `{ sha, field, problem, fix }`. `prAuthor` is the login of whoever opened the pull request.
+ * The problems with these commits (`{ sha, authorName, authorEmail, committerName, committerEmail, message }`, and
+ * `mergeOfMain` on Merge Keeper's), each `{ sha, field, problem, fix }`. `prAuthor` is the login of whoever opened the pull request.
  */
 export function problems(commits, { prAuthor = "" } = {}) {
   const found = [];
   for (const commit of commits) {
     const update = prAuthor === "ouro-current[bot]" && commit.authorName === prAuthor && commit.authorEmail.toLowerCase() === OURO_CURRENT && commit.committerEmail.toLowerCase() === GITHUB;
+    const keeperMerge = commit.authorEmail.toLowerCase() === MERGE_KEEPER && commit.committerEmail.toLowerCase() === GITHUB && commit.mergeOfMain === true;
     const report = (field, problem, fix) => found.push({ sha: commit.sha, field, problem, fix });
     const ai = (name, email) => email.toLowerCase() !== RELEASE_BOT && AI_OR_BOT.test(`${name} <${email}>`);
-    if (!update && ai(commit.authorName, commit.authorEmail)) report("author", `${commit.authorName} <${commit.authorEmail}> is an AI tool or a bot`, REAUTHOR);
+    if (!update && !keeperMerge && ai(commit.authorName, commit.authorEmail)) report("author", `${commit.authorName} <${commit.authorEmail}> is an AI tool or a bot`, REAUTHOR);
     if (ai(commit.committerName, commit.committerEmail)) report("committer", `${commit.committerName} <${commit.committerEmail}> is an AI tool or a bot`, REAUTHOR);
     commit.message.split("\n").forEach((line, index) => {
       if (line.replace(/\r$/, "") === CLOUD_CREDIT) return;
@@ -79,6 +84,23 @@ export function problems(commits, { prAuthor = "" } = {}) {
 }
 
 const runGit = (args) => execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 256 * 1024 * 1024 });
+
+/** Whether a commit merges the base into a branch and adds nothing: two parents, the second on the base, and the tree of their clean merge. */
+export function isMergeOfMain(sha, base, git = runGit) {
+  // Git exits 1 to say no: not an ancestor, or a conflict. Anything else is a failure to read, which fails the check.
+  const ask = (args) => {
+    try {
+      return git(args);
+    } catch (error) {
+      if (error.status === 1) return null;
+      throw error;
+    }
+  };
+  const [first, second, ...more] = git(["rev-list", "--parents", "-n", "1", sha]).trim().split(/\s+/).slice(1);
+  if (!second || more.length > 0 || ask(["merge-base", "--is-ancestor", second, base]) === null) return false;
+  const tree = ask(["merge-tree", "--write-tree", first, second])?.split("\n")[0].trim();
+  return tree === git(["rev-parse", `${sha}^{tree}`]).trim();
+}
 
 /** The commits in base..head, newest first. Throws when either end is missing or unknown, or the range is empty. */
 export function readCommits(base, head, git = runGit) {
@@ -100,6 +122,7 @@ export function readCommits(base, head, git = runGit) {
       return { sha, authorName, authorEmail, committerName, committerEmail, message: message.trimEnd() };
     });
   if (commits.length === 0) throw new Error(`${base}..${head} holds no commits, so there is nothing that could pass.`);
+  for (const commit of commits) if (commit.authorEmail.toLowerCase() === MERGE_KEEPER) commit.mergeOfMain = isMergeOfMain(commit.sha, base, git);
   return commits;
 }
 
@@ -115,7 +138,7 @@ export function main([base, head] = [], { git = runGit, log = console.log, prAut
   }
   const found = problems(commits, { prAuthor });
   for (const { sha, field, problem, fix } of found) log(`${prefix}attribution: commit ${sha.slice(0, 12)}, ${field}: ${problem}. Fix: ${fix}`);
-  if (found.length === 0) log(`attribution: ${base}..${head} holds ${commits.length} commit${commits.length === 1 ? "" : "s"}, with no AI attribution, all written by people, release.yml, Ouro Current or GitHub.`);
+  if (found.length === 0) log(`attribution: ${base}..${head} holds ${commits.length} commit${commits.length === 1 ? "" : "s"}, with no AI attribution, all written by people, release.yml, Ouro Current, Merge Keeper or GitHub.`);
   return found.length === 0 ? 0 : 1;
 }
 
