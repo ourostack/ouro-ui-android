@@ -7,7 +7,8 @@ import org.junit.Test
 
 class TabViewScreenCaseTest {
     private val cases = ComposedJson.parse(File("../vendor/core/tab-view.screens.cases.json").readText(), maxDepth = 1000) as Map<*, *>
-    private val catalog = OuroScreenRules.screenCatalog()
+    @Suppress("UNCHECKED_CAST")
+    private val catalog = OuroScreenRules.screenCatalog(cases["parts"] as Map<String, Any?>)
     private fun list(key: String) = (cases[key] as List<*>).map { it as Map<*, *> }
     private fun expected(value: Any?) = (value as List<*>).map {
         val p = it as Map<*, *>

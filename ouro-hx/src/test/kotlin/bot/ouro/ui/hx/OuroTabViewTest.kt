@@ -91,6 +91,9 @@ class OuroTabViewTest {
         assertEquals(before, rule.onNodeWithTag("screen.feed-30").fetchSemanticsNode().positionInRoot.y, 1f)
         rule.onNodeWithTag("screen.feed-30").performTouchInput { click() }
         assertSame(original, calls.last().drawn)
+        val page = page("feed")
+        latest = tree("me", feed = page.copy(children = listOf(ComposedNode("new-row", "Text", mapOf("text" to "New today"), emptyList())) + page.children))
+        assertEquals("the same row stays put when its page comes back in a later tree", before, rule.onNodeWithTag("screen.feed-30").fetchSemanticsNode().positionInRoot.y, 1f)
         rule.onNodeWithTag("screen.feed").performTouchInput { click() }
         rule.onNodeWithTag("screen.feed-1").assertIsDisplayed()
         assertEquals(listOf("select", "select", "press"), calls.map { it.name })
@@ -98,6 +101,27 @@ class OuroTabViewTest {
         rule.onNodeWithTag("screen.feed").assertIsSelected()
         rule.runOnIdle { state.refuse("main") }
         rule.onNodeWithTag("screen.me").assertIsSelected()
+    }
+
+    @Test
+    fun pressing_the_newly_visible_tab_again_does_not_send_a_second_select() {
+        val calls = mutableListOf<OuroScreenEvent>()
+        rule.setContent { OuroTheme { OuroScreenDrawing(tree(), emptyMap(), { calls += it }, catalog = catalog) } }
+        val click = rule.onNodeWithTag("screen.me").fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+        rule.runOnIdle { click(); click() }
+        rule.onNodeWithTag("screen.me").assertIsSelected()
+        assertEquals(listOf("me"), calls.map { it.value["tab"] })
+    }
+
+    @Test
+    fun removing_the_pending_tab_uses_the_new_trees_current_tab() {
+        var latest by mutableStateOf(tree())
+        rule.setContent { OuroTheme { OuroScreenDrawing(latest, emptyMap(), {}, catalog = catalog) } }
+        rule.onNodeWithTag("screen.me").performTouchInput { click() }
+        val other = ComposedNode("pals", "Screen.Tab", mapOf("label" to "Pals", "icon" to "people"), emptyList())
+        latest = tree().copy(children = listOf(tree().children.first(), other))
+        rule.onNodeWithTag("screen.feed").assertIsSelected()
+        rule.onNodeWithTag("screen.me").assertDoesNotExist()
     }
 
     @Test
@@ -156,4 +180,31 @@ class OuroTabViewTest {
         rule.onNodeWithTag("screen.me").performTouchInput { click() }
         rule.onNodeWithTag("screen.me").assertIsSelected()
     }
+
+    @Test
+    fun the_last_row_scrolls_clear_of_the_native_navigation_bar() {
+        rule.setContent { OuroTheme { OuroScreenDrawing(tree(), emptyMap(), {}, catalog = catalog) } }
+        rule.onNodeWithTag("screen.feed-50").performScrollTo().assertIsDisplayed()
+        val last = rule.onNodeWithTag("screen.feed-50").fetchSemanticsNode().boundsInRoot
+        val bar = rule.onNodeWithTag("screen.navigation.bar").fetchSemanticsNode().boundsInRoot
+        assertTrue("the whole last control is above the navigation", last.bottom <= bar.top)
+    }
+
+    private fun keyboardTabsFollowThePage() {
+        lateinit var mode: InputModeManager
+        rule.setContent {
+            mode = LocalInputModeManager.current
+            OuroTheme { OuroScreenDrawing(tree(), emptyMap(), {}, catalog = catalog) }
+        }
+        rule.runOnIdle { mode.requestInputMode(InputMode.Keyboard) }
+        rule.onNodeWithTag("screen.feed-50").performScrollTo()
+            .performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+        rule.onNodeWithTag("screen.feed-50").performKeyInput { pressKey(Key.Tab) }
+        rule.onNodeWithTag("screen.feed").assertIsFocused()
+        rule.onNodeWithTag("screen.feed").performKeyInput { pressKey(Key.Tab) }
+        rule.onNodeWithTag("screen.me").assertIsFocused()
+    }
+
+    @Test fun keyboard_tabs_follow_the_page_in_a_narrow_window() = keyboardTabsFollowThePage()
+    @Test @Config(qualifiers = "w840dp-h891dp-xhdpi") fun keyboard_tabs_follow_the_page_in_a_wide_window() = keyboardTabsFollowThePage()
 }
