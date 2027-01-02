@@ -168,6 +168,20 @@ class OuroTabViewTest {
     }
 
     @Test
+    fun a_touch_is_not_reported_as_a_key_after_keyboard_navigation() {
+        val calls = mutableListOf<Map<String, Any?>>()
+        lateinit var mode: InputModeManager
+        rule.setContent {
+            mode = LocalInputModeManager.current
+            OuroTheme { OuroScreenDrawing(tree(), emptyMap(), { calls += it.message }, catalog = catalog) }
+        }
+        rule.runOnIdle { mode.requestInputMode(InputMode.Keyboard) }
+        rule.onNodeWithTag("screen.me").performTouchInput { click() }
+        rule.onNodeWithTag("screen.me").assertIsSelected()
+        assertEquals(listOf("pointer"), calls.map { it["origin"] })
+    }
+
+    @Test
     fun a_retained_pages_dialog_does_not_open_over_another_tab() {
         val parts = mapOf("App.Question" to mapOf(
             "description" to "A question over its page.", "namedBy" to "title", "covers" to true,

@@ -37,18 +37,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.isTraversalGroup
-import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import bot.ouro.ui.actions.OuroPressOrigin
+import bot.ouro.ui.hx.ouroTextStyle as TextStyle
 
 internal class TabPageTop {
     var asked by mutableIntStateOf(0)
@@ -68,7 +66,6 @@ internal fun OuroTabView(
     content: @Composable () -> Unit,
 ) {
     val c = Ouro.look.colors
-    val mode = LocalInputModeManager.current
     val keyboard = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val first = tabs.first().id
     BackHandler(enabled = LocalPageInUse.current && current != first) { onSelect(first, OuroPressOrigin.Pointer) }
@@ -84,23 +81,24 @@ internal fun OuroTabView(
                 for (tab in tabs) androidx.compose.runtime.key(tab.id) {
                     val selected = tab.id == current
                     var focused by remember { mutableStateOf(false) }
+                    val source = rememberPressSource()
+                    val press = { onSelect(tab.id, requireNotNull(OuroPress.origin)) }
                     val item = Modifier.testTag("screen.${tab.id}").onFocusChanged { focused = it.isFocused }
                         .then(if (focused) Modifier.border(2.dp, c.ring, RoundedCornerShape(8.dp)) else Modifier)
                         .semantics {
                             if (tab.spoken != null) contentDescription = tab.spoken
-                            onClick { onSelect(tab.id, OuroPressOrigin.AssistiveTechnology); true }
                         }
-                    val press = { onSelect(tab.id, if (mode.inputMode == InputMode.Keyboard) OuroPressOrigin.Keyboard else OuroPressOrigin.Pointer) }
+                        .tellsOrigin(source, onPress = press)
                     val icon: @Composable () -> Unit = { Icon(tabIcon(tab.icon, selected), contentDescription = null) }
                     val words = OuroColor.readable(if (selected) c.foreground else c.mutedForeground, c.background, Ouro.look.textContrast)
                     val symbol = if (selected) OuroColor.readable(c.accentForeground, c.accent, 3.0) else words
-                    val text: @Composable () -> Unit = { BasicText(tab.label, style = ouroTextStyle(color = words, fontSize = 12.sp, lineHeight = 16.sp)) }
+                    val text: @Composable () -> Unit = { BasicText(tab.label, style = TextStyle(color = words, fontSize = 12.sp, lineHeight = 16.sp)) }
                     if (rail) NavigationRailItem(
-                        selected, press, icon, item, label = text,
+                        selected, { source.press(press) }, icon, item, label = text,
                         colors = NavigationRailItemDefaults.colors(selectedIconColor = symbol, selectedTextColor = words, indicatorColor = c.accent, unselectedIconColor = symbol, unselectedTextColor = words),
                     ) else with(requireNotNull(row)) {
                         NavigationBarItem(
-                            selected, press, icon, item, label = text,
+                            selected, { source.press(press) }, icon, item, label = text,
                             colors = NavigationBarItemDefaults.colors(selectedIconColor = symbol, selectedTextColor = words, indicatorColor = c.accent, unselectedIconColor = symbol, unselectedTextColor = words),
                         )
                     }
