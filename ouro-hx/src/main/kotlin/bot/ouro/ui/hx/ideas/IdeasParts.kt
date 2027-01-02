@@ -51,7 +51,6 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -68,7 +67,7 @@ import bot.ouro.ui.hx.OuroFocusPlace
 import bot.ouro.ui.hx.OuroPaint
 import bot.ouro.ui.hx.ouroAction
 import bot.ouro.ui.hx.ouroReport
-import bot.ouro.ui.hx.ouroTextStyle
+import bot.ouro.ui.hx.ouroTextStyle as TextStyle
 import bot.ouro.ui.hx.report
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -143,7 +142,7 @@ internal fun Modifier.ideaButton(action: String? = null, consent: String = "writ
 /** Words in the page's own type. */
 @Composable
 internal fun Words(says: String, modifier: Modifier = Modifier, size: Int = 14, weight: FontWeight? = null, color: Color = Ouro.look.colors.foreground) =
-    BasicText(says, modifier, style = ouroTextStyle(color = OuroColor.readable(color, Ouro.surface, Ouro.look.textContrast), fontSize = size.sp, lineHeight = (size + if (size < 18) 6 else 8).sp, fontWeight = weight))
+    BasicText(says, modifier, style = TextStyle(color = OuroColor.readable(color, Ouro.surface, Ouro.look.textContrast), fontSize = size.sp, lineHeight = (size + if (size < 18) 6 else 8).sp, fontWeight = weight))
 
 /** Quieter words, under the ones they go with. */
 @Composable
@@ -154,7 +153,7 @@ internal fun Quiet(says: String, modifier: Modifier = Modifier) = Words(says, mo
 internal fun Handwriting(says: String, modifier: Modifier = Modifier) = BasicText(says, modifier, style = handwriting())
 
 @Composable
-internal fun handwriting(): TextStyle = ouroTextStyle(color = Ouro.look.colors.foreground, fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.SemiBold).copy(fontFamily = FontFamily.Cursive)
+internal fun handwriting() = TextStyle(color = Ouro.look.colors.foreground, fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.SemiBold).copy(fontFamily = FontFamily.Cursive)
 
 // ---- Paper
 
