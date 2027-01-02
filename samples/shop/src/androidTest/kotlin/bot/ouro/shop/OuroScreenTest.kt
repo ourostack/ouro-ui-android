@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -57,6 +58,38 @@ class OuroScreenTest {
     val compose = createComposeRule()
 
     private val catalog = OuroScreenRules.screenCatalog()
+
+    @Test
+    fun native_tabs_switch_by_touch_keyboard_and_android_accessibility_without_waiting() {
+        val calls = CopyOnWriteArrayList<Map<String, Any?>>()
+        val state = bot.ouro.ui.hx.OuroScreenState()
+        lateinit var mode: InputModeManager
+        val release = CompletableDeferred<Unit>()
+        fun page(id: String, title: String) = ComposedNode("$id-page", "Screen.Page", mapOf("title" to title), emptyList())
+        val tree = ComposedNode("main", "Screen.TabView", mapOf("label" to "Main", "current" to "feed"), listOf(
+            ComposedNode("feed", "Screen.Tab", mapOf("label" to "Feed", "icon" to "chat"), listOf(page("feed", "The Toilet"))),
+            ComposedNode("me", "Screen.Tab", mapOf("label" to "Me", "icon" to "person"), listOf(page("me", "Your page"))),
+        ))
+        compose.setContent {
+            mode = LocalInputModeManager.current
+            OuroTheme { OuroScreen(catalog, tree, state = state, onEvent = { calls += it.message; release.await() }) }
+        }
+        compose.onNodeWithTag("screen.me").performTouchInput { click() }
+        compose.onNodeWithTag("screen.me").assertIsSelected()
+        compose.onNodeWithText("Your page").assertExists()
+        compose.onNodeWithText("The Toilet").assertDoesNotExist()
+        await { calls.size == 1 }
+        compose.runOnIdle { mode.requestInputMode(InputMode.Keyboard) }
+        compose.onNodeWithTag("screen.feed").performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+        compose.onNodeWithTag("screen.feed").performKeyInput { pressKey(Key.Spacebar) }
+        compose.onNodeWithTag("screen.feed").assertIsSelected().assertIsFocused()
+        assertTrue(pollAccessibilityButton("Me").performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        compose.onNodeWithTag("screen.me").assertIsSelected()
+        release.complete(Unit)
+        await { calls.size == 3 }
+        assertEquals(listOf("pointer", "keyboard", "assistive-technology"), calls.map { it["origin"] })
+        assertEquals(listOf("me", "feed", "me"), calls.map { (it["value"] as Map<*, *>)["tab"] })
+    }
 
     @Test
     fun button_uses_the_same_native_control_for_touch_keyboard_and_accessibility() {

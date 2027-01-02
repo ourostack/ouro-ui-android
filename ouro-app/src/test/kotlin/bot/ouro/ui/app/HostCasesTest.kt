@@ -17,6 +17,23 @@ class HostCasesTest {
     private val rules = AppScreenRules(obj(file["parts"]))
 
     @Test
+    fun aRetainedTabPageUsesItsSourceButAnEventFromARemovedTabDoesNot() {
+        fun node(id: String, component: String, props: Json, vararg children: Json): Json =
+            mapOf("id" to id, "component" to component, "props" to props, "children" to children.toList())
+        val button = node("share", "Screen.Button", mapOf("label" to "Share", "exact" to true))
+        val feed = node("feed", "Screen.Tab", mapOf("label" to "Feed"), node("feed-page", "Screen.Page", mapOf("title" to "Feed"), button))
+        val me = node("me", "Screen.Tab", mapOf("label" to "Me"), node("me-page", "Screen.Page", mapOf("title" to "Me")))
+        val source = node("main", "Screen.TabView", mapOf("label" to "Main", "current" to "feed"), feed, me)
+        val retained = node("main", "Screen.TabView", mapOf("label" to "Main", "current" to "me"), node("feed", "Screen.Tab", mapOf("label" to "Feed")), me)
+        val event = mapOf("id" to "share", "event" to "press")
+        assertEquals(emptyList<String>(), rules.treeProblems(retained, source))
+        assertEquals(emptyList<String>(), rules.eventProblems(retained, event, source))
+        val removed = node("main", "Screen.TabView", mapOf("label" to "Main", "current" to "me"), me)
+        assertEquals(listOf("/id: \"share\" is no longer on the screen."), rules.eventProblems(removed, event, source))
+        assertEquals(listOf(": An event is { id, event, value?, origin? }."), rules.eventProblems(retained, emptyMap(), source))
+    }
+
+    @Test
     fun everyCasePasses() {
         assertTrue("the file holds no cases", cases.isNotEmpty())
         assertEquals("two cases share an id", cases.size, cases.map { it["id"] }.toSet().size)

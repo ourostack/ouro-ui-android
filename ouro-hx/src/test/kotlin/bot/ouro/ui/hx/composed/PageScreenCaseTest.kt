@@ -19,13 +19,14 @@ class PageScreenCaseTest {
     /** Whether the kit has every part in it, and every prop of its pages. */
     private fun kitHas(node: Any?): Boolean {
         if (node !is Map<*, *>) return true
+        if (node["component"] in listOf("Screen.TabView", "Screen.Tab")) return false
         val part = catalog.components[node["component"]] ?: return false
         return (node["component"] != "Screen.Page" || part.component.props.keys.containsAll((node["props"] as Map<*, *>).keys)) && (node["children"] as List<*>).all(::kitHas)
     }
 
     @Test
     fun every_released_page_tree_and_event_case() {
-        // The rest are about parts and props the kit doesn't have yet: more and show (#280), two pages (#305), tabs, sheets and toasts.
+        // Tabs have their own pinned cases; the rest need more and show (#280), two pages (#305), sheets and toasts.
         val trees = list("trees").filter { holdsPage(it["tree"]) && kitHas(it["tree"]) }
         assertEquals(11, trees.size)
         val good = list("trees").filter { expected(it["problems"]).isEmpty() }.map { it["tree"] }

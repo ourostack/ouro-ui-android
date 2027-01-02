@@ -222,6 +222,7 @@ internal fun rememberEnter(): Float {
  */
 @Composable
 internal fun OuroModalWindow(onEscape: () -> Unit, onOutside: (() -> Unit)?, alignment: Alignment, content: @Composable (enter: Float) -> Unit) {
+    if (!LocalPageInUse.current) return
     OuroFocusReturn()
     val keyboard = !LocalView.current.isInTouchMode
     Dialog(

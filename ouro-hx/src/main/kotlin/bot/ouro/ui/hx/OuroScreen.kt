@@ -4,11 +4,13 @@ import android.view.accessibility.AccessibilityManager
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -23,6 +25,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -48,12 +51,15 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.TextRange
@@ -152,6 +158,8 @@ class OuroScreenPart internal constructor(
     val refused: Int,
     /** Give it to what should have the focus when the app moves it here: `Modifier.focusRequester(focus)`. */
     val focus: FocusRequester,
+    /** Whether its page is visible. Guard a separate window of your own with this; the kit's modal controls do so themselves. */
+    val inUse: Boolean,
     /** Draws the parts inside this one. */
     val children: @Composable () -> Unit,
     private val sending: (event: String, value: Map<String, Any?>?) -> Unit,
@@ -230,7 +238,7 @@ fun OuroScreen(
             // It was sent again in case the app had lost it, and it hadn't.
             if (typed && !gone && OuroScreenRules.answered(shown.raw, event.message)) return false
             val again = gone && held.lastWords[event.id] == field to event.value
-            if (again || OuroScreenRules.screenEventProblems(shown.catalog, if (gone) event.drawn else shown.raw, event.message, event.drawn).isNotEmpty()) {
+            if (again || OuroScreenRules.screenEventProblems(shown.catalog, if (gone) event.drawn else OuroScreenRules.screenEventTree(shown.raw, event.drawn, event.id), event.message, event.drawn).isNotEmpty()) {
                 told.refuse(event.id)
                 return false
             }
@@ -317,8 +325,8 @@ fun OuroScreenDrawing(
         onDispose { state.fields -= fields }
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(fields, lifecycle) {
-        val stopping = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) fields.now.sendAll() }
+    DisposableEffect(fields, lifecycle, state) {
+        val stopping = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) state.sendTyped() }
         lifecycle.addObserver(stopping)
         onDispose { lifecycle.removeObserver(stopping) }
     }
@@ -340,6 +348,7 @@ fun OuroScreenDrawing(
             val page = it.page
             val inUse = it === shown.current
             val context = remember(parts, state, image, catalog, page) { ScreenContext(it.tree, parts, state, image, catalog, page) { event -> tell(event) } }
+            context.incoming = it.tree
             SideEffect {
                 context.show(page.root, it.root, it.tree)
                 page.root = it.root
@@ -447,12 +456,14 @@ private class ScreenContext(
     val parts: Map<String, ScreenPartRenderer>,
     val state: OuroScreenState,
     val image: OuroComposedImage,
-    private val catalog: ScreenCatalog?,
+    val catalog: ScreenCatalog?,
     private val page: DrawnPage,
     private val tell: (OuroScreenEvent) -> Unit,
 ) {
     val fields: ScreenFields get() = page.fields
     val inUse: Boolean get() = page.inUse
+    var incoming: Any = drawn
+    fun relay(event: OuroScreenEvent) = tell(event)
 
     /** The app's own parts on the screen. */
     val showing = mutableSetOf<Showing>()
@@ -535,7 +546,7 @@ private fun ScreenNode(node: ComposedNode, within: ComposedNode?, ctx: ScreenCon
             val showing = remember(node, exact, ctx) { Showing(node, exact, ctx) }
             // Derived, so that a refusal elsewhere doesn't draw this part again.
             val refused by remember(node.id, ctx) { derivedStateOf { ctx.state.refused[node.id] ?: 0 } }
-            val part = OuroScreenPart(node.id, props, refused, focusFor(node.id, ctx.state), children) { event, value ->
+            val part = OuroScreenPart(node.id, props, refused, focusFor(node.id, ctx.state), LocalPageInUse.current, children) { event, value ->
                 ctx.send(node.id, event, value, OuroPress.origin, showing.tree)
             }
             // A button of the app's own is named by the words in it, so the part decides how they are read.
@@ -545,6 +556,7 @@ private fun ScreenNode(node: ComposedNode, within: ComposedNode?, ctx: ScreenCon
             }
         }
         node.component == "Screen.Page" -> ScreenPage(node, exact, ctx, arrived)
+        node.component == "Screen.TabView" -> ScreenTabView(node, ctx)
         node.component == "Screen.TextField" -> ScreenTextField(node, ctx)
         node.component == "Screen.Centered" -> OuroCentered(Modifier.testTag("screen.${node.id}"), gap = GAPS[props["gap"]] ?: 16.dp, content = children)
         node.component == "Screen.Item" -> ScreenItem(node, exact, ctx)
@@ -694,6 +706,91 @@ private fun ScreenPage(node: ComposedNode, exact: ComposedNode?, ctx: ScreenCont
     )
 }
 
+private class RetainedTab(val root: ComposedNode, val tree: Any)
+
+/** A tab keeps its page and the tree that last supplied it, even while that page is left out of later trees. */
+@Composable
+private fun ScreenTabView(node: ComposedNode, ctx: ScreenContext) {
+    val tabs = node.children
+    val answered = (ctx.state.answered[node.id] ?: 0) + (ctx.state.refused[node.id] ?: 0)
+    var issued by remember(node.id) { mutableIntStateOf(answered) }
+    var chosen by rememberSaveable(node.id) { mutableStateOf(node.props["current"] as String) }
+    val current = if (issued > answered && tabs.any { it.id == chosen }) chosen else node.props["current"] as String
+    val cache = remember(node.id) { object { var pages = emptyMap<String, RetainedTab>() } }
+    val retained = remember(node, ctx.incoming) {
+        tabs.mapNotNull { tab ->
+            val page = tab.children.firstOrNull()
+            val kept = if (page == null) cache.pages[tab.id] else RetainedTab(keeping(cache.pages[tab.id]?.root, page), ctx.incoming)
+            kept?.let { tab.id to it }
+        }.toMap()
+    }
+    SideEffect { cache.pages = retained }
+    val tops = remember(node.id) { mutableMapOf<String, TabPageTop>() }
+    val select: (String, OuroPressOrigin) -> Unit = { id, origin ->
+        val visible = if (issued > answered && tabs.any { it.id == chosen }) chosen else current
+        if (id == visible) tops.getOrPut(id) { TabPageTop() }.asked++
+        else {
+            ctx.state.sendTyped()
+            chosen = id
+            issued++
+            ctx.send(node.id, "select", mapOf("tab" to id), origin)
+        }
+    }
+    OuroTabView(
+        tabs.map { NativeTab(it.id, it.props["label"] as String, it.props["icon"] as? String ?: "list", it.props["@label"] as? String) },
+        current, (node.props["@label"] ?: node.props["label"]) as String, select,
+    ) {
+        for (tab in tabs) key(tab.id) {
+            val kept = retained[tab.id]
+            if (kept != null) {
+                val fields = rememberSaveable(saver = CurrentFields.Saver) { CurrentFields(ScreenFields()) }
+                val page = remember { DrawnPage(fields.now, 1f) }
+                val context = remember(ctx, page) { ScreenContext(kept.tree, ctx.parts, ctx.state, ctx.image, ctx.catalog, page, ctx::relay) }
+                context.incoming = kept.tree
+                val inUse = current == tab.id && LocalPageInUse.current
+                val top = remember { tops.getOrPut(tab.id) { TabPageTop() } }
+                SideEffect {
+                    if (page.inUse && !inUse) page.fields.standBack(retained[current]?.root ?: node.copy(children = emptyList()))
+                    page.inUse = inUse
+                    context.show(page.root, kept.root, kept.tree)
+                    page.root = kept.root
+                    page.fields.tell = ctx::relay
+                    page.fields.show(kept.root, kept.tree)
+                }
+                DisposableEffect(ctx.state, fields) {
+                    ctx.state.fields += fields
+                    onDispose { page.fields.leaveAll(); ctx.state.fields -= fields }
+                }
+                CompositionLocalProvider(LocalPageInUse provides inUse, LocalTabPageTop provides top) {
+                    Box(
+                        Modifier.fillMaxSize()
+                            .then(if (inUse) Modifier else Modifier.standsBack(kept.root.id))
+                            .pressedOnlyInUse(page)
+                            .layout { measurable, constraints ->
+                                val placeable = measurable.measure(constraints)
+                                layout(placeable.width, placeable.height) { if (inUse) placeable.placeRelative(0, 0) }
+                            },
+                        propagateMinConstraints = true,
+                    ) { ScreenNode(kept.root, null, context) }
+                }
+            }
+        }
+        if (retained[current] == null) EmptyTab(current, node.props["loadingLabel"] as? String ?: "Loading")
+    }
+}
+
+@Composable
+private fun EmptyTab(id: String, label: String) {
+    var loading by remember(id) { mutableStateOf(false) }
+    LaunchedEffect(id) { delay(1000); loading = true }
+    val c = Ouro.look.colors
+    Box(Modifier.fillMaxSize().background(c.background), contentAlignment = Alignment.Center) {
+        if (loading) Box(Modifier.size(40.dp).semantics { contentDescription = label; liveRegion = LiveRegionMode.Polite }) {
+            OuroSpinner(OuroColor.readable(c.primary, c.background, 3.0))
+        }
+    }
+}
+
 /** `Screen.Item`: `media` and `actions` name the children that go there, and the rest are its content. */
 @Composable
 private fun ScreenItem(node: ComposedNode, exact: ComposedNode?, ctx: ScreenContext) {
@@ -760,7 +857,7 @@ private fun undrawable(tree: Any?, parts: Map<String, ScreenPartRenderer>): List
     val problems = mutableListOf<TreeProblem>()
     fun look(node: ComposedNode, at: String) {
         val name = node.component
-        val drawn = name in parts || name in setOf("Screen.Button", "Screen.TextField", "Screen.Item", "Screen.Centered", "Screen.Reaction", "Screen.ReactionRing", "Screen.Page") || (name in OuroComposed.COMPONENTS && name !in OuroComposed.INPUT_COMPONENTS)
+        val drawn = name in parts || name in setOf("Screen.Button", "Screen.TextField", "Screen.Item", "Screen.Centered", "Screen.Reaction", "Screen.ReactionRing", "Screen.Page", "Screen.TabView", "Screen.Tab") || (name in OuroComposed.COMPONENTS && name !in OuroComposed.INPUT_COMPONENTS)
         if (!drawn) problems += TreeProblem("$at/component", if (name.startsWith("App.")) "$name has no app part renderer." else "$name has no screen renderer.")
         node.children.forEachIndexed { i, child -> look(child, "$at/children/$i") }
     }

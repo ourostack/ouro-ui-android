@@ -178,6 +178,13 @@ internal fun OuroPageDrawing(
 
     val scope = rememberCoroutineScope()
     val scroll = rememberScrollState()
+    val tabTop = LocalTabPageTop.current
+    val topAsked = tabTop?.asked ?: 0
+    LaunchedEffect(topAsked) {
+        if (topAsked > 0 && inUse) {
+            if (look.reduceMotion) scroll.scrollTo(0) else scroll.animateScrollTo(0)
+        }
+    }
     var waiting by remember { mutableStateOf(false) }
     val coming by rememberUpdatedState(refreshing)
     val refresh by rememberUpdatedState(onRefresh)
