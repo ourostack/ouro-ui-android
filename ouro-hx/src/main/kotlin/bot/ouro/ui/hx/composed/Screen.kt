@@ -264,6 +264,34 @@ object OuroScreenRules {
         return ScreenPart(ComposedComponent(raw["description"] as String, props), raw)
     }
 
+    private val tabView = mapOf(
+        "description" to "An app's main pages, one at a time, with the platform's own tabs to go between them. It is the root of its tree.",
+        "namedBy" to "label",
+        "contentOnly" to "Screen.Tab",
+        "alsoSpoken" to listOf("loadingLabel"),
+        "props" to linkedMapOf(
+            "label" to screenProp("string", "What the tabs are for, such as Main. It is only spoken.", true),
+            "current" to screenProp("string", "The id of the tab that is showing.", true),
+            "loadingLabel" to screenProp("string", "What assistive technology says while an empty page waits."),
+            "children" to screenProp("children", "Two to five tabs, in order."),
+        ),
+        "events" to mapOf("select" to mapOf(
+            "description" to "A person chose another tab. The kit has shown it already.",
+            "value" to mapOf("tab" to mapOf("description" to "The id of the tab they chose.", "type" to "string", "names" to "children")),
+        )),
+    )
+
+    private val tab = mapOf(
+        "description" to "One of an app's main pages in a Screen.TabView: a symbol over a short word, and the page it shows.",
+        "namedBy" to "label",
+        "contentOnly" to "Screen.Page",
+        "props" to linkedMapOf(
+            "label" to screenProp("string", "The word under the symbol, which is also its spoken name.", true),
+            "icon" to screenChoice("What the symbol means.", "list", "home", "search", "chat", "people", "person", "settings", "list", "calendar", "heart", "bell", "target", "add", "book", "photo", "map", "cart"),
+            "children" to screenProp("children", "Its one page. Only the current tab needs one."),
+        ),
+    )
+
     /** Core's own screen parts, in core's order. */
     private val screenParts = linkedMapOf<String, Map<String, Any?>>(
         "Screen.Button" to button,
@@ -273,6 +301,8 @@ object OuroScreenRules {
         "Screen.Reaction" to reaction,
         "Screen.ReactionRing" to reactionRing,
         "Screen.Page" to page,
+        "Screen.TabView" to tabView,
+        "Screen.Tab" to tab,
     )
 
     fun screenCatalog(parts: Map<String, Any?> = emptyMap()): ScreenCatalog {
@@ -327,11 +357,11 @@ object OuroScreenRules {
         val before = if (lastGood is ComposedNode && OuroComposed.tooNested(lastGood) != null) null else tree(lastGood)
         val problems = OuroComposed.validateScreenTree(ComposedCatalog("screen", catalog.components.mapValues { it.value.component }, emptyMap()), root, lastGood = before).toMutableList()
         val seen = mutableSetOf<String>()
-        val inPage = node(root)?.get("component") == "Screen.Page"
+        val inPage = node(root)?.get("component") in listOf("Screen.Page", "Screen.TabView")
         // The level 1 heading of each page that hides its title, by the page's place.
         val headed = mutableSetOf<String>()
         // [bare] is the place of the page this is in, if that hides its title, and [covered] says it is in something over such a page.
-        fun visit(value: Any?, at: String, was: Any?, bare: String?, covered: Boolean) {
+        fun visit(value: Any?, at: String, was: Any?, bare: String?, covered: Boolean, parent: String? = null) {
             val n = node(value) ?: return
             val earlier = OuroComposed.EarlierChildren(was)
             val id = n["id"] as String
@@ -341,10 +371,14 @@ object OuroScreenRules {
             val isPage = component == "Screen.Page"
             val bareHere = if (isPage) at.takeIf { props["hideTitle"] == true } else bare
             val coveredHere = !isPage && covered || bareHere != null && part?.raw?.get("covers") == true
-            fun visitChildren() = (n["children"] as List<*>).forEachIndexed { i, child -> visit(child, "$at/children/$i", earlier.of(i, child), bareHere, coveredHere) }
+            fun visitChildren() = (n["children"] as List<*>).forEachIndexed { i, child -> visit(child, "$at/children/$i", earlier.of(i, child), bareHere, coveredHere, component) }
             if (!seen.add(id)) problems += TreeProblem("$at/id", "${json(id)} is another node's id. Fix: give each its own, and never one that meant something else.")
             // These depend on where the part is or on what is around it, so they are checked in one that says what it said too.
-            if (isPage && at.isNotEmpty()) problems += TreeProblem("$at/component", "Screen.Page is a whole screen, so it holds the others. Fix: make it the root, a tab's page, or one of a Screen.TwoPages.")
+            if (isPage && at.isNotEmpty() && parent != "Screen.Tab") problems += TreeProblem("$at/component", "Screen.Page is a whole screen, so it holds the others. Fix: make it the root, a tab's page, or one of a Screen.TwoPages.")
+            if (component == "Screen.TabView" && at.isNotEmpty()) problems += TreeProblem("$at/component", "Screen.TabView is an app's whole window, so it holds the others. Fix: make it the root.")
+            if (component == "Screen.Tab" && parent != "Screen.TabView") problems += TreeProblem("$at/component", "Screen.Tab is one tab of a Screen.TabView. Fix: put it in one.")
+            if (component == "Screen.TabView") problems += tabProblems(n, props, at)
+            if (component == "Screen.Tab" && (n["children"] as List<*>).size > 1) problems += TreeProblem("$at/children", "Screen.Tab shows one page, and this has ${(n["children"] as List<*>).size}. Fix: give it one.")
             if (inPage && component == "Heading" && (props["level"] as? Number)?.toDouble() == 1.0) {
                 val why = when {
                     coveredHere -> "What covers the page has a title of its own."
@@ -409,6 +443,16 @@ object OuroScreenRules {
         return problems
     }
 
+    private fun tabProblems(view: Map<String, Any?>, props: Map<String, Any?>, at: String): List<TreeProblem> = buildList {
+        val tabs = view["children"] as List<*>
+        if (tabs.size !in 2..5) add(TreeProblem("$at/children", "Screen.TabView holds two to five tabs, and this has ${tabs.size}. Fix: ${if (tabs.size < 2) "add one, or make the page the root" else "put the others in a page"}."))
+        val current = props["current"] as? String ?: return@buildList
+        val i = tabs.indexOfFirst { field(it, "id") == current }
+        val tab = tabs.getOrNull(i)
+        if (obj(tab) == null) add(TreeProblem("$at/props/current", "current names ${json(current)}, which isn't one of its tabs. Fix: name one of them."))
+        else if (field(tab, "component") == "Screen.Tab" && (field(tab, "children") as? List<*>)?.isEmpty() == true) add(TreeProblem("$at/children/$i/children", "${json(current)} is the tab that is showing, and it has no page. Fix: give it one."))
+    }
+
     private fun pageProblems(page: Map<String, Any?>, props: Map<String, Any?>, at: String): List<TreeProblem> = buildList {
         if (props["hideTitle"] == true) for ((key, why) in listOf("refreshable" to "the refresh button is in the bar", "fill" to "fill colours the bar")) {
             if (props.containsKey(key) && props[key] != false) add(TreeProblem("$at/props/$key", "hideTitle leaves out the bar, and $why. Fix: leave out one of them."))
@@ -431,7 +475,10 @@ object OuroScreenRules {
         return emptyList()
     }
     private fun topCover(catalog: ScreenCatalog, n: Map<String, Any?>): Map<String, Any?>? {
-        for (c in children(n).asReversed()) topCover(catalog, c)?.let { return it }
+        for (c in children(n).asReversed()) {
+            if (n["component"] == "Screen.TabView" && c["id"] != field(n["props"], "current")) continue
+            topCover(catalog, c)?.let { return it }
+        }
         return if (catalog.components[n["component"]]?.raw?.get("covers") == true) n else null
     }
     private fun typing(part: ScreenPart?, event: String): Boolean = event == "change" && fields(events(part)[event]).containsKey("edit")
@@ -443,6 +490,18 @@ object OuroScreenRules {
     private fun nodeOf(tree: Any?, id: String): Map<String, Any?>? = node(tree(tree))?.let { pathTo(it, id).lastOrNull() }
     internal fun holds(tree: Any?, id: String): Boolean = nodeOf(tree, id) != null
     internal fun componentOf(tree: Any?, id: String): String? = nodeOf(tree, id)?.get("component") as? String
+
+    /** A retained tab page is acted on in the last tree that held it, while the tab itself must still exist. */
+    fun screenEventTree(latest: Any?, drawn: Any?, id: String): Any? {
+        val now = node(tree(latest)) ?: return latest
+        val before = node(tree(drawn)) ?: return latest
+        if (now["component"] != "Screen.TabView" || before["component"] != "Screen.TabView" || now["id"] != before["id"]) return latest
+        val path = pathTo(before, id)
+        val tab = path.getOrNull(1)?.takeIf { it["component"] == "Screen.Tab" } ?: return latest
+        if (path.size < 3) return latest
+        val current = children(now).firstOrNull { it["id"] == tab["id"] && it["component"] == "Screen.Tab" } ?: return latest
+        return if (children(current).isEmpty()) drawn else latest
+    }
 
     /** Whether [tree] already answers this change, made in one of core's own fields. */
     internal fun answered(tree: Any?, event: Map<String, Any?>): Boolean {
@@ -515,7 +574,8 @@ object OuroScreenRules {
             if (component == "Screen.Page" && props["refreshable"] != true) return no("/id", "${json(id)} isn't refreshable.")
             if (component == "Screen.Page" && props["refreshing"] == true) return no("/id", "${json(id)} is refreshing.")
             val cover = topCover(catalog, root)
-            if (cover != null && path.none { it === cover }) return no("/id", "${json(id)} is behind ${json(cover["id"])}.")
+            val wasFree = component == "Screen.TabView" && topCover(catalog, drawnRoot) == null
+            if (cover != null && path.none { it === cover } && !wasFree && part?.raw?.get("floats") != true) return no("/id", "${json(id)} is behind ${json(cover["id"])}.")
             fun exact(x: Map<String, Any?>) = catalog.components[x["component"]]?.raw?.get("exact") == true || field(x["props"], "exact") == true
             val before = pathTo(drawnRoot, id)
             if (before.lastOrNull()?.get("component") != component) return no("/id", "${json(id)} wasn't on the screen the person acted on.")

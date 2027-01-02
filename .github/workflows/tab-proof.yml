@@ -1,0 +1,29 @@
+name: Tab proof
+on:
+  push:
+    branches: [lane/devbox-ouro-ui-android-263-r82156093157dbfc3ebfa2008]
+permissions:
+  contents: read
+jobs:
+  tabs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Record tab cases and run related page cases
+        run: ./gradlew --no-daemon :ouro-hx:recordRoborazziDebug --tests '*TabViewCaseTest' --tests '*TabViewScreenCaseTest' --tests '*OuroTabViewTest' --tests '*PageScreenCaseTest' --tests '*OuroPageTest'
+      - name: Compile the app host and real-control tests
+        run: ./gradlew --no-daemon :ouro-app:testDebugUnitTest :samples:shop:assembleDebugAndroidTest
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tab-proof
+          path: |
+            ouro-hx/src/test/snapshots/tab-view-*.png
+            ouro-hx/build/test-results
+            ouro-hx/build/reports/tests

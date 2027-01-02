@@ -1,0 +1,157 @@
+package bot.ouro.ui.hx
+
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
+import bot.ouro.ui.hx.composed.ComposedNode
+import bot.ouro.ui.hx.composed.OuroScreenRules
+import kotlinx.coroutines.CompletableDeferred
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@OptIn(ExperimentalTestApi::class)
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "w411dp-h891dp-xhdpi")
+class OuroTabViewTest {
+    @get:Rule val rule = createComposeRule()
+    private val catalog = OuroScreenRules.screenCatalog()
+
+    private fun page(id: String) = ComposedNode("$id-page", "Screen.Page", mapOf("title" to id), (1..50).map {
+        ComposedNode("$id-$it", "Screen.Button", mapOf("label" to "$id row $it"), emptyList())
+    })
+    private fun tree(current: String = "feed", feed: ComposedNode? = page("feed"), me: ComposedNode? = page("me")) = ComposedNode(
+        "main", "Screen.TabView", mapOf("label" to "Main", "current" to current),
+        listOf(ComposedNode("feed", "Screen.Tab", mapOf("label" to "Feed", "icon" to "chat"), listOfNotNull(feed)),
+            ComposedNode("me", "Screen.Tab", mapOf("label" to "Me", "icon" to "person"), listOfNotNull(me))),
+    )
+
+    @Test
+    fun a_deferred_answer_does_not_hold_up_selection_or_let_an_old_tree_move_somebody() {
+        var latest by mutableStateOf(tree())
+        val release = CompletableDeferred<Unit>()
+        val calls = mutableListOf<OuroScreenEvent>()
+        rule.setContent { OuroTheme { OuroScreen(catalog, latest, onEvent = { calls += it; if (calls.size == 1) release.await() }) } }
+        rule.onNodeWithTag("screen.me").performTouchInput { click() }
+        rule.onNodeWithTag("screen.me").assertIsSelected()
+        rule.onNodeWithText("me row 1").assertExists()
+        rule.onNodeWithText("feed row 1").assertDoesNotExist()
+        rule.onNodeWithTag("screen.feed").performTouchInput { click() }
+        rule.onNodeWithTag("screen.feed").assertIsSelected()
+        latest = tree("me")
+        rule.waitForIdle()
+        rule.onNodeWithTag("screen.feed").assertIsSelected()
+        release.complete(Unit)
+        rule.waitUntil { calls.size == 2 }
+        rule.waitForIdle()
+        assertEquals(listOf("me", "feed"), calls.map { it.value["tab"] })
+        rule.onNodeWithTag("screen.me").assertIsSelected()
+    }
+
+    @Test
+    fun the_page_keeps_its_place_and_source_tree_and_current_tab_goes_to_top_without_an_event() {
+        val original = tree()
+        var latest by mutableStateOf(original)
+        val state = OuroScreenState()
+        val calls = mutableListOf<OuroScreenEvent>()
+        rule.setContent { OuroTheme(reduceMotion = true) { OuroScreenDrawing(latest, emptyMap(), { calls += it }, state = state, catalog = catalog) } }
+        rule.onNodeWithTag("screen.feed-30").performScrollTo()
+        val before = rule.onNodeWithTag("screen.feed-30").fetchSemanticsNode().positionInRoot.y
+        rule.onNodeWithTag("screen.me").performTouchInput { click() }
+        latest = tree("me", feed = null)
+        rule.onNodeWithTag("screen.feed").performTouchInput { click() }
+        assertEquals(before, rule.onNodeWithTag("screen.feed-30").fetchSemanticsNode().positionInRoot.y, 1f)
+        rule.onNodeWithTag("screen.feed-30").performTouchInput { click() }
+        assertSame(original, calls.last().drawn)
+        rule.onNodeWithTag("screen.feed").performTouchInput { click() }
+        rule.onNodeWithTag("screen.feed-1").assertExists()
+        assertEquals(listOf("select", "select", "press"), calls.map { it.name })
+        rule.runOnIdle { state.answer("main") }
+        rule.onNodeWithTag("screen.feed").assertIsSelected()
+        rule.runOnIdle { state.refuse("main") }
+        rule.onNodeWithTag("screen.me").assertIsSelected()
+    }
+
+    @Test
+    fun keyboard_focus_and_semantic_selection_use_the_native_items() {
+        lateinit var mode: InputModeManager
+        val calls = mutableListOf<OuroScreenEvent>()
+        rule.setContent {
+            mode = LocalInputModeManager.current
+            OuroTheme { OuroScreenDrawing(tree(), emptyMap(), { calls += it }, catalog = catalog) }
+        }
+        rule.runOnIdle { mode.requestInputMode(InputMode.Keyboard) }
+        rule.onNodeWithTag("screen.me").performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+        rule.onNodeWithTag("screen.me").performKeyInput { pressKey(Key.Enter) }
+        rule.onNodeWithTag("screen.me").assertIsSelected().assertIsFocused()
+        rule.onNodeWithTag("screen.feed").performSemanticsAction(SemanticsActions.OnClick) { it() }
+        rule.onNodeWithTag("screen.feed").assertIsSelected()
+        assertEquals(listOf("keyboard", "assistive-technology"), calls.map { it.message["origin"] })
+    }
+
+    @Test
+    fun an_empty_tab_waits_a_second_before_announcing_loading() {
+        rule.mainClock.autoAdvance = false
+        rule.setContent { OuroTheme(reduceMotion = true) { OuroScreenDrawing(tree(me = null), emptyMap(), {}, catalog = catalog) } }
+        rule.mainClock.advanceTimeByFrame()
+        rule.onNodeWithTag("screen.me").performTouchInput { click() }
+        rule.mainClock.advanceTimeBy(500)
+        rule.onNodeWithTag("screen.me").assertIsSelected()
+        rule.onNodeWithContentDescription("Loading").assertDoesNotExist()
+        rule.mainClock.advanceTimeBy(700)
+        rule.onNodeWithContentDescription("Loading").assertExists()
+        rule.onNodeWithTag("screen.feed").performTouchInput { click() }
+        rule.mainClock.autoAdvance = true
+        rule.onNodeWithTag("screen.feed").assertIsSelected()
+    }
+
+    @Test
+    fun back_selects_the_first_tab() {
+        lateinit var activity: ComponentActivity
+        val calls = mutableListOf<OuroScreenEvent>()
+        rule.setContent {
+            activity = LocalContext.current as ComponentActivity
+            OuroTheme { OuroScreenDrawing(tree("me"), emptyMap(), { calls += it }, catalog = catalog) }
+        }
+        rule.runOnIdle { activity.onBackPressedDispatcher.onBackPressed() }
+        rule.onNodeWithTag("screen.feed").assertIsSelected()
+        assertEquals(listOf("feed"), calls.map { it.value["tab"] })
+    }
+
+    @Test
+    @Config(qualifiers = "w840dp-h891dp-xhdpi")
+    fun a_wide_window_uses_the_native_rail() {
+        rule.setContent { OuroTheme { OuroScreenDrawing(tree(), emptyMap(), {}, catalog = catalog) } }
+        rule.onNodeWithTag("screen.navigation.rail").assertExists()
+        rule.onNodeWithTag("screen.navigation.bar").assertDoesNotExist()
+        rule.onNodeWithTag("screen.me").performTouchInput { click() }
+        rule.onNodeWithTag("screen.me").assertIsSelected()
+    }
+}

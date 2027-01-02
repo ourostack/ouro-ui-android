@@ -9,5 +9,5 @@ internal class AppScreenRules(shapes: Map<String, Any?> = emptyMap()) : ScreenRu
     override fun treeProblems(tree: Any?, lastGood: Json?) = OuroScreenRules.screenTreeProblems(catalog, tree, lastGood).map { "${it.path}: ${it.message}" }
 
     override fun eventProblems(tree: Json, event: Json, drawn: Json) =
-        OuroScreenRules.screenEventProblems(catalog, tree, event, drawn).map { "${it.path}: ${it.message}" }
+        OuroScreenRules.screenEventProblems(catalog, OuroScreenRules.screenEventTree(tree, drawn, event["id"] as String), event, drawn).map { "${it.path}: ${it.message}" }
 }

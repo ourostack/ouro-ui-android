@@ -24,6 +24,21 @@
       "sha256": "42d29a330df1ef8a86fd1f202a6f2a975c571fee0b9143aa9234348a0dc1738c",
       "coreTag": "v1.18.9"
     },
+    "vendor/core/tab-view.screens.cases.json": {
+      "from": "standard/hx/composed/screens/screens.cases.json",
+      "sha256": "726e93c0231776c1e0cd40ad25080abf8d04e0c2261c9fd6d42cb554d550111f",
+      "coreTag": "v1.18.32"
+    },
+    "vendor/core/components/tab-view.spec.json": {
+      "from": "standard/hx/components/tab-view.spec.json",
+      "sha256": "5e0565a8b334e2313665065ef001174fe71120a3e18111eddcf5fa5257d110bc",
+      "coreTag": "v1.18.32"
+    },
+    "vendor/core/components/tab.spec.json": {
+      "from": "standard/hx/components/tab.spec.json",
+      "sha256": "202a6b14a93be01e28880ee73684738315c20b03b9dae76800b83672c5f257fc",
+      "coreTag": "v1.18.32"
+    },
     "vendor/core/ouro-mcp-app.mts": {
       "from": "dist/composed/ouro-mcp-app.mts",
       "sha256": "ef776feb722ebb061db59e3853861b07b774f1c976e140ccda53192634c79538"
