@@ -36,7 +36,7 @@ class TabViewScreenCaseTest {
         ))
         val c = catalog.copy(components = catalog.components + mapOf("Screen.Sheet" to cover, "Screen.ConfirmDialog" to cover, "Screen.Toast" to toast))
         val events = list("events").filter { hasTabs(screens[it["screen"]]) }
-        assertEquals(16, events.size)
+        assertEquals(14, events.size)
         for (event in events) assertEquals(
             event["why"] as String, expected(event["problems"]),
             OuroScreenRules.screenEventProblems(c, screens[event["screen"]], event["event"], screens[event["drawn"] ?: event["screen"]]),

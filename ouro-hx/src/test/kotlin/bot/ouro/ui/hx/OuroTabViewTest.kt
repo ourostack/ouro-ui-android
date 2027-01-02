@@ -12,6 +12,7 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -91,7 +92,7 @@ class OuroTabViewTest {
         rule.onNodeWithTag("screen.feed-30").performTouchInput { click() }
         assertSame(original, calls.last().drawn)
         rule.onNodeWithTag("screen.feed").performTouchInput { click() }
-        rule.onNodeWithTag("screen.feed-1").assertExists()
+        rule.onNodeWithTag("screen.feed-1").assertIsDisplayed()
         assertEquals(listOf("select", "select", "press"), calls.map { it.name })
         rule.runOnIdle { state.answer("main") }
         rule.onNodeWithTag("screen.feed").assertIsSelected()
@@ -121,13 +122,14 @@ class OuroTabViewTest {
         rule.mainClock.autoAdvance = false
         rule.setContent { OuroTheme(reduceMotion = true) { OuroScreenDrawing(tree(me = null), emptyMap(), {}, catalog = catalog) } }
         rule.mainClock.advanceTimeByFrame()
-        rule.onNodeWithTag("screen.me").performTouchInput { click() }
+        rule.onNodeWithTag("screen.me").performSemanticsAction(SemanticsActions.OnClick) { it() }
+        rule.mainClock.advanceTimeByFrame()
         rule.mainClock.advanceTimeBy(500)
         rule.onNodeWithTag("screen.me").assertIsSelected()
         rule.onNodeWithContentDescription("Loading").assertDoesNotExist()
         rule.mainClock.advanceTimeBy(700)
         rule.onNodeWithContentDescription("Loading").assertExists()
-        rule.onNodeWithTag("screen.feed").performTouchInput { click() }
+        rule.onNodeWithTag("screen.feed").performSemanticsAction(SemanticsActions.OnClick) { it() }
         rule.mainClock.autoAdvance = true
         rule.onNodeWithTag("screen.feed").assertIsSelected()
     }

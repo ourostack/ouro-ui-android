@@ -492,7 +492,8 @@ object OuroScreenRules {
     internal fun componentOf(tree: Any?, id: String): String? = nodeOf(tree, id)?.get("component") as? String
 
     /** A retained tab page is acted on in the last tree that held it, while the tab itself must still exist. */
-    fun screenEventTree(latest: Any?, drawn: Any?, id: String): Any? {
+    fun screenEventTree(latest: Any?, drawn: Any?, id: String?): Any? {
+        if (id == null) return latest
         val now = node(tree(latest)) ?: return latest
         val before = node(tree(drawn)) ?: return latest
         if (now["component"] != "Screen.TabView" || before["component"] != "Screen.TabView" || now["id"] != before["id"]) return latest

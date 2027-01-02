@@ -323,8 +323,8 @@ fun OuroScreenDrawing(
         onDispose { state.fields -= fields }
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(fields, lifecycle) {
-        val stopping = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) fields.now.sendAll() }
+    DisposableEffect(fields, lifecycle, state) {
+        val stopping = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) state.sendTyped() }
         lifecycle.addObserver(stopping)
         onDispose { lifecycle.removeObserver(stopping) }
     }
@@ -725,7 +725,8 @@ private fun ScreenTabView(node: ComposedNode, ctx: ScreenContext) {
     SideEffect { cache.pages = retained }
     val tops = remember(node.id) { mutableMapOf<String, TabPageTop>() }
     val select: (String, OuroPressOrigin) -> Unit = { id, origin ->
-        if (id == current) tops.getOrPut(id) { TabPageTop() }.asked++
+        val visible = if (issued > answered && tabs.any { it.id == chosen }) chosen else current
+        if (id == visible) tops.getOrPut(id) { TabPageTop() }.asked++
         else {
             ctx.state.sendTyped()
             chosen = id
@@ -740,14 +741,14 @@ private fun ScreenTabView(node: ComposedNode, ctx: ScreenContext) {
         for (tab in tabs) key(tab.id) {
             val kept = retained[tab.id]
             if (kept != null) {
-                val page = remember { DrawnPage(ScreenFields(), 1f) }
-                val fields = remember { CurrentFields(page.fields) }
+                val fields = rememberSaveable(saver = CurrentFields.Saver) { CurrentFields(ScreenFields()) }
+                val page = remember { DrawnPage(fields.now, 1f) }
                 val context = remember(ctx, page) { ScreenContext(kept.tree, ctx.parts, ctx.state, ctx.image, ctx.catalog, page, ctx::relay) }
                 context.incoming = kept.tree
                 val inUse = current == tab.id && LocalPageInUse.current
                 val top = remember { tops.getOrPut(tab.id) { TabPageTop() } }
                 SideEffect {
-                    if (page.inUse && !inUse) page.fields.standBack(kept.root)
+                    if (page.inUse && !inUse) page.fields.standBack(retained[current]?.root ?: node.copy(children = emptyList()))
                     page.inUse = inUse
                     context.show(page.root, kept.root, kept.tree)
                     page.root = kept.root

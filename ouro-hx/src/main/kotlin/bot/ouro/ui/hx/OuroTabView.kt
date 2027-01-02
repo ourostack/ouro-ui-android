@@ -89,15 +89,16 @@ internal fun OuroTabView(
                         .semantics { onClick { onSelect(tab.id, OuroPressOrigin.AssistiveTechnology); true } }
                     val press = { onSelect(tab.id, if (mode.inputMode == InputMode.Keyboard) OuroPressOrigin.Keyboard else OuroPressOrigin.Pointer) }
                     val icon: @Composable () -> Unit = { Icon(tabIcon(tab.icon, selected), contentDescription = null) }
-                    val words = OuroColor.readable(if (selected) c.accentForeground else c.mutedForeground, if (selected) c.accent else c.background, Ouro.look.textContrast)
+                    val words = OuroColor.readable(if (selected) c.foreground else c.mutedForeground, c.background, Ouro.look.textContrast)
+                    val symbol = if (selected) OuroColor.readable(c.accentForeground, c.accent, 3.0) else words
                     val text: @Composable () -> Unit = { BasicText(tab.label, style = ouroTextStyle(color = words, fontSize = 12.sp, lineHeight = 16.sp)) }
                     if (rail) NavigationRailItem(
                         selected, press, icon, item, label = text,
-                        colors = NavigationRailItemDefaults.colors(selectedIconColor = words, selectedTextColor = words, indicatorColor = c.accent, unselectedIconColor = words, unselectedTextColor = words),
+                        colors = NavigationRailItemDefaults.colors(selectedIconColor = symbol, selectedTextColor = words, indicatorColor = c.accent, unselectedIconColor = symbol, unselectedTextColor = words),
                     ) else with(requireNotNull(row)) {
                         NavigationBarItem(
                             selected, press, icon, item, label = text,
-                            colors = NavigationBarItemDefaults.colors(selectedIconColor = words, selectedTextColor = words, indicatorColor = c.accent, unselectedIconColor = words, unselectedTextColor = words),
+                            colors = NavigationBarItemDefaults.colors(selectedIconColor = symbol, selectedTextColor = words, indicatorColor = c.accent, unselectedIconColor = symbol, unselectedTextColor = words),
                         )
                     }
                 }
